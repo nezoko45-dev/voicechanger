@@ -132,7 +132,7 @@ $('#stop').onclick=async()=>{try{let j=await api('/listen/stop',{});$('#mic').te
    await ws.SendAsync(Encoding.UTF8.GetBytes(clear),WebSocketMessageType.Text,true,cts.Token);using var cleared=await ReceiveCdpResponse(ws,id);
    string clearStatus=cleared.RootElement.GetProperty("result").GetProperty("result").GetProperty("value").GetString()??"CLEAR_UNKNOWN";
    Write("PocketWebTools text field cleared: "+clearStatus+".");
-   await Task.Delay(1000);
+   await Task.Delay(1);
   }finally{if(activated){try{if(chromeWindow!=IntPtr.Zero)ShowWindow(chromeWindow,SW_SHOWMINNOACTIVE);if(previousForeground!=IntPtr.Zero&&previousForeground!=chromeWindow&&IsWindow(previousForeground))SetForegroundWindow(previousForeground);Write("PocketWebTools foreground pulse finished; Chrome minimized and previous foreground window restored.");}catch(Exception e){Write("Could not restore previous foreground window after TTS generation: "+e.Message);}}}
  }
  string TryClickCaiSpeechButton(){
