@@ -145,7 +145,8 @@ $('#stop').onclick=async()=>{try{let j=await api('/listen/stop',{});$('#mic').te
     using var ack=await ReceiveCdpResponse(clickWs,id);
     id++;
    }
-   await Task.Delay(220);
+   // Keep Chrome in the foreground for one full second so Character.AI can start voice playback.
+   await Task.Delay(1000);
    return "CDP_CLICKED FOREGROUND_PULSE_BOTTOMMOST "+detail+" click="+x+","+y;
   }catch(Exception e){return "CDP_MULTIBEAM_ERROR "+e.Message;}
   finally{
