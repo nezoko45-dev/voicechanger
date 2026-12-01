@@ -67,13 +67,26 @@ $('#stop').onclick=async()=>{try{let j=await api('/listen/stop',{});$('#mic').te
  async Task<string> SetVoice(bool desired){if(voiceEnabled==desired)return "VOICE_ALREADY_"+(desired?"ON":"OFF");string result=await ToggleVoiceCDP();if(!result.StartsWith("CLICKED"))return result;voiceEnabled=desired;return "VOICE_"+(desired?"ON":"OFF");}
  async Task ResumeMicrophone(){try{if(autoListen&&!offline.IsListening){await offline.StartAsync();Write("Continuous dictation resumed — ready for the next sentence.");}}catch(Exception e){Write("Could not resume microphone: "+e.Message);}}
  async Task MonitorCaiAudio(){if(audioMonitorBusy)return;audioMonitorBusy=true;try{using var http=new HttpClient();using var tabs=JsonDocument.Parse(await http.GetStringAsync("http://127.0.0.1:9222/json/list"));string? wsUrl=null;foreach(var t in tabs.RootElement.EnumerateArray()){if(t.TryGetProperty("type",out var ty)&&ty.GetString()=="page"&&t.TryGetProperty("url",out var u)&&u.GetString()?.Contains("character.ai",StringComparison.OrdinalIgnoreCase)==true){wsUrl=t.GetProperty("webSocketDebuggerUrl").GetString();break;}}if(wsUrl==null)return;
- if(waitingForAudio&&!speechButtonClicked&&(DateTime.UtcNow-waitingSince).TotalMilliseconds>1800&&(DateTime.UtcNow-lastSpeechScan).TotalMilliseconds>1200){lastSpeechScan=DateTime.UtcNow;string ui=TryClickCaiSpeechButton();if(ui.StartsWith("UIA_CLICKED")){speechButtonClicked=true;speechButtonClickedAt=DateTime.UtcNow;Write("Character.AI speech play pressed with Windows UI Automation: "+ui);}else if(!speechButtonLogged){speechButtonLogged=true;Write("Speech button not found yet; UI Automation reports: "+ui);}}
+ if(waitingForAudio&&!speechButtonClicked&&(DateTime.UtcNow-waitingSince).TotalMilliseconds>1800&&(DateTime.UtcNow-lastSpeechScan).TotalMilliseconds>1200){lastSpeechScan=DateTime.UtcNow;string ui=await TryClickCaiSpeechButtonCDP(wsUrl);if(ui.StartsWith("CDP_CLICKED")){speechButtonClicked=true;speechButtonClickedAt=DateTime.UtcNow;Write("Character.AI speech play pressed with Windows UI Automation: "+ui);}else if(!speechButtonLogged){speechButtonLogged=true;Write("Speech button not found yet; UI Automation reports: "+ui);}}
  using var ws=new ClientWebSocket();await ws.ConnectAsync(new Uri(wsUrl),CancellationToken.None);string expr="(()=>[...document.querySelectorAll('audio,video')].some(a=>!a.paused&&!a.ended&&a.currentTime>0)?'PLAYING':'IDLE')()";var msg=JsonSerializer.Serialize(new{id=1,method="Runtime.evaluate",@params=new{expression=expr,returnByValue=true}});await ws.SendAsync(Encoding.UTF8.GetBytes(msg),WebSocketMessageType.Text,true,CancellationToken.None);using var p=await ReceiveCdpResponse(ws,1);string state=p.RootElement.GetProperty("result").GetProperty("result").GetProperty("value").GetString()??"IDLE";
  if(state=="PLAYING"){audioWasPlaying=true;waitingForAudio=true;lastAudioAt=DateTime.UtcNow;}
  else if(audioWasPlaying&&(DateTime.UtcNow-lastAudioAt).TotalMilliseconds>1800){audioWasPlaying=false;waitingForAudio=false;Write("AI audio finished — microphone will resume for the next sentence.");await ResumeMicrophone();}
  else if(waitingForAudio&&!audioWasPlaying&&speechButtonClicked&&speechButtonClickedAt!=DateTime.MinValue&&(DateTime.UtcNow-speechButtonClickedAt).TotalSeconds>12){waitingForAudio=false;Write("Speech button was pressed but Chrome exposed no active audio element; safety timeout returning to continuous listening.");await ResumeMicrophone();}
  else if(waitingForAudio&&!audioWasPlaying&&!speechButtonClicked&&(DateTime.UtcNow-waitingSince).TotalSeconds>45){waitingForAudio=false;Write("Character.AI speech button did not become available within 45 seconds; returning to continuous listening so the mic cannot remain stuck.");await ResumeMicrophone();}
  }catch(Exception e){Write("Audio monitor: "+e.Message);}finally{audioMonitorBusy=false;}}
+ async Task<string> TryClickCaiSpeechButtonCDP(string wsUrl){
+  try{
+   using var clickWs=new ClientWebSocket();
+   using var cts=new CancellationTokenSource(TimeSpan.FromSeconds(5));
+   await clickWs.ConnectAsync(new Uri(wsUrl),cts.Token);
+   string expression="(()=>{const all=[...document.querySelectorAll('button,[role=button]')];const matches=all.filter(b=>{const n=(b.getAttribute('aria-label')||b.getAttribute('title')||b.innerText||b.textContent||'').trim();return /^play voice$/i.test(n)&&!b.disabled&&b.getAttribute('aria-hidden')!=='true'});const b=matches[matches.length-1];if(!b)return 'NOT_FOUND total='+all.length; b.click();return 'CLICKED count='+matches.length+' label='+(b.getAttribute('aria-label')||b.getAttribute('title')||b.innerText||'Play voice')})()";
+   string msg=JsonSerializer.Serialize(new{id=1,method="Runtime.evaluate",@params=new{expression,returnByValue=true,userGesture=true}});
+   await clickWs.SendAsync(Encoding.UTF8.GetBytes(msg),WebSocketMessageType.Text,true,cts.Token);
+   using var result=await ReceiveCdpResponse(clickWs,1);
+   string value=result.RootElement.GetProperty("result").GetProperty("result").GetProperty("value").GetString()??"NO_VALUE";
+   return value.StartsWith("CLICKED")?"CDP_CLICKED "+value:"CDP_PLAY_VOICE_"+value;
+  }catch(Exception e){return "CDP_CLICK_ERROR "+e.Message;}
+ }
  string TryClickCaiSpeechButton(){
   try{
    IntPtr hwnd=FindChrome();
