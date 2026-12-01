@@ -25,7 +25,9 @@ const $=x=>document.querySelector(x);async function api(p,b){let r=await fetch(p
 async function send(t){if(!t.trim())return;try{await api('/transcript',{text:t});$('#txt').value='';$('#log').textContent='Sent: '+t}catch(e){$('#log').textContent=e.message}}
 $('#send').onclick=()=>send($('#txt').value);$('#txt').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();send($('#txt').value)}};
 $('#voice').onclick=async()=>{try{$('#log').textContent=(await api('/voice/toggle',{})).result}catch(e){$('#log').textContent=e.message}};
-$('#start').onclick=async()=>{try{$('#mic').textContent='Starting offline engine…';let j=await api('/listen/start',{});$('#mic').textContent=j.message||'Listening offline'}catch(e){$('#mic').textContent=e.message}};\n$('#stop').onclick=async()=>{try{let j=await api('/listen/stop',{});$('#mic').textContent=j.message||'Stopped'}catch(e){$('#mic').textContent=e.message}};\n</script></body></html>
+$('#start').onclick=async()=>{try{$('#mic').textContent='Starting offline engine…';let j=await api('/listen/start',{});$('#mic').textContent=j.message||'Listening offline'}catch(e){$('#mic').textContent=e.message}};
+$('#stop').onclick=async()=>{try{let j=await api('/listen/stop',{});$('#mic').textContent=j.message||'Stopped'}catch(e){$('#mic').textContent=e.message}};
+</script></body></html>
 """;
 
  const string ControlsUrl="http://127.0.0.1:8788/";
