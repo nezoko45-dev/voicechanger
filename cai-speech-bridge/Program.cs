@@ -38,7 +38,7 @@ $('#stop').onclick=async()=>{try{let j=await api('/listen/stop',{});$('#mic').te
 
  const string ControlsUrl="http://127.0.0.1:8788/";
  HttpListener listener=new(); CancellationTokenSource stop=new(); OfflineSpeech offline=new();
- bool voiceEnabled=false,audioWasPlaying=false,audioMonitorBusy=false,waitingForAudio=false,autoListen=false,speechButtonClicked=false,speechButtonLogged=false; DateTime lastAudioAt=DateTime.MinValue, waitingSince=DateTime.MinValue,lastSpeechScan=DateTime.MinValue,speechButtonClickedAt=DateTime.MinValue; System.Windows.Forms.Timer audioTimer=new(){Interval=650};
+ bool voiceEnabled=false,audioWasPlaying=false,audioMonitorBusy=false,waitingForAudio=false,autoListen=false,speechButtonClicked=false,speechButtonLogged=false,caiBackgroundStateLogged=false; DateTime lastAudioAt=DateTime.MinValue, waitingSince=DateTime.MinValue,lastSpeechScan=DateTime.MinValue,speechButtonClickedAt=DateTime.MinValue; System.Windows.Forms.Timer audioTimer=new(){Interval=650};
  TextBox log=new(){Multiline=true,Dock=DockStyle.Fill,ReadOnly=true,ScrollBars=ScrollBars.Vertical};
  public BridgeForm(){Text="Character.AI Speech Bridge";Width=520;Height=360;Controls.Add(log);offline.Status+=Write;offline.Phrase+=t=>{Write("Offline phrase: "+t);try{BeginInvoke(new Action(async()=>{try{await SendAndEnableVoice(t);}catch(Exception e){Write("Send phrase error: "+e.Message);}}));}catch(Exception e){Write("Send phrase error: "+e.Message);}};Shown+=async(_,_)=>{try{await EnsureDebugChrome();audioTimer.Tick+=async(_,__)=>await MonitorCaiAudio();audioTimer.Start();listener.Prefixes.Add("http://127.0.0.1:8788/");listener.Start();Write("Bridge online at 127.0.0.1:8788 — local controls ready.");while(!stop.IsCancellationRequested){var c=await listener.GetContextAsync();_=Task.Run(()=>Handle(c));}}catch(Exception e){Write("STARTUP ERROR: "+e.Message);}};FormClosing+=(_,_)=>{stop.Cancel();listener.Close();offline.Dispose();audioTimer.Stop();audioTimer.Dispose();};}
  async Task EnsureDebugChrome(){using var http=new HttpClient();try{using var r=await http.GetAsync("http://127.0.0.1:9222/json/version");if(r.IsSuccessStatusCode){Write("Chrome debugging port 9222 already active.");MinimizeChromeNoActivate();await EnsureControlPage(http);return;}}catch{} string? chrome=FindChromePath();if(chrome==null)throw new Exception("Chrome executable not found.");string profile=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"CAISpeechBridge","ChromeDebugProfile");Directory.CreateDirectory(profile);var chromeProcess=Process.Start(new ProcessStartInfo(chrome){UseShellExecute=false,WindowStyle=ProcessWindowStyle.Minimized,Arguments="--remote-debugging-port=9222 --remote-allow-origins=* --user-data-dir=\""+profile+"\" --no-first-run --disable-background-timer-throttling --disable-renderer-backgrounding --disable-backgrounding-occluded-windows --autoplay-policy=no-user-gesture-required --new-window https://character.ai http://127.0.0.1:8788/"});Write("Started dedicated Chrome debug process minimized; applying SW_SHOWMINNOACTIVE.");for(int i=0;i<40;i++){try{using var r=await http.GetAsync("http://127.0.0.1:9222/json/version");if(r.IsSuccessStatusCode){if(chromeProcess!=null){for(int w=0;w<20&&chromeProcess.MainWindowHandle==IntPtr.Zero;w++){await Task.Delay(100);chromeProcess.Refresh();}IntPtr chromeWindow=chromeProcess.MainWindowHandle;if(chromeWindow!=IntPtr.Zero){ShowWindow(chromeWindow,SW_SHOWMINNOACTIVE);Write("Chrome minimized without activation (SW_SHOWMINNOACTIVE).");}else Write("Chrome debug ready; main window handle not available yet.");}await EnsureControlPage(http);return;}}catch{}await Task.Delay(500);}throw new Exception("Chrome debug startup timed out.");}
@@ -67,6 +67,7 @@ $('#stop').onclick=async()=>{try{let j=await api('/listen/stop',{});$('#mic').te
  async Task<string> SetVoice(bool desired){if(voiceEnabled==desired)return "VOICE_ALREADY_"+(desired?"ON":"OFF");string result=await ToggleVoiceCDP();if(!result.StartsWith("CLICKED"))return result;voiceEnabled=desired;return "VOICE_"+(desired?"ON":"OFF");}
  async Task ResumeMicrophone(){try{if(autoListen&&!offline.IsListening){await offline.StartAsync();Write("Continuous dictation resumed — ready for the next sentence.");}}catch(Exception e){Write("Could not resume microphone: "+e.Message);}}
  async Task MonitorCaiAudio(){if(audioMonitorBusy)return;audioMonitorBusy=true;try{using var http=new HttpClient();using var tabs=JsonDocument.Parse(await http.GetStringAsync("http://127.0.0.1:9222/json/list"));string? wsUrl=null;foreach(var t in tabs.RootElement.EnumerateArray()){if(t.TryGetProperty("type",out var ty)&&ty.GetString()=="page"&&t.TryGetProperty("url",out var u)&&u.GetString()?.Contains("character.ai",StringComparison.OrdinalIgnoreCase)==true){wsUrl=t.GetProperty("webSocketDebuggerUrl").GetString();break;}}if(wsUrl==null)return;
+ await KeepCaiPageActiveCDP(wsUrl);
  if(waitingForAudio&&!speechButtonClicked&&(DateTime.UtcNow-waitingSince).TotalMilliseconds>1800&&(DateTime.UtcNow-lastSpeechScan).TotalMilliseconds>1200){lastSpeechScan=DateTime.UtcNow;string ui=await TryClickCaiSpeechButtonCDP(wsUrl);if(ui.StartsWith("CDP_CLICKED")){speechButtonClicked=true;speechButtonClickedAt=DateTime.UtcNow;Write("Character.AI speech play pressed with Windows UI Automation: "+ui);}else if(!speechButtonLogged){speechButtonLogged=true;Write("Speech button not found yet; UI Automation reports: "+ui);}}
  using var ws=new ClientWebSocket();await ws.ConnectAsync(new Uri(wsUrl),CancellationToken.None);string expr="(()=>[...document.querySelectorAll('audio,video')].some(a=>!a.paused&&!a.ended&&a.currentTime>0)?'PLAYING':'IDLE')()";var msg=JsonSerializer.Serialize(new{id=1,method="Runtime.evaluate",@params=new{expression=expr,returnByValue=true}});await ws.SendAsync(Encoding.UTF8.GetBytes(msg),WebSocketMessageType.Text,true,CancellationToken.None);using var p=await ReceiveCdpResponse(ws,1);string state=p.RootElement.GetProperty("result").GetProperty("result").GetProperty("value").GetString()??"IDLE";
  if(state=="PLAYING"){audioWasPlaying=true;waitingForAudio=true;lastAudioAt=DateTime.UtcNow;}
@@ -74,6 +75,31 @@ $('#stop').onclick=async()=>{try{let j=await api('/listen/stop',{});$('#mic').te
  else if(waitingForAudio&&!audioWasPlaying&&speechButtonClicked&&speechButtonClickedAt!=DateTime.MinValue&&(DateTime.UtcNow-speechButtonClickedAt).TotalSeconds>12){waitingForAudio=false;Write("Speech button was pressed but Chrome exposed no active audio element; safety timeout returning to continuous listening.");await ResumeMicrophone();}
  else if(waitingForAudio&&!audioWasPlaying&&!speechButtonClicked&&(DateTime.UtcNow-waitingSince).TotalSeconds>45){waitingForAudio=false;Write("Character.AI speech button did not become available within 45 seconds; returning to continuous listening so the mic cannot remain stuck.");await ResumeMicrophone();}
  }catch(Exception e){Write("Audio monitor: "+e.Message);}finally{audioMonitorBusy=false;}}
+ async Task KeepCaiPageActiveCDP(string wsUrl){
+  try{
+   using var ws=new ClientWebSocket();
+   using var cts=new CancellationTokenSource(TimeSpan.FromSeconds(5));
+   await ws.ConnectAsync(new Uri(wsUrl),cts.Token);
+   int id=1;
+   foreach(var command in new[]{
+    new {method="Page.setWebLifecycleState",@params=new {state="active"}},
+    new {method="Emulation.setFocusEmulationEnabled",@params=new {enabled=true}}
+   }){
+    string json=JsonSerializer.Serialize(new{id,method=command.method,@params=command.@params});
+    await ws.SendAsync(Encoding.UTF8.GetBytes(json),WebSocketMessageType.Text,true,cts.Token);
+    using var ack=await ReceiveCdpResponse(ws,id);
+    id++;
+   }
+   string expression="(()=>{if(!window.__caiBridgeBackgroundPatch){window.__caiBridgeBackgroundPatch=true;try{Object.defineProperty(Document.prototype,'visibilityState',{configurable:true,get:()=> 'visible'});Object.defineProperty(Document.prototype,'hidden',{configurable:true,get:()=>false});Object.defineProperty(Document.prototype,'hasFocus',{configurable:true,value:()=>true});}catch(e){}window.dispatchEvent(new Event('focus'));document.dispatchEvent(new Event('visibilitychange'));}return 'PAGE_ACTIVE visibility='+document.visibilityState+' hidden='+document.hidden+' focus='+document.hasFocus()})()";
+   string msg=JsonSerializer.Serialize(new{id,method="Runtime.evaluate",@params=new{expression,returnByValue=true}});
+   await ws.SendAsync(Encoding.UTF8.GetBytes(msg),WebSocketMessageType.Text,true,cts.Token);
+   using var result=await ReceiveCdpResponse(ws,id);
+   string status=result.RootElement.GetProperty("result").GetProperty("result").GetProperty("value").GetString()??"PAGE_ACTIVE";
+   if(!caiBackgroundStateLogged){Write("Character.AI background page kept active without bringing Chrome forward: "+status);caiBackgroundStateLogged=true;}
+  }catch(Exception e){
+   if(!caiBackgroundStateLogged){Write("Could not emulate active CAI background page: "+e.Message);caiBackgroundStateLogged=true;}
+  }
+ }
  async Task<string> TryClickCaiSpeechButtonCDP(string wsUrl){
   try{
    using var clickWs=new ClientWebSocket();
