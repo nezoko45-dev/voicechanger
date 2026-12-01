@@ -26,11 +26,10 @@ internal static class Program
 
 sealed class BridgeForm : Form {
  const string LocalPage = """
-<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>PocketWebTools Voice Loop</title><style>body{font:16px system-ui;background:#101522;color:#f5f7ff;max-width:700px;margin:30px auto;padding:18px}section{background:#192236;padding:16px;border-radius:12px;margin:12px 0}button{padding:12px;margin:5px;border:0;border-radius:8px;background:#3155a5;color:white;font:inherit;cursor:pointer}textarea,pre{width:100%;box-sizing:border-box;background:#111827;color:white;padding:12px;border-radius:8px;border:1px solid #38445c}textarea{min-height:80px}pre{white-space:pre-wrap}</style></head><body><h1>🎙 PocketWebTools Voice Loop</h1><section><b>Local EXE connection</b><pre id="status">Connected to this EXE page.</pre></section><section><h2>Dictation</h2><button id="start">🎙 Start listening</button><button id="stop">Stop</button><pre id="mic">Idle</pre><pre id="last">Last phrase: —</pre></section><section><h2>Manual</h2><textarea id="txt" placeholder="Type a message"></textarea><button id="send">Generate speech</button><button id="voice">Play CAI voice</button><pre id="log">Ready</pre></section><script>
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>PocketWebTools Voice Loop</title><style>body{font:16px system-ui;background:#101522;color:#f5f7ff;max-width:700px;margin:30px auto;padding:18px}section{background:#192236;padding:16px;border-radius:12px;margin:12px 0}button{padding:12px;margin:5px;border:0;border-radius:8px;background:#3155a5;color:white;font:inherit;cursor:pointer}textarea,pre{width:100%;box-sizing:border-box;background:#111827;color:white;padding:12px;border-radius:8px;border:1px solid #38445c}textarea{min-height:80px}pre{white-space:pre-wrap}</style></head><body><h1>🎙 PocketWebTools Voice Loop</h1><section><b>Local EXE connection</b><pre id="status">Connected to this EXE page.</pre></section><section><h2>Dictation</h2><button id="start">🎙 Start listening</button><button id="stop">Stop</button><pre id="mic">Idle</pre><pre id="last">Last phrase: —</pre></section><section><h2>Manual</h2><textarea id="txt" placeholder="Type a message"></textarea><button id="send">Generate speech</button><pre id="log">Ready</pre></section><script>
 const $=x=>document.querySelector(x);async function api(p,b){let r=await fetch(p,{method:b?'POST':'GET',headers:b?{'Content-Type':'application/json'}:{},body:b?JSON.stringify(b):undefined});let j=await r.json();if(!r.ok||j.ok===false)throw Error(j.error||'Bridge error');return j}
 async function send(t){if(!t.trim())return;try{await api('/transcript',{text:t});$('#txt').value='';$('#log').textContent='Sent: '+t}catch(e){$('#log').textContent=e.message}}
 $('#send').onclick=()=>send($('#txt').value);$('#txt').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();send($('#txt').value)}};
-$('#voice').onclick=async()=>{try{$('#log').textContent=(await api('/voice/toggle',{})).result}catch(e){$('#log').textContent=e.message}};
 $('#start').onclick=async()=>{try{$('#mic').textContent='Starting offline engine…';let j=await api('/listen/start',{});$('#mic').textContent=j.message||'Listening offline'}catch(e){$('#mic').textContent=e.message}};
 $('#stop').onclick=async()=>{try{let j=await api('/listen/stop',{});$('#mic').textContent=j.message||'Stopped'}catch(e){$('#mic').textContent=e.message}};
 </script></body></html>
@@ -58,24 +57,31 @@ $('#stop').onclick=async()=>{try{let j=await api('/listen/stop',{});$('#mic').te
  if(path=="/status")data=new{ok=true,message="CAI-Bridge ready"}; 
  else if(path=="/listen/start"){autoListen=true;await offline.StartAsync();data=new{ok=true,message="Listening offline — Vosk (continuous mode)"};} 
  else if(path=="/listen/stop"){autoListen=false;offline.Stop();data=new{ok=true,message="Offline dictation stopped"};}
- else if(path=="/voice/on"){string result=await SetVoice(true);data=new{ok=result.StartsWith("VOICE"),result};Write(result);}
- else if(path=="/voice/off"){string result=await SetVoice(false);data=new{ok=result.StartsWith("VOICE"),result};Write(result);}
- else if(path=="/voice/toggle"){string result=await SetVoice(!voiceEnabled);data=new{ok=result.StartsWith("VOICE"),result};Write(result);}
  else if(path=="/transcript"){using var sr=new StreamReader(c.Request.InputStream);var j=JsonDocument.Parse(await sr.ReadToEndAsync());string text=j.RootElement.GetProperty("text").GetString()??"";await SendAndEnableVoice(text);Write("Transcript sent; voice enabled for CAI reply: "+text);data=new{ok=true,result="ENTER_SENT_VOICE_ON"};}
  else{r.StatusCode=404;data=new{ok=false,error="Not found"};}
  r.ContentType="application/json";byte[] b=Encoding.UTF8.GetBytes(JsonSerializer.Serialize(data));r.ContentLength64=b.Length;await r.OutputStream.WriteAsync(b);
  }catch(Exception e){r.StatusCode=500;byte[] b=Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new{ok=false,error=e.Message}));r.ContentLength64=b.Length;await r.OutputStream.WriteAsync(b);}finally{r.Close();}}
  async Task SendAndEnableVoice(string text){if(string.IsNullOrWhiteSpace(text))return;Write("Phrase handler entered; stopping microphone.");offline.Stop();waitingForAudio=true;waitingSince=DateTime.UtcNow;ttsSubmitted=false;audioWasPlaying=false;Write("Sending recognized phrase to PocketWebTools TTS.");await GeneratePocketTtsSpeech(text);ttsSubmitted=true;ttsSubmittedAt=DateTime.UtcNow;Write("Generate speech clicked and text field cleared; waiting for generated audio.");}
  async Task ResumeMicrophone(){try{if(autoListen&&!offline.IsListening){await offline.StartAsync();Write("Continuous dictation resumed — ready for the next sentence.");}}catch(Exception e){Write("Could not resume microphone: "+e.Message);}}
- async Task MonitorCaiAudio(){if(audioMonitorBusy)return;audioMonitorBusy=true;try{using var http=new HttpClient();using var tabs=JsonDocument.Parse(await http.GetStringAsync("http://127.0.0.1:9222/json/list"));string? wsUrl=null;foreach(var t in tabs.RootElement.EnumerateArray()){if(t.TryGetProperty("type",out var ty)&&ty.GetString()=="page"&&t.TryGetProperty("url",out var u)&&u.GetString()?.Contains("character.ai",StringComparison.OrdinalIgnoreCase)==true){wsUrl=t.GetProperty("webSocketDebuggerUrl").GetString();break;}}if(wsUrl==null)return;
- await KeepCaiPageActiveCDP(wsUrl);
- if(waitingForAudio&&!speechButtonClicked&&(DateTime.UtcNow-waitingSince).TotalMilliseconds>1800&&(DateTime.UtcNow-lastSpeechScan).TotalMilliseconds>1200){lastSpeechScan=DateTime.UtcNow;string ui=await TryClickCaiSpeechButtonCDP(wsUrl);if(ui.StartsWith("CDP_CLICKED")){speechButtonClicked=true;speechButtonClickedAt=DateTime.UtcNow;Write("Character.AI speech play pressed with Windows UI Automation: "+ui);}else if(!speechButtonLogged){speechButtonLogged=true;Write("Speech button not found yet; UI Automation reports: "+ui);}}
- using var ws=new ClientWebSocket();await ws.ConnectAsync(new Uri(wsUrl),CancellationToken.None);string expr="(()=>[...document.querySelectorAll('audio,video')].some(a=>!a.paused&&!a.ended&&a.currentTime>0)?'PLAYING':'IDLE')()";var msg=JsonSerializer.Serialize(new{id=1,method="Runtime.evaluate",@params=new{expression=expr,returnByValue=true}});await ws.SendAsync(Encoding.UTF8.GetBytes(msg),WebSocketMessageType.Text,true,CancellationToken.None);using var p=await ReceiveCdpResponse(ws,1);string state=p.RootElement.GetProperty("result").GetProperty("result").GetProperty("value").GetString()??"IDLE";
- if(state=="PLAYING"){audioWasPlaying=true;waitingForAudio=true;lastAudioAt=DateTime.UtcNow;}
- else if(audioWasPlaying&&(DateTime.UtcNow-lastAudioAt).TotalMilliseconds>1800){audioWasPlaying=false;waitingForAudio=false;Write("AI audio finished — microphone will resume for the next sentence.");await ResumeMicrophone();}
- else if(waitingForAudio&&!audioWasPlaying&&speechButtonClicked&&speechButtonClickedAt!=DateTime.MinValue&&(DateTime.UtcNow-speechButtonClickedAt).TotalSeconds>12){waitingForAudio=false;Write("Speech button was pressed but Chrome exposed no active audio element; safety timeout returning to continuous listening.");await ResumeMicrophone();}
- else if(waitingForAudio&&!audioWasPlaying&&!speechButtonClicked&&(DateTime.UtcNow-waitingSince).TotalSeconds>45){waitingForAudio=false;Write("Character.AI speech button did not become available within 45 seconds; returning to continuous listening so the mic cannot remain stuck.");await ResumeMicrophone();}
- }catch(Exception e){Write("Audio monitor: "+e.Message);}finally{audioMonitorBusy=false;}}
+ async Task MonitorPocketTtsAudio(){
+  if(audioMonitorBusy)return;audioMonitorBusy=true;
+  try{
+   using var http=new HttpClient();using var tabs=JsonDocument.Parse(await http.GetStringAsync("http://127.0.0.1:9222/json/list"));
+   string? wsUrl=null;
+   foreach(var t in tabs.RootElement.EnumerateArray())if(t.TryGetProperty("type",out var ty)&&ty.GetString()=="page"&&t.TryGetProperty("url",out var u)&&u.GetString()?.StartsWith(PocketTtsUrl,StringComparison.OrdinalIgnoreCase)==true){wsUrl=t.GetProperty("webSocketDebuggerUrl").GetString();break;}
+   if(wsUrl==null)return;
+   using var ws=new ClientWebSocket();await ws.ConnectAsync(new Uri(wsUrl),CancellationToken.None);
+   string expression="(()=>{const all=[...document.querySelectorAll('audio,video')];const a=all.filter(x=>x.currentSrc||x.src||x.querySelector('source')).slice(-1)[0];if(!a)return JSON.stringify({state:'WAITING'});const ready=a.readyState>=2&&(a.currentSrc||a.src);if(ready&&a.paused&&!a.ended){try{a.play().catch(()=>{});}catch(e){}}const state=!a.paused&&!a.ended&&a.currentTime>0?'PLAYING':a.ended?'ENDED':ready?'READY':'WAITING';return JSON.stringify({state,currentTime:a.currentTime,duration:a.duration,paused:a.paused,readyState:a.readyState});})()";
+   string command=JsonSerializer.Serialize(new{id=1,method="Runtime.evaluate",@params=new{expression,returnByValue=true}});
+   await ws.SendAsync(Encoding.UTF8.GetBytes(command),WebSocketMessageType.Text,true,CancellationToken.None);
+   using var response=await ReceiveCdpResponse(ws,1);
+   string raw=response.RootElement.GetProperty("result").GetProperty("result").GetProperty("value").GetString()??"{\"state\":\"WAITING\"}";
+   using var stateDoc=JsonDocument.Parse(raw);string state=stateDoc.RootElement.GetProperty("state").GetString()??"WAITING";
+   if(state=="PLAYING"){audioWasPlaying=true;lastAudioAt=DateTime.UtcNow;}
+   else if(audioWasPlaying&&(DateTime.UtcNow-lastAudioAt).TotalMilliseconds>1400){audioWasPlaying=false;waitingForAudio=false;Write("PocketWebTools audio finished — microphone resuming.");await ResumeMicrophone();}
+   else if(waitingForAudio&&!audioWasPlaying&&ttsSubmitted&&(DateTime.UtcNow-ttsSubmittedAt).TotalSeconds>90){waitingForAudio=false;Write("No playable PocketWebTools audio appeared within 90 seconds; resuming microphone.");await ResumeMicrophone();}
+  }catch(Exception e){Write("PocketWebTools audio monitor: "+e.Message);}finally{audioMonitorBusy=false;}
+ }
  async Task KeepCaiPageActiveCDP(string wsUrl){
   try{
    using var ws=new ClientWebSocket();
@@ -100,65 +106,37 @@ $('#stop').onclick=async()=>{try{let j=await api('/listen/stop',{});$('#mic').te
    if(!caiBackgroundStateLogged){Write("Could not emulate active CAI background page: "+e.Message);caiBackgroundStateLogged=true;}
   }
  }
- async Task<string> TryClickCaiSpeechButtonCDP(string wsUrl){
-  IntPtr previousForeground=GetForegroundWindow();
-  IntPtr chromeWindow=FindChrome();
-  bool temporarilyActivated=false;
+ async Task GeneratePocketTtsSpeech(string text){
+  using var http=new HttpClient();using var tabs=JsonDocument.Parse(await http.GetStringAsync("http://127.0.0.1:9222/json/list"));
+  string? wsUrl=null;
+  foreach(var t in tabs.RootElement.EnumerateArray())if(t.TryGetProperty("type",out var ty)&&ty.GetString()=="page"&&t.TryGetProperty("url",out var u)&&u.GetString()?.StartsWith(PocketTtsUrl,StringComparison.OrdinalIgnoreCase)==true){wsUrl=t.GetProperty("webSocketDebuggerUrl").GetString();break;}
+  if(wsUrl==null)throw new Exception("PocketWebTools TTS tab not found in debug Chrome.");
+  IntPtr previousForeground=GetForegroundWindow(),chromeWindow=FindChrome();bool activated=false;
   try{
-   using var clickWs=new ClientWebSocket();
-   using var cts=new CancellationTokenSource(TimeSpan.FromSeconds(8));
-   if(chromeWindow!=IntPtr.Zero){
-    ShowWindow(chromeWindow,SW_RESTORE);
-    SetForegroundWindow(chromeWindow);
-    temporarilyActivated=true;
-    await Task.Delay(180);
-   }
-   await clickWs.ConnectAsync(new Uri(wsUrl),cts.Token);
-   // Select the CAI tab, briefly activate Chrome so the browser grants foreground audio activation,
-   // then send a real mouse click to the bottom-most Play voice control.
+   if(chromeWindow!=IntPtr.Zero){ShowWindow(chromeWindow,SW_RESTORE);SetForegroundWindow(chromeWindow);activated=true;await Task.Delay(180);}
+   using var ws=new ClientWebSocket();using var cts=new CancellationTokenSource(TimeSpan.FromSeconds(15));await ws.ConnectAsync(new Uri(wsUrl),cts.Token);
    string bring=JsonSerializer.Serialize(new{id=1,method="Page.bringToFront",@params=new{}});
-   await clickWs.SendAsync(Encoding.UTF8.GetBytes(bring),WebSocketMessageType.Text,true,cts.Token);
-   using(var bringAck=await ReceiveCdpResponse(clickWs,1)){}
-   string expression="(()=>{"+
-    "const label=e=>(e.getAttribute('aria-label')||e.getAttribute('title')||e.innerText||e.textContent||'').trim().replace(/\\s+/g,' ');"+
-    "const candidates=[...document.querySelectorAll('button,[role=button]')].filter(e=>{const r=e.getBoundingClientRect(),s=getComputedStyle(e);return /^play voice$/i.test(label(e))&&!e.disabled&&e.getAttribute('aria-disabled')!=='true'&&e.getAttribute('aria-hidden')!=='true'&&s.display!=='none'&&s.visibility!=='hidden'&&r.width>0&&r.height>0&&r.right>0&&r.left<innerWidth&&r.bottom>0&&r.top<innerHeight;});"+
-    "if(!candidates.length)return JSON.stringify({ok:false,reason:'NO_VISIBLE_PLAY_VOICE',viewport:innerWidth+'x'+innerHeight});"+
-    "const ranked=candidates.map((e,index)=>({e,index,r:e.getBoundingClientRect()})).sort((a,b)=>b.r.bottom-a.r.bottom||b.r.y-a.r.y||b.index-a.index);"+
-    "const x=Math.round(ranked[0].r.left+ranked[0].r.width/2),y=Math.round(ranked[0].r.top+ranked[0].r.height/2);"+
-    "return JSON.stringify({ok:true,x,y,count:candidates.length,index:ranked[0].index,label:label(ranked[0].e),top:Math.round(ranked[0].r.top),bottom:Math.round(ranked[0].r.bottom)});"+
-   "})()";
-   string msg=JsonSerializer.Serialize(new{id=2,method="Runtime.evaluate",@params=new{expression,returnByValue=true}});
-   await clickWs.SendAsync(Encoding.UTF8.GetBytes(msg),WebSocketMessageType.Text,true,cts.Token);
-   using var result=await ReceiveCdpResponse(clickWs,2);
-   string raw=result.RootElement.GetProperty("result").GetProperty("result").GetProperty("value").GetString()??"";
-   using var info=JsonDocument.Parse(raw);
-   var root=info.RootElement;
-   if(!root.GetProperty("ok").GetBoolean())return "CDP_MULTIBEAM_"+root.GetProperty("reason").GetString()+" viewport="+root.GetProperty("viewport").GetString();
-   int x=root.GetProperty("x").GetInt32(),y=root.GetProperty("y").GetInt32();
-   string detail="bottommost candidates="+root.GetProperty("count").GetInt32()+" index="+root.GetProperty("index").GetInt32()+" rectY="+root.GetProperty("top").GetInt32()+".."+root.GetProperty("bottom").GetInt32();
-   int id=3;
+   await ws.SendAsync(Encoding.UTF8.GetBytes(bring),WebSocketMessageType.Text,true,cts.Token);using(var ack=await ReceiveCdpResponse(ws,1)){}
+   string encoded=JsonSerializer.Serialize(text);
+   string expression="(()=>{const label=e=>(e.getAttribute('aria-label')||e.getAttribute('placeholder')||e.getAttribute('name')||e.innerText||e.textContent||'').trim().replace(/\\s+/g,' ');const fields=[...document.querySelectorAll('textarea,input,[contenteditable=true],[role=textbox]')].filter(e=>e.getClientRects().length&&!e.disabled&&e.getAttribute('aria-hidden')!=='true');const score=e=>{const n=label(e).toLowerCase();let v=0;if(/text to speak|enter text|text/.test(n))v+=100;if(e.tagName==='TEXTAREA')v+=30;if(e.isContentEditable||e.getAttribute('role')==='textbox')v+=10;return v+Math.min(e.getBoundingClientRect().width,1200)/1200};const field=fields.sort((a,b)=>score(b)-score(a))[0];if(!field)return JSON.stringify({ok:false,error:'TTS_TEXT_FIELD_NOT_FOUND',fields:fields.length});field.focus();if(field.isContentEditable||field.getAttribute('role')==='textbox')field.textContent="+encoded+";else{const p=Object.getPrototypeOf(field),d=Object.getOwnPropertyDescriptor(p,'value');if(d&&d.set)d.set.call(field,"+encoded+");else field.value="+encoded+";}field.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertText',data:"+encoded+"}));field.dispatchEvent(new Event('change',{bubbles:true}));const buttons=[...document.querySelectorAll('button,[role=button]')].filter(b=>{const r=b.getBoundingClientRect(),t=label(b);return /^generate speech$/i.test(t)&&!b.disabled&&r.width>0&&r.height>0&&getComputedStyle(b).visibility!=='hidden'&&getComputedStyle(b).display!=='none'});if(!buttons.length)return JSON.stringify({ok:false,error:'GENERATE_SPEECH_BUTTON_NOT_FOUND',title:document.title,field:field.tagName});const r=buttons[0].getBoundingClientRect();return JSON.stringify({ok:true,x:Math.round(r.left+r.width/2),y:Math.round(r.top+r.height/2)});})()";
+   string eval=JsonSerializer.Serialize(new{id=2,method="Runtime.evaluate",@params=new{expression,returnByValue=true}});
+   await ws.SendAsync(Encoding.UTF8.GetBytes(eval),WebSocketMessageType.Text,true,cts.Token);using var found=await ReceiveCdpResponse(ws,2);
+   string raw=found.RootElement.GetProperty("result").GetProperty("result").GetProperty("value").GetString()??"{}";
+   using var info=JsonDocument.Parse(raw);var root=info.RootElement;
+   if(!root.GetProperty("ok").GetBoolean())throw new Exception(root.GetProperty("error").GetString()+" "+raw);
+   int x=root.GetProperty("x").GetInt32(),y=root.GetProperty("y").GetInt32(),id=3;
    foreach(var phase in new[]{"mouseMoved","mousePressed","mouseReleased"}){
-    object parameters=phase=="mousePressed"||phase=="mouseReleased"
-      ?new{x,y,button="left",clickCount=1}
-      :new{x,y};
-    string command=JsonSerializer.Serialize(new{id,method="Input.dispatchMouseEvent",@params=new{type=phase,x,y,button=phase=="mouseMoved"?"none":"left",clickCount=1}});
-    await clickWs.SendAsync(Encoding.UTF8.GetBytes(command),WebSocketMessageType.Text,true,cts.Token);
-    using var ack=await ReceiveCdpResponse(clickWs,id);
-    id++;
+    string click=JsonSerializer.Serialize(new{id,method="Input.dispatchMouseEvent",@params=new{type=phase,x,y,button=phase=="mouseMoved"?"none":"left",clickCount=1}});
+    await ws.SendAsync(Encoding.UTF8.GetBytes(click),WebSocketMessageType.Text,true,cts.Token);using var ack=await ReceiveCdpResponse(ws,id);id++;
    }
-   // Keep Chrome in the foreground for one full second so Character.AI can start voice playback.
+   await Task.Delay(180);
+   string clearExpr="(()=>{const fs=[...document.querySelectorAll('textarea,input,[contenteditable=true],[role=textbox]')].filter(e=>e.getClientRects().length);const f=fs.sort((a,b)=>(b.tagName==='TEXTAREA'?1:0)-(a.tagName==='TEXTAREA'?1:0))[0];if(!f)return 'CLEAR_FIELD_NOT_FOUND';if(f.isContentEditable||f.getAttribute('role')==='textbox')f.textContent='';else{const p=Object.getPrototypeOf(f),d=Object.getOwnPropertyDescriptor(p,'value');if(d&&d.set)d.set.call(f,'');else f.value='';}f.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'deleteContent'}));f.dispatchEvent(new Event('change',{bubbles:true}));return 'TEXT_FIELD_CLEARED'})()";
+   string clear=JsonSerializer.Serialize(new{id,method="Runtime.evaluate",@params=new{expression=clearExpr,returnByValue=true}});
+   await ws.SendAsync(Encoding.UTF8.GetBytes(clear),WebSocketMessageType.Text,true,cts.Token);using var cleared=await ReceiveCdpResponse(ws,id);
+   string clearStatus=cleared.RootElement.GetProperty("result").GetProperty("result").GetProperty("value").GetString()??"CLEAR_UNKNOWN";
+   Write("PocketWebTools Generate speech clicked at "+x+","+y+"; "+clearStatus+".");
    await Task.Delay(1000);
-   return "CDP_CLICKED FOREGROUND_PULSE_BOTTOMMOST "+detail+" click="+x+","+y;
-  }catch(Exception e){return "CDP_MULTIBEAM_ERROR "+e.Message;}
-  finally{
-   if(temporarilyActivated){
-    try{
-     if(chromeWindow!=IntPtr.Zero)ShowWindow(chromeWindow,SW_SHOWMINNOACTIVE);
-     if(previousForeground!=IntPtr.Zero&&previousForeground!=chromeWindow&&IsWindow(previousForeground))SetForegroundWindow(previousForeground);
-     Write("Chrome foreground voice pulse finished; minimized Chrome and restored previous foreground window for VRChat mouse capture.");
-    }catch(Exception e){Write("Could not restore previous foreground window after voice pulse: "+e.Message);}
-   }
-  }
+  }finally{if(activated){try{if(chromeWindow!=IntPtr.Zero)ShowWindow(chromeWindow,SW_SHOWMINNOACTIVE);if(previousForeground!=IntPtr.Zero&&previousForeground!=chromeWindow&&IsWindow(previousForeground))SetForegroundWindow(previousForeground);Write("PocketWebTools foreground pulse finished; Chrome minimized and previous foreground window restored.");}catch(Exception e){Write("Could not restore previous foreground window after TTS generation: "+e.Message);}}}
  }
  string TryClickCaiSpeechButton(){
   try{
@@ -217,7 +195,7 @@ $('#stop').onclick=async()=>{try{let j=await api('/listen/stop',{});$('#mic').te
  static async Task<JsonDocument> ReceiveCdpResponse(ClientWebSocket ws,int expectedId){while(true){using var ms=new MemoryStream();WebSocketReceiveResult rr;do{byte[] chunk=new byte[8192];rr=await ws.ReceiveAsync(new ArraySegment<byte>(chunk),CancellationToken.None);if(rr.MessageType==WebSocketMessageType.Close)throw new Exception("Chrome closed the debugging connection.");ms.Write(chunk,0,rr.Count);}while(!rr.EndOfMessage);var doc=JsonDocument.Parse(ms.ToArray());if(!doc.RootElement.TryGetProperty("id",out var responseId)||responseId.GetInt32()!=expectedId){doc.Dispose();continue;}if(doc.RootElement.TryGetProperty("error",out var error)){string detail=error.ToString();doc.Dispose();throw new Exception("Chrome DevTools command failed: "+detail);}return doc;}}
  static JsonDocument ReceiveCdpResponseSync(ClientWebSocket ws,int expectedId)=>ReceiveCdpResponse(ws,expectedId).GetAwaiter().GetResult();
  static string? FindChromePath(){string[] paths={Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),"Google\\Chrome\\Application\\chrome.exe"),Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86),"Google\\Chrome\\Application\\chrome.exe"),Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Google\\Chrome\\Application\\chrome.exe")};return paths.FirstOrDefault(File.Exists);}
- static IntPtr FindChrome(){IntPtr found=IntPtr.Zero;EnumWindows((h,_)=>{if(IsWindowVisible(h)){var s=new StringBuilder(512);GetWindowText(h,s,s.Capacity);if(s.ToString().Contains("Character.AI",StringComparison.OrdinalIgnoreCase)||s.ToString().Contains("c.ai",StringComparison.OrdinalIgnoreCase)){found=h;return false;}}return true;},IntPtr.Zero);return found;}
+ static IntPtr FindChrome(){IntPtr found=IntPtr.Zero;EnumWindows((h,_)=>{if(IsWindowVisible(h)){var s=new StringBuilder(512);GetWindowText(h,s,s.Capacity);if(s.ToString().Contains("PocketWebTools",StringComparison.OrdinalIgnoreCase)||s.ToString().Contains("Text to Speech",StringComparison.OrdinalIgnoreCase)){found=h;return false;}}return true;},IntPtr.Zero);return found;}
  [DllImport("user32.dll")]static extern bool EnumWindows(EnumProc cb,IntPtr p);delegate bool EnumProc(IntPtr h,IntPtr p);
  [DllImport("user32.dll")]static extern bool IsWindowVisible(IntPtr h);
  [DllImport("user32.dll",CharSet=CharSet.Unicode)]static extern int GetWindowText(IntPtr h,StringBuilder s,int n);
