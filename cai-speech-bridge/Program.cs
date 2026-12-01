@@ -79,25 +79,19 @@ $('#stop').onclick=async()=>{try{let j=await api('/listen/stop',{});$('#mic').te
    using var clickWs=new ClientWebSocket();
    using var cts=new CancellationTokenSource(TimeSpan.FromSeconds(5));
    await clickWs.ConnectAsync(new Uri(wsUrl),cts.Token);
-   // Multi-beam search: discover semantic Play voice controls, expand each through its
-   // message ancestors, then rank the strongest candidates inside the newest reply.
+   // Multi-beam search: inspect each Play voice candidate and its message ancestors.
+   // Selection is explicitly the visually lowest button on the page (largest viewport Y),
+   // with later DOM order used only as a tie-breaker. This avoids choosing the second-lowest reply.
    string expression="(()=>{"+
     "const visible=e=>{const r=e.getBoundingClientRect(),s=getComputedStyle(e);return r.width>0&&r.height>0&&s.visibility!=='hidden'&&s.display!=='none'&&e.getAttribute('aria-hidden')!=='true'};"+
     "const label=e=>(e.getAttribute('aria-label')||e.getAttribute('title')||e.innerText||e.textContent||'').trim().replace(/\\s+/g,' ');"+
     "const controls=[...document.querySelectorAll('button,[role=button]')].filter(e=>!e.disabled&&e.getAttribute('aria-disabled')!=='true'&&visible(e));"+
-    "const seeds=controls.filter(e=>/^play voice$/i.test(label(e)));"+
+    "const seeds=controls.map((e,index)=>({seed:e,index,rect:e.getBoundingClientRect(),label:label(e)})).filter(x=>/^play voice$/i.test(x.label));"+
     "if(!seeds.length)return 'MULTIBEAM_NOT_FOUND controls='+controls.length+' url='+location.href;"+
-    "const beams=[];"+
-    "for(const seed of seeds){let node=seed,ancestors=[];for(let depth=0;node&&depth<9;depth++,node=node.parentElement){const txt=(node.innerText||node.textContent||'').trim();const r=node.getBoundingClientRect();const role=node.getAttribute('role')||'';const semantic=(role==='article'||role==='listitem'||node.matches('article,[data-message-id],[data-testid*=message i]'))?100:0;const content=Math.min(txt.length,1200)/30;const geometry=(r.width>160&&r.height>30)?10:0;ancestors.push({node,depth,score:semantic+content+geometry,textLength:txt.length});}"+
-    "const container=ancestors.filter(a=>a.depth>=1&&a.textLength>0).sort((a,b)=>b.score-a.score||a.depth-b.depth)[0];"+
-    "beams.push({seed,container:container?container.node:seed.parentElement,containerScore:container?container.score:0,depth:container?container.depth:0,rect:seed.getBoundingClientRect(),label:label(seed)});}"+
-    "const unique=[];for(const b of beams){if(!unique.some(x=>x.container===b.container))unique.push(b);}"+
-    "unique.sort((a,b)=>{const p=a.container.compareDocumentPosition(b.container);if(p&Node.DOCUMENT_POSITION_FOLLOWING)return 1;if(p&Node.DOCUMENT_POSITION_PRECEDING)return -1;return b.containerScore-a.containerScore;});"+
-    "const newest=unique[unique.length-1];"+
-    "const local=beams.filter(b=>b.container===newest.container);"+
-    "const ranked=local.sort((a,b)=>{const ar=a.rect,br=b.rect;const as=100+(visible(a.seed)?30:0)+(a.seed.getAttribute('aria-label')?15:0)+Math.min(ar.width,120)/12+Math.min(ar.height,80)/8+ar.y/10000;const bs=100+(visible(b.seed)?30:0)+(b.seed.getAttribute('aria-label')?15:0)+Math.min(br.width,120)/12+Math.min(br.height,80)/8+br.y/10000;return bs-as;});"+
-    "const chosen=ranked[0]||newest;chosen.seed.click();"+
-    "return 'MULTIBEAM_CLICKED newestReplyCandidates='+local.length+' allCandidates='+seeds.length+' replyBeams='+unique.length+' ancestorDepth='+chosen.depth+' label='+chosen.label+' rect='+Math.round(chosen.rect.x)+','+Math.round(chosen.rect.y);"+
+    "const beams=seeds.map(x=>{let node=x.seed,depth=0,trail=[];while(node&&depth<9){const r=node.getBoundingClientRect();trail.push({tag:node.tagName,role:node.getAttribute('role')||'',height:Math.round(r.height)});node=node.parentElement;depth++;}return {...x,trail,ancestorDepth:depth};});"+
+    "beams.sort((a,b)=>b.rect.bottom-a.rect.bottom||b.rect.y-a.rect.y||b.index-a.index);"+
+    "const chosen=beams[0];chosen.seed.click();"+
+    "return 'MULTIBEAM_CLICKED_BOTTOMMOST candidates='+beams.length+' beams='+beams.length+' selectedIndex='+chosen.index+' label='+chosen.label+' rect='+Math.round(chosen.rect.x)+','+Math.round(chosen.rect.y)+' bottom='+Math.round(chosen.rect.bottom)+' ancestors='+chosen.ancestorDepth;"+
    "})()";
    string msg=JsonSerializer.Serialize(new{id=1,method="Runtime.evaluate",@params=new{expression,returnByValue=true,userGesture=true}});
    await clickWs.SendAsync(Encoding.UTF8.GetBytes(msg),WebSocketMessageType.Text,true,cts.Token);
