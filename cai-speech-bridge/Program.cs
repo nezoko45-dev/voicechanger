@@ -126,7 +126,7 @@ $('#stop').onclick=async()=>{try{let j=await api('/listen/stop',{});$('#mic').te
    if(!root.GetProperty("ok").GetBoolean())throw new Exception(root.GetProperty("error").GetString()+" "+raw);
    int id=3;
    Write("PocketWebTools Generate speech button clicked directly; reference voice player was not touched.");
-   await Task.Delay(500);
+   await Task.Delay(1);
    string clearExpr="(()=>{const f=[...document.querySelectorAll('textarea')].find(e=>/type or paste the text you want spoken in the cloned voice/i.test(e.getAttribute('placeholder')||''));if(!f)return 'POCKET_TTS_TEXTAREA_CLEAR_NOT_FOUND';const setter=Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value')?.set;if(setter)setter.call(f,'');else f.value='';f.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'deleteContent'}));f.dispatchEvent(new Event('change',{bubbles:true}));return 'POCKET_TTS_TEXTAREA_CLEARED'})()";
    string clear=JsonSerializer.Serialize(new{id,method="Runtime.evaluate",@params=new{expression=clearExpr,returnByValue=true}});
    await ws.SendAsync(Encoding.UTF8.GetBytes(clear),WebSocketMessageType.Text,true,cts.Token);using var cleared=await ReceiveCdpResponse(ws,id);
