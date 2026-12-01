@@ -68,7 +68,40 @@ $('#stop').onclick=async()=>{try{let j=await api('/listen/stop',{});$('#mic').te
  else if(waitingForAudio&&!audioWasPlaying&&speechButtonClicked&&speechButtonClickedAt!=DateTime.MinValue&&(DateTime.UtcNow-speechButtonClickedAt).TotalSeconds>12){waitingForAudio=false;Write("Speech button was pressed but Chrome exposed no active audio element; safety timeout returning to continuous listening.");await ResumeMicrophone();}
  else if(waitingForAudio&&!audioWasPlaying&&!speechButtonClicked&&(DateTime.UtcNow-waitingSince).TotalSeconds>45){waitingForAudio=false;Write("Character.AI speech button did not become available within 45 seconds; returning to continuous listening so the mic cannot remain stuck.");await ResumeMicrophone();}
  }catch(Exception e){Write("Audio monitor: "+e.Message);}finally{audioMonitorBusy=false;}}
- string TryClickCaiSpeechButton(){try{IntPtr hwnd=FindChrome();if(hwnd==IntPtr.Zero)return "UIA_CHROME_WINDOW_NOT_FOUND";var root=AutomationElement.FromHandle(hwnd);var buttons=root.FindAll(TreeScope.Descendants,new PropertyCondition(AutomationElement.ControlTypeProperty,ControlType.Button));var visible=new List<string>();foreach(AutomationElement b in buttons){string name=b.Current.Name??"";string aid=b.Current.AutomationId??"";if(!string.IsNullOrWhiteSpace(name)||!string.IsNullOrWhiteSpace(aid))visible.Add(name+" ["+aid+"]");if(System.Text.RegularExpressions.Regex.IsMatch(name+" "+aid,"play|speech|speak|listen|voice|audio",System.Text.RegularExpressions.RegexOptions.IgnoreCase)){if(b.TryGetCurrentPattern(InvokePattern.Pattern,out object pat)){((InvokePattern)pat).Invoke();return "UIA_CLICKED name='"+name+"' automationId='"+aid+"'";}}}return "UIA_BUTTON_NOT_FOUND buttons="+string.Join(" | ",visible.Take(14));}catch(Exception e){return "UIA_ERROR "+e.Message;}}
+ string TryClickCaiSpeechButton(){
+  try{
+   IntPtr hwnd=FindChrome();
+   if(hwnd==IntPtr.Zero)return "UIA_CHROME_WINDOW_NOT_FOUND";
+   var root=AutomationElement.FromHandle(hwnd);
+   var buttons=root.FindAll(TreeScope.Descendants,new PropertyCondition(AutomationElement.ControlTypeProperty,ControlType.Button));
+   var dump=new List<string>();
+   AutomationElement? match=null;
+   string matchDescription="";
+   for(int i=0;i<buttons.Count;i++){
+    AutomationElement b=buttons[i];
+    try{
+     var c=b.Current;
+     string name=c.Name??"", aid=c.AutomationId??"", cls=c.ClassName??"", help=c.HelpText??"";
+     bool invoke=b.TryGetCurrentPattern(InvokePattern.Pattern,out object _);
+     bool toggle=b.TryGetCurrentPattern(TogglePattern.Pattern,out object _);
+     bool selected=b.TryGetCurrentPattern(SelectionItemPattern.Pattern,out object _);
+     var r=c.BoundingRectangle;
+     string item=$"#{i} Name='{name}' AutomationId='{aid}' Class='{cls}' Help='{help}' Enabled={c.IsEnabled} Offscreen={c.IsOffscreen} Rect=({r.X:0},{r.Y:0},{r.Width:0},{r.Height:0}) Invoke={invoke} Toggle={toggle} Select={selected}";
+     if(dump.Count<60)dump.Add(item);
+     // Keep the existing keyword candidate temporarily, but record its complete identity before invoking.
+     if(match==null&&c.IsEnabled&&!c.IsOffscreen&&invoke&&System.Text.RegularExpressions.Regex.IsMatch(name+" "+aid+" "+help,"play|speech|speak|listen|voice|audio",System.Text.RegularExpressions.RegexOptions.IgnoreCase)){
+      match=b;matchDescription=item;
+     }
+    }catch(Exception ex){if(dump.Count<60)dump.Add($"#{i} PROPERTY_ERROR={ex.Message}");}
+   }
+   string report="UIA_BUTTON_DUMP count="+buttons.Count+" || "+string.Join(" || ",dump);
+   if(match!=null){
+    ((InvokePattern)match.GetCurrentPattern(InvokePattern.Pattern)).Invoke();
+    return "UIA_CLICKED "+matchDescription+" || "+report;
+   }
+   return report;
+  }catch(Exception e){return "UIA_ERROR "+e.Message;}
+ }
  void PasteAndEnter(string text){
  using var http=new HttpClient();using var targets=JsonDocument.Parse(http.GetStringAsync("http://127.0.0.1:9222/json/list").GetAwaiter().GetResult());
  string? targetId=null;foreach(var t in targets.RootElement.EnumerateArray()){if(t.TryGetProperty("type",out var ty)&&ty.GetString()=="page"&&t.TryGetProperty("url",out var u)&&u.GetString()?.Contains("character.ai",StringComparison.OrdinalIgnoreCase)==true){targetId=t.GetProperty("id").GetString();break;}}
