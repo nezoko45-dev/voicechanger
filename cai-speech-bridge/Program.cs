@@ -81,8 +81,7 @@ $('#stop').onclick=async()=>{try{let j=await api('/listen/stop',{});$('#mic').te
    var root=AutomationElement.FromHandle(hwnd);
    var buttons=root.FindAll(TreeScope.Descendants,new PropertyCondition(AutomationElement.ControlTypeProperty,ControlType.Button));
    var dump=new List<string>();
-   AutomationElement? match=null;
-   string matchDescription="";
+   var candidates=new List<(AutomationElement Element,double Y,string Description)>();
    for(int i=0;i<buttons.Count;i++){
     AutomationElement b=buttons[i];
     try{
@@ -93,19 +92,20 @@ $('#stop').onclick=async()=>{try{let j=await api('/listen/stop',{});$('#mic').te
      bool selected=b.TryGetCurrentPattern(SelectionItemPattern.Pattern,out object _);
      var r=c.BoundingRectangle;
      string item=$"#{i} Name='{name}' AutomationId='{aid}' Class='{cls}' Help='{help}' Enabled={c.IsEnabled} Offscreen={c.IsOffscreen} Rect=({r.X:0},{r.Y:0},{r.Width:0},{r.Height:0}) Invoke={invoke} Toggle={toggle} Select={selected}";
-     if(dump.Count<60)dump.Add(item);
-     // Keep the existing keyword candidate temporarily, but record its complete identity before invoking.
-     if(match==null&&c.IsEnabled&&!c.IsOffscreen&&invoke&&System.Text.RegularExpressions.Regex.IsMatch(name+" "+aid+" "+help,"play|speech|speak|listen|voice|audio",System.Text.RegularExpressions.RegexOptions.IgnoreCase)){
-      match=b;matchDescription=item;
-     }
-    }catch(Exception ex){if(dump.Count<60)dump.Add($"#{i} PROPERTY_ERROR={ex.Message}");}
+     if(dump.Count<100)dump.Add(item);
+     // Only the per-message playback control is valid. Never match "Toggle Character Voice".
+     if(c.IsEnabled&&!c.IsOffscreen&&invoke&&string.Equals(name,"Play voice",StringComparison.OrdinalIgnoreCase)&&r.Width>0&&r.Height>0)
+      candidates.Add((b,r.Y,item));
+    }catch(Exception ex){if(dump.Count<100)dump.Add($"#{i} PROPERTY_ERROR={ex.Message}");}
    }
    string report="UIA_BUTTON_DUMP count="+buttons.Count+" || "+string.Join(" || ",dump);
-   if(match!=null){
-    ((InvokePattern)match.GetCurrentPattern(InvokePattern.Pattern)).Invoke();
-    return "UIA_CLICKED "+matchDescription+" || "+report;
+   if(candidates.Count>0){
+    // Character.AI lays out newer replies lower in the chat. Pick the lowest visible Play voice button.
+    var chosen=candidates.OrderByDescending(x=>x.Y).First();
+    ((InvokePattern)chosen.Element.GetCurrentPattern(InvokePattern.Pattern)).Invoke();
+    return "UIA_CLICKED_LATEST_PLAY_VOICE "+chosen.Description+" candidates="+candidates.Count+" || "+report;
    }
-   return report;
+   return "UIA_PLAY_VOICE_NOT_FOUND "+report;
   }catch(Exception e){return "UIA_ERROR "+e.Message;}
  }
  async Task PasteAndEnter(string text){
