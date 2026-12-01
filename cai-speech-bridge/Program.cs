@@ -79,13 +79,32 @@ $('#stop').onclick=async()=>{try{let j=await api('/listen/stop',{});$('#mic').te
    using var clickWs=new ClientWebSocket();
    using var cts=new CancellationTokenSource(TimeSpan.FromSeconds(5));
    await clickWs.ConnectAsync(new Uri(wsUrl),cts.Token);
-   string expression="(()=>{const all=[...document.querySelectorAll('button,[role=button]')];const matches=all.filter(b=>{const n=(b.getAttribute('aria-label')||b.getAttribute('title')||b.innerText||b.textContent||'').trim();return /^play voice$/i.test(n)&&!b.disabled&&b.getAttribute('aria-hidden')!=='true'});const b=matches[matches.length-1];if(!b)return 'NOT_FOUND total='+all.length; b.click();return 'CLICKED count='+matches.length+' label='+(b.getAttribute('aria-label')||b.getAttribute('title')||b.innerText||'Play voice')})()";
+   // Multi-beam search: discover semantic Play voice controls, expand each through its
+   // message ancestors, then rank the strongest candidates inside the newest reply.
+   string expression="(()=>{"+
+    "const visible=e=>{const r=e.getBoundingClientRect(),s=getComputedStyle(e);return r.width>0&&r.height>0&&s.visibility!=='hidden'&&s.display!=='none'&&e.getAttribute('aria-hidden')!=='true'};"+
+    "const label=e=>(e.getAttribute('aria-label')||e.getAttribute('title')||e.innerText||e.textContent||'').trim().replace(/\\s+/g,' ');"+
+    "const controls=[...document.querySelectorAll('button,[role=button]')].filter(e=>!e.disabled&&e.getAttribute('aria-disabled')!=='true'&&visible(e));"+
+    "const seeds=controls.filter(e=>/^play voice$/i.test(label(e)));"+
+    "if(!seeds.length)return 'MULTIBEAM_NOT_FOUND controls='+controls.length+' url='+location.href;"+
+    "const beams=[];"+
+    "for(const seed of seeds){let node=seed,ancestors=[];for(let depth=0;node&&depth<9;depth++,node=node.parentElement){const txt=(node.innerText||node.textContent||'').trim();const r=node.getBoundingClientRect();const role=node.getAttribute('role')||'';const semantic=(role==='article'||role==='listitem'||node.matches('article,[data-message-id],[data-testid*=message i]'))?100:0;const content=Math.min(txt.length,1200)/30;const geometry=(r.width>160&&r.height>30)?10:0;ancestors.push({node,depth,score:semantic+content+geometry,textLength:txt.length});}"+
+    "const container=ancestors.filter(a=>a.depth>=1&&a.textLength>0).sort((a,b)=>b.score-a.score||a.depth-b.depth)[0];"+
+    "beams.push({seed,container:container?container.node:seed.parentElement,containerScore:container?container.score:0,depth:container?container.depth:0,rect:seed.getBoundingClientRect(),label:label(seed)});}"+
+    "const unique=[];for(const b of beams){if(!unique.some(x=>x.container===b.container))unique.push(b);}"+
+    "unique.sort((a,b)=>{const p=a.container.compareDocumentPosition(b.container);if(p&Node.DOCUMENT_POSITION_FOLLOWING)return 1;if(p&Node.DOCUMENT_POSITION_PRECEDING)return -1;return b.containerScore-a.containerScore;});"+
+    "const newest=unique[unique.length-1];"+
+    "const local=beams.filter(b=>b.container===newest.container);"+
+    "const ranked=local.sort((a,b)=>{const ar=a.rect,br=b.rect;const as=100+(visible(a.seed)?30:0)+(a.seed.getAttribute('aria-label')?15:0)+Math.min(ar.width,120)/12+Math.min(ar.height,80)/8+ar.y/10000;const bs=100+(visible(b.seed)?30:0)+(b.seed.getAttribute('aria-label')?15:0)+Math.min(br.width,120)/12+Math.min(br.height,80)/8+br.y/10000;return bs-as;});"+
+    "const chosen=ranked[0]||newest;chosen.seed.click();"+
+    "return 'MULTIBEAM_CLICKED newestReplyCandidates='+local.length+' allCandidates='+seeds.length+' replyBeams='+unique.length+' ancestorDepth='+chosen.depth+' label='+chosen.label+' rect='+Math.round(chosen.rect.x)+','+Math.round(chosen.rect.y);"+
+   "})()";
    string msg=JsonSerializer.Serialize(new{id=1,method="Runtime.evaluate",@params=new{expression,returnByValue=true,userGesture=true}});
    await clickWs.SendAsync(Encoding.UTF8.GetBytes(msg),WebSocketMessageType.Text,true,cts.Token);
    using var result=await ReceiveCdpResponse(clickWs,1);
    string value=result.RootElement.GetProperty("result").GetProperty("result").GetProperty("value").GetString()??"NO_VALUE";
-   return value.StartsWith("CLICKED")?"CDP_CLICKED "+value:"CDP_PLAY_VOICE_"+value;
-  }catch(Exception e){return "CDP_CLICK_ERROR "+e.Message;}
+   return value.StartsWith("MULTIBEAM_CLICKED")?"CDP_CLICKED "+value:"CDP_MULTIBEAM_"+value;
+  }catch(Exception e){return "CDP_MULTIBEAM_ERROR "+e.Message;}
  }
  string TryClickCaiSpeechButton(){
   try{
