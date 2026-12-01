@@ -79,25 +79,36 @@ $('#stop').onclick=async()=>{try{let j=await api('/listen/stop',{});$('#mic').te
    using var clickWs=new ClientWebSocket();
    using var cts=new CancellationTokenSource(TimeSpan.FromSeconds(5));
    await clickWs.ConnectAsync(new Uri(wsUrl),cts.Token);
-   // Multi-beam search: inspect each Play voice candidate and its message ancestors.
-   // Selection is explicitly the visually lowest button on the page (largest viewport Y),
-   // with later DOM order used only as a tie-breaker. This avoids choosing the second-lowest reply.
+   // Find the bottom-most on-screen Play voice control, then send a real CDP mouse click.
+   // Input.dispatchMouseEvent is more reliable for React controls than HTMLElement.click().
    string expression="(()=>{"+
-    "const visible=e=>{const r=e.getBoundingClientRect(),s=getComputedStyle(e);return r.width>0&&r.height>0&&s.visibility!=='hidden'&&s.display!=='none'&&e.getAttribute('aria-hidden')!=='true'};"+
     "const label=e=>(e.getAttribute('aria-label')||e.getAttribute('title')||e.innerText||e.textContent||'').trim().replace(/\\s+/g,' ');"+
-    "const controls=[...document.querySelectorAll('button,[role=button]')].filter(e=>!e.disabled&&e.getAttribute('aria-disabled')!=='true'&&visible(e));"+
-    "const seeds=controls.map((e,index)=>({seed:e,index,rect:e.getBoundingClientRect(),label:label(e)})).filter(x=>/^play voice$/i.test(x.label));"+
-    "if(!seeds.length)return 'MULTIBEAM_NOT_FOUND controls='+controls.length+' url='+location.href;"+
-    "const beams=seeds.map(x=>{let node=x.seed,depth=0,trail=[];while(node&&depth<9){const r=node.getBoundingClientRect();trail.push({tag:node.tagName,role:node.getAttribute('role')||'',height:Math.round(r.height)});node=node.parentElement;depth++;}return {...x,trail,ancestorDepth:depth};});"+
-    "beams.sort((a,b)=>b.rect.bottom-a.rect.bottom||b.rect.y-a.rect.y||b.index-a.index);"+
-    "const chosen=beams[0];chosen.seed.click();"+
-    "return 'MULTIBEAM_CLICKED_BOTTOMMOST candidates='+beams.length+' beams='+beams.length+' selectedIndex='+chosen.index+' label='+chosen.label+' rect='+Math.round(chosen.rect.x)+','+Math.round(chosen.rect.y)+' bottom='+Math.round(chosen.rect.bottom)+' ancestors='+chosen.ancestorDepth;"+
+    "const candidates=[...document.querySelectorAll('button,[role=button]')].filter(e=>{const r=e.getBoundingClientRect(),s=getComputedStyle(e);return /^play voice$/i.test(label(e))&&!e.disabled&&e.getAttribute('aria-disabled')!=='true'&&e.getAttribute('aria-hidden')!=='true'&&s.display!=='none'&&s.visibility!=='hidden'&&r.width>0&&r.height>0&&r.right>0&&r.left<innerWidth&&r.bottom>0&&r.top<innerHeight;});"+
+    "if(!candidates.length)return JSON.stringify({ok:false,reason:'NO_VISIBLE_PLAY_VOICE',viewport:innerWidth+'x'+innerHeight});"+
+    "const ranked=candidates.map((e,index)=>({e,index,r:e.getBoundingClientRect()})).sort((a,b)=>b.r.bottom-a.r.bottom||b.r.y-a.r.y||b.index-a.index);"+
+    "const x=Math.round(ranked[0].r.left+ranked[0].r.width/2),y=Math.round(ranked[0].r.top+ranked[0].r.height/2);"+
+    "return JSON.stringify({ok:true,x,y,count:candidates.length,index:ranked[0].index,label:label(ranked[0].e),top:Math.round(ranked[0].r.top),bottom:Math.round(ranked[0].r.bottom)});"+
    "})()";
-   string msg=JsonSerializer.Serialize(new{id=1,method="Runtime.evaluate",@params=new{expression,returnByValue=true,userGesture=true}});
+   string msg=JsonSerializer.Serialize(new{id=1,method="Runtime.evaluate",@params=new{expression,returnByValue=true}});
    await clickWs.SendAsync(Encoding.UTF8.GetBytes(msg),WebSocketMessageType.Text,true,cts.Token);
    using var result=await ReceiveCdpResponse(clickWs,1);
-   string value=result.RootElement.GetProperty("result").GetProperty("result").GetProperty("value").GetString()??"NO_VALUE";
-   return value.StartsWith("MULTIBEAM_CLICKED")?"CDP_CLICKED "+value:"CDP_MULTIBEAM_"+value;
+   string raw=result.RootElement.GetProperty("result").GetProperty("result").GetProperty("value").GetString()??"";
+   using var info=JsonDocument.Parse(raw);
+   var root=info.RootElement;
+   if(!root.GetProperty("ok").GetBoolean())return "CDP_MULTIBEAM_"+root.GetProperty("reason").GetString()+" viewport="+root.GetProperty("viewport").GetString();
+   int x=root.GetProperty("x").GetInt32(),y=root.GetProperty("y").GetInt32();
+   string detail="bottommost candidates="+root.GetProperty("count").GetInt32()+" index="+root.GetProperty("index").GetInt32()+" rectY="+root.GetProperty("top").GetInt32()+".."+root.GetProperty("bottom").GetInt32();
+   int id=2;
+   foreach(var phase in new[]{"mouseMoved","mousePressed","mouseReleased"}){
+    object parameters=phase=="mousePressed"||phase=="mouseReleased"
+      ?new{x,y,button="left",clickCount=1}
+      :new{x,y};
+    string command=JsonSerializer.Serialize(new{id,method="Input.dispatchMouseEvent",@params=new{type=phase,x,y,button=phase=="mouseMoved"?"none":"left",clickCount=1}});
+    await clickWs.SendAsync(Encoding.UTF8.GetBytes(command),WebSocketMessageType.Text,true,cts.Token);
+    using var ack=await ReceiveCdpResponse(clickWs,id);
+    id++;
+   }
+   return "CDP_CLICKED MULTIBEAM_BOTTOMMOST "+detail+" click="+x+","+y;
   }catch(Exception e){return "CDP_MULTIBEAM_ERROR "+e.Message;}
  }
  string TryClickCaiSpeechButton(){
