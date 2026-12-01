@@ -81,15 +81,14 @@ $('#stop').onclick=async()=>{try{let j=await api('/listen/stop',{});$('#mic').te
    using var cts=new CancellationTokenSource(TimeSpan.FromSeconds(5));
    await ws.ConnectAsync(new Uri(wsUrl),cts.Token);
    int id=1;
-   foreach(var command in new[]{
-    new {method="Page.setWebLifecycleState",@params=new {state="active"}},
-    new {method="Emulation.setFocusEmulationEnabled",@params=new {enabled=true}}
-   }){
-    string json=JsonSerializer.Serialize(new{id,method=command.method,@params=command.@params});
-    await ws.SendAsync(Encoding.UTF8.GetBytes(json),WebSocketMessageType.Text,true,cts.Token);
-    using var ack=await ReceiveCdpResponse(ws,id);
-    id++;
-   }
+   string lifecycle=JsonSerializer.Serialize(new{id,method="Page.setWebLifecycleState",@params=new{state="active"}});
+   await ws.SendAsync(Encoding.UTF8.GetBytes(lifecycle),WebSocketMessageType.Text,true,cts.Token);
+   using(var ack=await ReceiveCdpResponse(ws,id)){}
+   id++;
+   string focus=JsonSerializer.Serialize(new{id,method="Emulation.setFocusEmulationEnabled",@params=new{enabled=true}});
+   await ws.SendAsync(Encoding.UTF8.GetBytes(focus),WebSocketMessageType.Text,true,cts.Token);
+   using(var ack=await ReceiveCdpResponse(ws,id)){}
+   id++;
    string expression="(()=>{if(!window.__caiBridgeBackgroundPatch){window.__caiBridgeBackgroundPatch=true;try{Object.defineProperty(Document.prototype,'visibilityState',{configurable:true,get:()=> 'visible'});Object.defineProperty(Document.prototype,'hidden',{configurable:true,get:()=>false});Object.defineProperty(Document.prototype,'hasFocus',{configurable:true,value:()=>true});}catch(e){}window.dispatchEvent(new Event('focus'));document.dispatchEvent(new Event('visibilitychange'));}return 'PAGE_ACTIVE visibility='+document.visibilityState+' hidden='+document.hidden+' focus='+document.hasFocus()})()";
    string msg=JsonSerializer.Serialize(new{id,method="Runtime.evaluate",@params=new{expression,returnByValue=true}});
    await ws.SendAsync(Encoding.UTF8.GetBytes(msg),WebSocketMessageType.Text,true,cts.Token);
