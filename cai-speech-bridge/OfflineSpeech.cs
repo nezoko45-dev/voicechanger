@@ -1,3 +1,7 @@
+using System.Threading.Tasks;
+using System.Net.Http;
+using System.IO;
+using System;
 using System.IO.Compression;
 using System.Text.Json;
 using NAudio.Wave;
