@@ -38,7 +38,7 @@ $('#stop').onclick=async()=>{try{let j=await api('/listen/stop',{});$('#mic').te
  const string ControlsUrl="http://127.0.0.1:8788/";
  const string PocketTtsUrl="https://pocketweb.tools/voice-cloning";
  HttpListener listener=new(); CancellationTokenSource stop=new(); OfflineSpeech offline=new();
- bool audioWasPlaying=false,audioMonitorBusy=false,waitingForAudio=false,autoListen=false,ttsSubmitted=false,caiBackgroundStateLogged=false; DateTime lastAudioAt=DateTime.MinValue, waitingSince=DateTime.MinValue,ttsSubmittedAt=DateTime.MinValue; System.Windows.Forms.Timer audioTimer=new(){Interval=650};
+ bool audioWasPlaying=false,audioMonitorBusy=false,waitingForAudio=false,autoListen=false,ttsSubmitted=false,caiBackgroundStateLogged=false; volatile bool pocketTtsBusy=false; DateTime lastAudioAt=DateTime.MinValue, waitingSince=DateTime.MinValue,ttsSubmittedAt=DateTime.MinValue; System.Windows.Forms.Timer audioTimer=new(){Interval=650};
  TextBox log=new(){Multiline=true,Dock=DockStyle.Fill,ReadOnly=true,ScrollBars=ScrollBars.Vertical};
  public BridgeForm(){Text="PocketWebTools Speech Bridge";Width=520;Height=360;Controls.Add(log);offline.Status+=Write;offline.Phrase+=t=>{Write("Offline phrase: "+t);try{BeginInvoke(new Action(async()=>{try{await SendAndEnableVoice(t);}catch(Exception e){Write("TTS submit error: "+e.Message);}}));}catch(Exception e){Write("TTS submit error: "+e.Message);}};Shown+=async(_,_)=>{try{await EnsureDebugChrome();audioTimer.Tick+=async(_,__)=>await MonitorPocketTtsAudio();audioTimer.Start();listener.Prefixes.Add("http://127.0.0.1:8788/");listener.Start();Write("PocketWebTools bridge online at 127.0.0.1:8788 — local controls ready.");while(!stop.IsCancellationRequested){var c=await listener.GetContextAsync();_=Task.Run(()=>Handle(c));}}catch(Exception e){Write("STARTUP ERROR: "+e.Message);}};FormClosing+=(_,_)=>{stop.Cancel();listener.Close();offline.Dispose();audioTimer.Stop();audioTimer.Dispose();};}
  async Task EnsureDebugChrome(){using var http=new HttpClient();try{using var r=await http.GetAsync("http://127.0.0.1:9222/json/version");if(r.IsSuccessStatusCode){Write("Chrome debugging port 9222 already active.");MinimizeChromeNoActivate();await EnsureControlPage(http);await EnsurePocketTtsPage(http);return;}}catch{} string? chrome=FindChromePath();if(chrome==null)throw new Exception("Chrome executable not found.");string profile=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"CAISpeechBridge","ChromeDebugProfile");Directory.CreateDirectory(profile);var chromeProcess=Process.Start(new ProcessStartInfo(chrome){UseShellExecute=false,WindowStyle=ProcessWindowStyle.Minimized,Arguments="--remote-debugging-port=9222 --remote-allow-origins=* --user-data-dir=\""+profile+"\" --no-first-run --disable-background-timer-throttling --disable-renderer-backgrounding --disable-backgrounding-occluded-windows --autoplay-policy=no-user-gesture-required --new-window https://pocketweb.tools/voice-cloning http://127.0.0.1:8788/"});Write("Started dedicated Chrome debug process minimized; applying SW_SHOWMINNOACTIVE.");for(int i=0;i<40;i++){try{using var r=await http.GetAsync("http://127.0.0.1:9222/json/version");if(r.IsSuccessStatusCode){if(chromeProcess!=null){for(int w=0;w<20&&chromeProcess.MainWindowHandle==IntPtr.Zero;w++){await Task.Delay(100);chromeProcess.Refresh();}IntPtr chromeWindow=chromeProcess.MainWindowHandle;if(chromeWindow!=IntPtr.Zero){ShowWindow(chromeWindow,SW_SHOWMINNOACTIVE);Write("Chrome minimized without activation (SW_SHOWMINNOACTIVE).");}else Write("Chrome debug ready; main window handle not available yet.");}await EnsureControlPage(http);await EnsurePocketTtsPage(http);return;}}catch{}await Task.Delay(500);}throw new Exception("Chrome debug startup timed out.");}
@@ -64,6 +64,7 @@ $('#stop').onclick=async()=>{try{let j=await api('/listen/stop',{});$('#mic').te
  async Task SendAndEnableVoice(string text){if(string.IsNullOrWhiteSpace(text))return;Write("Phrase handler entered; stopping microphone.");offline.Stop();waitingForAudio=true;waitingSince=DateTime.UtcNow;ttsSubmitted=false;audioWasPlaying=false;Write("Sending recognized phrase to PocketWebTools TTS.");await GeneratePocketTtsSpeech(text);ttsSubmitted=true;ttsSubmittedAt=DateTime.UtcNow;Write("Generate speech clicked and text field cleared; waiting for generated audio.");}
  async Task ResumeMicrophone(){try{if(autoListen&&!offline.IsListening){await offline.StartAsync();Write("Continuous dictation resumed — ready for the next sentence.");}}catch(Exception e){Write("Could not resume microphone: "+e.Message);}}
  async Task MonitorPocketTtsAudio(){
+  if(!pocketTtsBusy)MinimizeChromeNoActivate();
   if(audioMonitorBusy)return;audioMonitorBusy=true;
   try{
    using var http=new HttpClient();using var tabs=JsonDocument.Parse(await http.GetStringAsync("http://127.0.0.1:9222/json/list"));
@@ -107,6 +108,8 @@ $('#stop').onclick=async()=>{try{let j=await api('/listen/stop',{});$('#mic').te
   }
  }
  async Task GeneratePocketTtsSpeech(string text){
+  pocketTtsBusy=true;
+  try{
   using var http=new HttpClient();using var tabs=JsonDocument.Parse(await http.GetStringAsync("http://127.0.0.1:9222/json/list"));
   string? wsUrl=null;
   foreach(var t in tabs.RootElement.EnumerateArray())if(t.TryGetProperty("type",out var ty)&&ty.GetString()=="page"&&t.TryGetProperty("url",out var u)&&u.GetString()?.StartsWith(PocketTtsUrl,StringComparison.OrdinalIgnoreCase)==true){wsUrl=t.GetProperty("webSocketDebuggerUrl").GetString();break;}
@@ -126,7 +129,8 @@ $('#stop').onclick=async()=>{try{let j=await api('/listen/stop',{});$('#mic').te
    if(!root.GetProperty("ok").GetBoolean())throw new Exception(root.GetProperty("error").GetString()+" "+raw);
    Write("PocketWebTools Generate speech clicked and text field cleared in the same browser action.");
    await Task.Delay(1);
-  }finally{if(activated){try{if(chromeWindow!=IntPtr.Zero)ShowWindow(chromeWindow,SW_SHOWMINNOACTIVE);if(previousForeground!=IntPtr.Zero&&previousForeground!=chromeWindow&&IsWindow(previousForeground))SetForegroundWindow(previousForeground);Write("PocketWebTools foreground pulse finished; Chrome minimized and previous foreground window restored.");}catch(Exception e){Write("Could not restore previous foreground window after TTS generation: "+e.Message);}}}
+  }finally{if(activated){try{if(chromeWindow!=IntPtr.Zero)ShowWindow(chromeWindow,SW_SHOWMINNOACTIVE);if(previousForeground!=IntPtr.Zero&&previousForeground!=chromeWindow&&IsWindow(previousForeground))SetForegroundWindow(previousForeground);Write("PocketWebTools foreground pulse finished; Chrome minimized and previous foreground window restored.");}catch(Exception e){Write("Could not restore previous foreground window after TTS generation: "+e.Message);}}pocketTtsBusy=false;}
+  }finally{pocketTtsBusy=false;}
  }
  string TryClickCaiSpeechButton(){
   try{
