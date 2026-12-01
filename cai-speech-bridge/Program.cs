@@ -100,12 +100,24 @@ $('#stop').onclick=async()=>{try{let j=await api('/listen/stop',{});$('#mic').te
   }
  }
  async Task<string> TryClickCaiSpeechButtonCDP(string wsUrl){
+  IntPtr previousForeground=GetForegroundWindow();
+  IntPtr chromeWindow=FindChrome();
+  bool temporarilyActivated=false;
   try{
    using var clickWs=new ClientWebSocket();
-   using var cts=new CancellationTokenSource(TimeSpan.FromSeconds(5));
+   using var cts=new CancellationTokenSource(TimeSpan.FromSeconds(8));
+   if(chromeWindow!=IntPtr.Zero){
+    ShowWindow(chromeWindow,SW_RESTORE);
+    SetForegroundWindow(chromeWindow);
+    temporarilyActivated=true;
+    await Task.Delay(180);
+   }
    await clickWs.ConnectAsync(new Uri(wsUrl),cts.Token);
-   // Find the bottom-most on-screen Play voice control, then send a real CDP mouse click.
-   // Input.dispatchMouseEvent is more reliable for React controls than HTMLElement.click().
+   // Select the CAI tab, briefly activate Chrome so the browser grants foreground audio activation,
+   // then send a real mouse click to the bottom-most Play voice control.
+   string bring=JsonSerializer.Serialize(new{id=1,method="Page.bringToFront",@params=new{}});
+   await clickWs.SendAsync(Encoding.UTF8.GetBytes(bring),WebSocketMessageType.Text,true,cts.Token);
+   using(var bringAck=await ReceiveCdpResponse(clickWs,1)){}
    string expression="(()=>{"+
     "const label=e=>(e.getAttribute('aria-label')||e.getAttribute('title')||e.innerText||e.textContent||'').trim().replace(/\\s+/g,' ');"+
     "const candidates=[...document.querySelectorAll('button,[role=button]')].filter(e=>{const r=e.getBoundingClientRect(),s=getComputedStyle(e);return /^play voice$/i.test(label(e))&&!e.disabled&&e.getAttribute('aria-disabled')!=='true'&&e.getAttribute('aria-hidden')!=='true'&&s.display!=='none'&&s.visibility!=='hidden'&&r.width>0&&r.height>0&&r.right>0&&r.left<innerWidth&&r.bottom>0&&r.top<innerHeight;});"+
@@ -114,16 +126,16 @@ $('#stop').onclick=async()=>{try{let j=await api('/listen/stop',{});$('#mic').te
     "const x=Math.round(ranked[0].r.left+ranked[0].r.width/2),y=Math.round(ranked[0].r.top+ranked[0].r.height/2);"+
     "return JSON.stringify({ok:true,x,y,count:candidates.length,index:ranked[0].index,label:label(ranked[0].e),top:Math.round(ranked[0].r.top),bottom:Math.round(ranked[0].r.bottom)});"+
    "})()";
-   string msg=JsonSerializer.Serialize(new{id=1,method="Runtime.evaluate",@params=new{expression,returnByValue=true}});
+   string msg=JsonSerializer.Serialize(new{id=2,method="Runtime.evaluate",@params=new{expression,returnByValue=true}});
    await clickWs.SendAsync(Encoding.UTF8.GetBytes(msg),WebSocketMessageType.Text,true,cts.Token);
-   using var result=await ReceiveCdpResponse(clickWs,1);
+   using var result=await ReceiveCdpResponse(clickWs,2);
    string raw=result.RootElement.GetProperty("result").GetProperty("result").GetProperty("value").GetString()??"";
    using var info=JsonDocument.Parse(raw);
    var root=info.RootElement;
    if(!root.GetProperty("ok").GetBoolean())return "CDP_MULTIBEAM_"+root.GetProperty("reason").GetString()+" viewport="+root.GetProperty("viewport").GetString();
    int x=root.GetProperty("x").GetInt32(),y=root.GetProperty("y").GetInt32();
    string detail="bottommost candidates="+root.GetProperty("count").GetInt32()+" index="+root.GetProperty("index").GetInt32()+" rectY="+root.GetProperty("top").GetInt32()+".."+root.GetProperty("bottom").GetInt32();
-   int id=2;
+   int id=3;
    foreach(var phase in new[]{"mouseMoved","mousePressed","mouseReleased"}){
     object parameters=phase=="mousePressed"||phase=="mouseReleased"
       ?new{x,y,button="left",clickCount=1}
@@ -133,8 +145,18 @@ $('#stop').onclick=async()=>{try{let j=await api('/listen/stop',{});$('#mic').te
     using var ack=await ReceiveCdpResponse(clickWs,id);
     id++;
    }
-   return "CDP_CLICKED MULTIBEAM_BOTTOMMOST "+detail+" click="+x+","+y;
+   await Task.Delay(220);
+   return "CDP_CLICKED FOREGROUND_PULSE_BOTTOMMOST "+detail+" click="+x+","+y;
   }catch(Exception e){return "CDP_MULTIBEAM_ERROR "+e.Message;}
+  finally{
+   if(temporarilyActivated){
+    try{
+     if(chromeWindow!=IntPtr.Zero)ShowWindow(chromeWindow,SW_SHOWMINNOACTIVE);
+     if(previousForeground!=IntPtr.Zero&&previousForeground!=chromeWindow&&IsWindow(previousForeground))SetForegroundWindow(previousForeground);
+     Write("Chrome foreground voice pulse finished; minimized Chrome and restored previous foreground window for VRChat mouse capture.");
+    }catch(Exception e){Write("Could not restore previous foreground window after voice pulse: "+e.Message);}
+   }
+  }
  }
  string TryClickCaiSpeechButton(){
   try{
@@ -181,6 +203,10 @@ $('#stop').onclick=async()=>{try{let j=await api('/listen/stop',{});$('#mic').te
  const int SW_SHOWMINNOACTIVE=7;
  void MinimizeChromeNoActivate(){IntPtr hwnd=FindChrome();if(hwnd!=IntPtr.Zero){ShowWindow(hwnd,SW_SHOWMINNOACTIVE);Write("Kept debug Chrome minimized without activation.");}}
  [DllImport("user32.dll")]static extern bool ShowWindow(IntPtr h,int nCmdShow);
+ const int SW_RESTORE=9;
+ [DllImport("user32.dll")]static extern IntPtr GetForegroundWindow();
+ [DllImport("user32.dll")]static extern bool SetForegroundWindow(IntPtr h);
+ [DllImport("user32.dll")]static extern bool IsWindow(IntPtr h);
  async Task SendTextAndEnterCDP(string targetId,string text){using var ws=new ClientWebSocket();using var http=new HttpClient();using var targets=JsonDocument.Parse(await http.GetStringAsync("http://127.0.0.1:9222/json/list"));string? url=null;foreach(var t in targets.RootElement.EnumerateArray())if(t.TryGetProperty("id",out var id)&&id.GetString()==targetId){url=t.GetProperty("webSocketDebuggerUrl").GetString();break;}if(url==null)throw new Exception("CAI debug websocket unavailable");using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(12));await ws.ConnectAsync(new Uri(url),timeout.Token);Write("CDP connected to Character.AI tab; injecting transcript.");string encoded=JsonSerializer.Serialize(text);string expr="(()=>{const sel='textarea,[contenteditable=true],[contenteditable=plaintext-only],[role=textbox],[data-lexical-editor=true],[data-slate-editor=true],.tiptap,input[type=text],input:not([type])';const es=[...document.querySelectorAll(sel)].filter(e=>e.getClientRects().length&&!e.disabled&&e.getAttribute('aria-hidden')!=='true');const score=e=>{const a=((e.getAttribute('placeholder')||'')+' '+(e.getAttribute('aria-label')||'')+' '+(e.getAttribute('data-placeholder')||'')+' '+(e.getAttribute('name')||'')).toLowerCase();let n=0;if(/message|chat|reply|type|say something/.test(a))n+=100;if(e.matches('[contenteditable=true],[contenteditable=plaintext-only],[role=textbox],textarea'))n+=20;if(e.matches('input'))n-=40;if(/search|filter|email|password/.test(a))n-=200;const r=e.getBoundingClientRect();return n+Math.min(r.width,1000)/1000+Math.min(r.height,300)/300};const e=es.sort((a,b)=>score(b)-score(a))[0];if(!e){const seen=[...document.querySelectorAll('textarea,input,[contenteditable],[role=textbox]')].filter(x=>x.getClientRects().length).map(x=>x.tagName+'#'+(x.id||'')+'.'+String(x.className||'').slice(0,70)+' placeholder='+(x.getAttribute('placeholder')||x.getAttribute('aria-label')||'')).slice(0,8).join(' | ');return 'COMPOSER_NOT_FOUND url='+location.href+' visible='+seen}e.focus();if(e.isContentEditable||e.getAttribute('role')==='textbox'||e.matches('[data-lexical-editor=true],[data-slate-editor=true],.tiptap')){e.textContent="+encoded+";}else{const p=Object.getPrototypeOf(e),d=Object.getOwnPropertyDescriptor(p,'value');if(d&&d.set)d.set.call(e,"+encoded+");else e.value="+encoded+";}e.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertText',data:"+encoded+"}));e.dispatchEvent(new Event('change',{bubbles:true}));const form=e.closest('form');e.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',code:'Enter',keyCode:13,which:13,bubbles:true}));e.dispatchEvent(new KeyboardEvent('keyup',{key:'Enter',code:'Enter',keyCode:13,which:13,bubbles:true}));return 'TEXT_INJECTED_ENTER_DISPATCHED '+e.tagName+' '+(e.getAttribute('placeholder')||e.getAttribute('aria-label')||e.getAttribute('role')||'editor')})()";var msg=JsonSerializer.Serialize(new{id=1,method="Runtime.evaluate",@params=new{expression=expr,returnByValue=true}});await ws.SendAsync(Encoding.UTF8.GetBytes(msg),WebSocketMessageType.Text,true,timeout.Token);using var result=await ReceiveCdpResponse(ws,1);string status=result.RootElement.GetProperty("result").GetProperty("result").GetProperty("value").GetString()??"NO_VALUE";Write(status);if(status.StartsWith("COMPOSER_NOT_FOUND"))throw new Exception(status);}
  void FocusCaiComposer(string targetId){using var ws=new ClientWebSocket();using var http=new HttpClient();using var targets=JsonDocument.Parse(http.GetStringAsync("http://127.0.0.1:9222/json/list").GetAwaiter().GetResult());string? url=null;foreach(var t in targets.RootElement.EnumerateArray())if(t.TryGetProperty("id",out var id)&&id.GetString()==targetId){url=t.GetProperty("webSocketDebuggerUrl").GetString();break;}if(url==null)throw new Exception("CAI debug websocket unavailable");ws.ConnectAsync(new Uri(url),CancellationToken.None).GetAwaiter().GetResult();string expr="(()=>{const es=[...document.querySelectorAll('textarea,[contenteditable=true]')].filter(e=>e.getClientRects().length&&!e.disabled);const e=es.sort((a,b)=>b.getBoundingClientRect().height-a.getBoundingClientRect().height)[0];if(!e)return 'COMPOSER_NOT_FOUND';e.focus();e.click();return 'COMPOSER_FOCUSED '+e.tagName})()";var msg=JsonSerializer.Serialize(new{id=1,method="Runtime.evaluate",@params=new{expression=expr,returnByValue=true}});ws.SendAsync(Encoding.UTF8.GetBytes(msg),WebSocketMessageType.Text,true,CancellationToken.None).GetAwaiter().GetResult();using var result=ReceiveCdpResponseSync(ws,1);string status=result.RootElement.GetProperty("result").GetProperty("result").GetProperty("value").GetString()??"NO_VALUE";if(status=="COMPOSER_NOT_FOUND")throw new Exception("CAI message composer not found; open a chat first.");Write(status);}
  static async Task<string> ToggleVoiceCDP(){using var http=new HttpClient();var targets=JsonDocument.Parse(await http.GetStringAsync("http://127.0.0.1:9222/json/list"));string? wsUrl=null;foreach(var t in targets.RootElement.EnumerateArray()){if(t.TryGetProperty("type",out var type)&&type.GetString()=="page"&&t.TryGetProperty("url",out var u)&&u.GetString()?.Contains("character.ai",StringComparison.OrdinalIgnoreCase)==true){wsUrl=t.GetProperty("webSocketDebuggerUrl").GetString();break;}}if(wsUrl==null)return "NO_CAI_CHROME_DEBUG_TARGET (launch Chrome with --remote-debugging-port=9222)";
