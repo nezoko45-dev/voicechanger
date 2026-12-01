@@ -61,7 +61,7 @@ $('#stop').onclick=async()=>{try{let j=await api('/listen/stop',{});$('#mic').te
  else{r.StatusCode=404;data=new{ok=false,error="Not found"};}
  r.ContentType="application/json";byte[] b=Encoding.UTF8.GetBytes(JsonSerializer.Serialize(data));r.ContentLength64=b.Length;await r.OutputStream.WriteAsync(b);
  }catch(Exception e){r.StatusCode=500;byte[] b=Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new{ok=false,error=e.Message}));r.ContentLength64=b.Length;await r.OutputStream.WriteAsync(b);}finally{r.Close();}}
- async Task SendAndEnableVoice(string text){if(string.IsNullOrWhiteSpace(text))return;Write("Phrase handler entered; stopping microphone.");offline.Stop();waitingForAudio=true;waitingSince=DateTime.UtcNow;ttsSubmitted=true;ttsSubmittedAt=DateTime.UtcNow;audioWasPlaying=false;lastAudioAt=DateTime.MinValue;Write("Sending recognized phrase to PocketWebTools TTS.");try{await GeneratePocketTtsSpeech(text);Write("Generate speech completed; monitoring playback for microphone resume.");}catch{waitingForAudio=false;ttsSubmitted=false;throw;}}
+ async Task SendAndEnableVoice(string text){if(string.IsNullOrWhiteSpace(text))return;Write("Phrase handler entered; stopping microphone.");offline.Stop();waitingForAudio=true;waitingSince=DateTime.UtcNow;ttsSubmitted=true;ttsSubmittedAt=DateTime.MinValue;audioWasPlaying=false;lastAudioAt=DateTime.MinValue;Write("Sending recognized phrase to PocketWebTools TTS.");try{await GeneratePocketTtsSpeech(text);ttsSubmittedAt=DateTime.UtcNow;Write("Generate speech completed; monitoring playback for microphone resume.");}catch{waitingForAudio=false;ttsSubmitted=false;throw;}}
  async Task ResumeMicrophone(){try{if(autoListen&&!offline.IsListening){await offline.StartAsync();Write("Continuous dictation resumed — ready for the next sentence.");}}catch(Exception e){Write("Could not resume microphone: "+e.Message);}}
  async Task MonitorPocketTtsAudio(){
   if(audioMonitorBusy)return;audioMonitorBusy=true;
@@ -70,7 +70,7 @@ $('#stop').onclick=async()=>{try{let j=await api('/listen/stop',{});$('#mic').te
    using var http=new HttpClient();using var tabs=JsonDocument.Parse(await http.GetStringAsync("http://127.0.0.1:9222/json/list"));
    string? wsUrl=null;
    foreach(var t in tabs.RootElement.EnumerateArray())if(t.TryGetProperty("type",out var ty)&&ty.GetString()=="page"&&t.TryGetProperty("url",out var u)&&u.GetString()?.StartsWith(PocketTtsUrl,StringComparison.OrdinalIgnoreCase)==true){wsUrl=t.GetProperty("webSocketDebuggerUrl").GetString();break;}
-   if(wsUrl==null){if((DateTime.UtcNow-ttsSubmittedAt).TotalSeconds>30){Write("PocketWebTools tab unavailable; recovering microphone.");waitingForAudio=false;ttsSubmitted=false;await ResumeMicrophone();}return;}
+   if(wsUrl==null){if(ttsSubmittedAt!=DateTime.MinValue&&(DateTime.UtcNow-ttsSubmittedAt).TotalSeconds>30){Write("PocketWebTools tab unavailable; recovering microphone.");waitingForAudio=false;ttsSubmitted=false;await ResumeMicrophone();}return;}
    using var ws=new ClientWebSocket();using var cts=new CancellationTokenSource(TimeSpan.FromSeconds(5));await ws.ConnectAsync(new Uri(wsUrl),cts.Token);
    string expression="(()=>{const all=[...document.querySelectorAll('audio,video')];const items=all.map(a=>({a,src:a.currentSrc||a.src||a.querySelector('source')?.src||'',ready:a.readyState>=2,playing:!a.paused&&!a.ended&&!a.seeking,ended:a.ended,paused:a.paused,time:a.currentTime||0,duration:Number.isFinite(a.duration)?a.duration:0}));const playing=items.filter(x=>x.playing);const ready=items.filter(x=>x.ready&&x.src);if(!playing.length){for(const x of ready){if(x.paused&&!x.ended){try{x.a.play().catch(()=>{});}catch(e){}}}}return JSON.stringify({state:playing.length?'PLAYING':ready.some(x=>x.ended)?'ENDED':ready.length?'READY':'WAITING',playing:playing.length,ready:ready.length,ended:ready.filter(x=>x.ended).length,paused:ready.filter(x=>x.paused).length,maxTime:Math.max(0,...items.map(x=>x.time))});})()";
    string command=JsonSerializer.Serialize(new{id=1,method="Runtime.evaluate",@params=new{expression,returnByValue=true}});
@@ -80,8 +80,8 @@ $('#stop').onclick=async()=>{try{let j=await api('/listen/stop',{});$('#mic').te
    using var stateDoc=JsonDocument.Parse(raw);var root=stateDoc.RootElement;string state=root.GetProperty("state").GetString()??"WAITING";
    if(state=="PLAYING"){audioWasPlaying=true;lastAudioAt=DateTime.UtcNow;}
    else if(audioWasPlaying&&(DateTime.UtcNow-lastAudioAt).TotalMilliseconds>1600){audioWasPlaying=false;waitingForAudio=false;ttsSubmitted=false;Write("PocketWebTools playback ended — microphone resuming.");await ResumeMicrophone();}
-   else if(ttsSubmitted&&(DateTime.UtcNow-ttsSubmittedAt).TotalSeconds>18&&!audioWasPlaying){waitingForAudio=false;ttsSubmitted=false;Write("PocketWebTools audio did not start within 18 seconds; recovering microphone.");await ResumeMicrophone();}
-  }catch(Exception e){Write("PocketWebTools audio monitor: "+e.Message);if(ttsSubmitted&&(DateTime.UtcNow-ttsSubmittedAt).TotalSeconds>30){waitingForAudio=false;ttsSubmitted=false;await ResumeMicrophone();}}finally{audioMonitorBusy=false;}
+   else if(ttsSubmitted&&ttsSubmittedAt!=DateTime.MinValue&&(DateTime.UtcNow-ttsSubmittedAt).TotalSeconds>18&&!audioWasPlaying){waitingForAudio=false;ttsSubmitted=false;Write("PocketWebTools audio did not start within 18 seconds; recovering microphone.");await ResumeMicrophone();}
+  }catch(Exception e){Write("PocketWebTools audio monitor: "+e.Message);if(ttsSubmitted&&ttsSubmittedAt!=DateTime.MinValue&&(DateTime.UtcNow-ttsSubmittedAt).TotalSeconds>30){waitingForAudio=false;ttsSubmitted=false;await ResumeMicrophone();}}finally{audioMonitorBusy=false;}
  }
  async Task KeepCaiPageActiveCDP(string wsUrl){
   try{
