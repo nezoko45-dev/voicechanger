@@ -115,7 +115,7 @@ $('#stop').onclick=async()=>{try{let j=await api('/listen/stop',{});$('#mic').te
   if(wsUrl==null)throw new Exception("PocketWebTools Voice Cloning tab not found in debug Chrome.");
   IntPtr previousForeground=GetForegroundWindow(),chromeWindow=FindChrome();bool activated=false;
   try{
-   if(chromeWindow!=IntPtr.Zero){ShowWindow(chromeWindow,SW_RESTORE);SetForegroundWindow(chromeWindow);activated=true;await Task.Delay(180);}
+   if(chromeWindow!=IntPtr.Zero){ShowWindow(chromeWindow,SW_RESTORE);SetForegroundWindow(chromeWindow);activated=true;await Task.Delay(180);CenterChromeWindow(chromeWindow);}
    using var ws=new ClientWebSocket();using var cts=new CancellationTokenSource(TimeSpan.FromSeconds(15));await ws.ConnectAsync(new Uri(wsUrl),cts.Token);
    string bring=JsonSerializer.Serialize(new{id=1,method="Page.bringToFront",@params=new Dictionary<string,object>()});
    await ws.SendAsync(Encoding.UTF8.GetBytes(bring),WebSocketMessageType.Text,true,cts.Token);using(var ack=await ReceiveCdpResponse(ws,1)){}
@@ -172,6 +172,11 @@ $('#stop').onclick=async()=>{try{let j=await api('/listen/stop',{});$('#mic').te
  MinimizeChromeNoActivate();
  await SendTextAndEnterCDP(targetId,text);
 }
+ void CenterChromeWindow(IntPtr hwnd){if(hwnd==IntPtr.Zero)return;var area=Screen.FromHandle(hwnd).WorkingArea;GetWindowRect(hwnd,out RECT r);int width=Math.Max(640,r.Right-r.Left),height=Math.Max(480,r.Bottom-r.Top);int x=area.Left+(area.Width-width)/2,y=area.Top+(area.Height-height)/2;SetWindowPos(hwnd,IntPtr.Zero,x,y,width,height,SWP_NOZORDER|SWP_NOACTIVATE);}
+ [StructLayout(LayoutKind.Sequential)] struct RECT{public int Left,Top,Right,Bottom;}
+ const uint SWP_NOZORDER=0x0004,SWP_NOACTIVATE=0x0010;
+ [DllImport("user32.dll")]static extern bool GetWindowRect(IntPtr hwnd,out RECT rect);
+ [DllImport("user32.dll")]static extern bool SetWindowPos(IntPtr hwnd,IntPtr insertAfter,int x,int y,int cx,int cy,uint flags);
  const int SW_SHOWMINNOACTIVE=7;
  void MinimizeChromeNoActivate(){IntPtr hwnd=FindChrome();if(hwnd!=IntPtr.Zero){ShowWindow(hwnd,SW_SHOWMINNOACTIVE);Write("Kept debug Chrome minimized without activation.");}}
  [DllImport("user32.dll")]static extern bool ShowWindow(IntPtr h,int nCmdShow);
