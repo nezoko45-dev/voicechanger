@@ -8,6 +8,9 @@
   let running = false;
   let busy = false;
   let restartTimer = null;
+  let speechWatchdog = null;
+  let speechSessionStartedAt = 0;
+  let lastTranscriptAt = 0;
   let phraseTimer = null;
   let latestPhrase = "";
   let finalPhraseBuffer = "";
@@ -89,6 +92,7 @@
   function stopRecognition() {
     clearTimeout(restartTimer);
     clearTimeout(phraseTimer);
+    clearTimeout(speechWatchdog);
     const oldRecognition = recognition;
     recognition = null;
     try { oldRecognition?.stop(); } catch {}
@@ -373,10 +377,43 @@
       if (instance === recognition && running) showStatus("Microphone audio detected — listening for speech…");
     };
     instance.onspeechstart = () => {
-      if (instance === recognition && running) showStatus("Speech detected — transcribing…");
+      if (instance !== recognition || !running) return;
+      speechSessionStartedAt = Date.now();
+      lastTranscriptAt = 0;
+      clearTimeout(speechWatchdog);
+      showStatus("Speech detected — transcribing…");
+      // Chrome can leave a recognition session stuck in the transcribing state.
+      // If it produces no transcript, recycle only that session and keep listening.
+      speechWatchdog = setTimeout(() => {
+        if (instance !== recognition || !running || busy) return;
+        if (!lastTranscriptAt && Date.now() - speechSessionStartedAt >= 7000) {
+          showStatus("Chrome transcription stalled — restarting recognition…");
+          recognition = null;
+          try { instance.abort(); } catch { try { instance.stop(); } catch {} }
+          clearTimeout(restartTimer);
+          restartTimer = setTimeout(() => {
+            if (running && !busy && !recognition) startRecognition();
+          }, 350);
+        }
+      }, 7200);
     };
     instance.onspeechend = () => {
-      if (instance === recognition && running) showStatus("Speech ended — finalizing transcript…");
+      if (instance !== recognition || !running) return;
+      showStatus("Speech ended — finalizing transcript…");
+      // Allow Chrome a short grace period to deliver its final result.
+      clearTimeout(speechWatchdog);
+      speechWatchdog = setTimeout(() => {
+        if (instance !== recognition || !running || busy) return;
+        if (!lastTranscriptAt) {
+          showStatus("No transcript returned — restarting Chrome recognition…");
+          recognition = null;
+          try { instance.abort(); } catch { try { instance.stop(); } catch {} }
+          clearTimeout(restartTimer);
+          restartTimer = setTimeout(() => {
+            if (running && !busy && !recognition) startRecognition();
+          }, 350);
+        }
+      }, 2200);
     };
     instance.onaudioend = () => {
       if (instance === recognition && running && !busy) showStatus("Chrome audio capture ended — restarting microphone recognition…");
@@ -386,6 +423,8 @@
     };
     instance.onresult = event => {
       if (instance !== recognition || !running || busy) return;
+      clearTimeout(speechWatchdog);
+      lastTranscriptAt = Date.now();
       let receivedSpeech = false;
       for (let i = event.resultIndex; i < event.results.length; i++) {
         const transcript = (event.results[i][0]?.transcript || "").trim();
@@ -401,6 +440,20 @@
         }
       }
       if (!receivedSpeech) return;
+      if (interimPhraseBuffer) {
+        speechWatchdog = setTimeout(() => {
+          if (instance !== recognition || !running || busy) return;
+          if (Date.now() - lastTranscriptAt >= 6500) {
+            showStatus("Transcript stopped updating — restarting recognition…");
+            recognition = null;
+            try { instance.abort(); } catch { try { instance.stop(); } catch {} }
+            clearTimeout(restartTimer);
+            restartTimer = setTimeout(() => {
+              if (running && !busy && !recognition) startRecognition();
+            }, 350);
+          }
+        }, 6800);
+      }
       const combined = [finalPhraseBuffer, interimPhraseBuffer].filter(Boolean).join(" ").trim();
       if (!combined) return;
       schedulePhrase(combined);
@@ -410,6 +463,7 @@
     };
     instance.onerror = event => {
       if (instance !== recognition || !running) return;
+      clearTimeout(speechWatchdog);
       if (event.error === "not-allowed" || event.error === "service-not-allowed") {
         // Permission errors cannot be fixed by looping start(); require the user
         // to grant microphone/speech permission and press Start again.
@@ -434,6 +488,7 @@
     instance.onend = () => {
       if (instance !== recognition || !running || busy) return;
       recognition = null;
+      clearTimeout(speechWatchdog);
       clearTimeout(restartTimer);
       restartTimer = setTimeout(() => {
         if (running && !busy && !recognition) startRecognition();
