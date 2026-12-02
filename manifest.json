@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "VoiceChanger PocketWeb Dictation",
-  "version": "1.1.0",
-  "description": "Dictate continuously into PocketWebTools, generate speech, play only the newest audio result, and resume listening.",
+  "version": "1.2.0",
+  "description": "Dictate, generate, play the youngest PocketWebTools result, and automatically restart Chrome speech recognition.",
   "permissions": [
     "activeTab"
   ],
