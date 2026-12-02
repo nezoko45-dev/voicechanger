@@ -2,7 +2,8 @@
   if (window.__pocketWebDictationInstalled) return;
   window.__pocketWebDictationInstalled = true;
 
-  const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  // Chrome's prefixed Web Speech API only; no generic fallback.
+  const SpeechRecognition = window.webkitSpeechRecognition;
   let recognition = null;
   let running = false;
   let busy = false;
@@ -335,7 +336,7 @@
   function startRecognition() {
     if (!running || busy) return;
     if (!SpeechRecognition) {
-      showStatus("Browser speech recognition is unavailable. Try desktop Chrome.");
+      showStatus("Chrome Speech Recognition (webkitSpeechRecognition) is unavailable. Open this page in desktop Google Chrome.");
       running = false; stopMicrophoneMeter(); return;
     }
     const instance = new SpeechRecognition();
@@ -399,7 +400,7 @@
     };
     try {
       instance.start();
-      showStatus("Listening with your browser's default speech recognition. Pause 2.5 seconds after each sentence.");
+      showStatus("Chrome Speech Recognition is listening. Pause 2.5 seconds after each sentence.");
     } catch (error) {
       showStatus("Could not start browser speech recognition: " + (error?.message || "retrying") + ".");
       clearTimeout(restartTimer);
@@ -411,7 +412,7 @@
 
   chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     if (message?.action === "START") {
-      if (!SpeechRecognition) { sendResponse({message:"Browser speech recognition is unavailable. Use desktop Chrome."}); return; }
+      if (!SpeechRecognition) { sendResponse({message:"Chrome Speech Recognition (webkitSpeechRecognition) is unavailable. Open this page in desktop Google Chrome."}); return; }
       if (running) { sendResponse({message:"Already listening."}); return; }
       running = true; busy = false;
       // Start Web Speech directly from the user's Start click. Requiring a
