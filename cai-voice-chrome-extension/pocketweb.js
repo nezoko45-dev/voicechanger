@@ -11,51 +11,86 @@
   (document.documentElement || document).appendChild(panel);
   const status = panel.querySelector("#pww-status"), startButton = panel.querySelector("#pww-start"), stopButton = panel.querySelector("#pww-stop");
   const say = message => { status.textContent = message; };
+  // Search the page's main document, open shadow roots, and same-origin
+  // frames. Some versions of the app mount controls below nested components.
+  function pageRoots() {
+    const roots=[document], seen=new Set();
+    for(let i=0;i<roots.length;i++) {
+      const root=roots[i];
+      if(!root || seen.has(root)) continue;
+      seen.add(root);
+      let elements=[];
+      try { elements=[...root.querySelectorAll("*")]; } catch {}
+      for(const el of elements) {
+        if(el.shadowRoot && !seen.has(el.shadowRoot)) roots.push(el.shadowRoot);
+        if(el.tagName==="IFRAME") {
+          try {
+            const doc=el.contentDocument;
+            if(doc && !seen.has(doc)) roots.push(doc);
+          } catch {}
+        }
+      }
+    }
+    return roots;
+  }
+  function allPage(selector) {
+    const out=[];
+    for(const root of pageRoots()) {
+      try { out.push(...root.querySelectorAll(selector)); } catch {}
+    }
+    return [...new Set(out)];
+  }
   const visible = e => {
     if (!e || e.disabled || e.getAttribute("aria-disabled") === "true") return false;
-    const r=e.getBoundingClientRect(), c=getComputedStyle(e);
+    const view=e.ownerDocument?.defaultView||window;
+    const r=e.getBoundingClientRect(), c=view.getComputedStyle(e);
     return r.width>0 && r.height>0 && c.display!=="none" && c.visibility!=="hidden" && Number(c.opacity)!==0;
   };
-  const textOf = e => (e.innerText || e.textContent || e.getAttribute("aria-label") || e.getAttribute("title") || "").trim();
+  const textOf = e => (e.innerText || e.textContent || e.getAttribute("aria-label") || e.getAttribute("title") || e.value || "").trim();
   function findField() {
-    const exact=document.querySelector('textarea[placeholder*="Type or paste the text you want spoken"],textarea[aria-label*="text you want spoken" i]');
-    if(visible(exact)) return exact;
-    const candidates=[...document.querySelectorAll("textarea,[contenteditable=true],[contenteditable=plaintext-only],[role=textbox],input[type=text]")].filter(visible);
+    const candidates=allPage('textarea,input,[contenteditable="true"],[contenteditable="plaintext-only"],[role="textbox"]')
+      .filter(visible);
     const ranked=candidates.map(e=>{
       const meta=[e.placeholder,e.getAttribute("aria-label"),e.getAttribute("data-placeholder"),e.getAttribute("name"),e.id,e.getAttribute("data-testid"),[...(e.labels||[])].map(x=>x.innerText||x.textContent||"").join(" ")].filter(Boolean).join(" ").toLowerCase();
       let score=-100;
-      if(/type or paste the text you want spoken/.test(meta)) score=1000;
-      else if(/text you want spoken|text to speak|speech text|tts text/.test(meta)) score=700;
-      if(e.tagName==="TEXTAREA"||e.isContentEditable) score+=50;
+      if(meta.includes("type or paste the text you want spoken")) score=2000;
+      else if(/type or paste.*text.*spoken/.test(meta)) score=1800;
+      else if(/text you want spoken|text to speak|speech text|tts text/.test(meta)) score=1200;
+      if(e.tagName==="TEXTAREA") score+=200;
+      else if(e.isContentEditable || e.getAttribute("role")==="textbox") score+=100;
       const r=e.getBoundingClientRect(); score+=Math.min(r.width,1000)/1000;
-      return {e,score};
+      return {e,score,meta};
     }).sort((a,b)=>b.score-a.score);
     return ranked[0]?.score>0?ranked[0].e:null;
   }
   function findGenerate(field) {
-    const buttons=[...document.querySelectorAll("button,[role=button],input[type=submit]")].filter(visible);
+    const buttons=allPage('button,[role="button"],input[type="submit"]')
+      .filter(visible);
     const ranked=buttons.map(e=>{
-      const label=(e.innerText||e.textContent||e.getAttribute("aria-label")||e.getAttribute("title")||e.value||"").toLowerCase().replace(/\s+/g," ").trim();
+      const label=textOf(e).toLowerCase().replace(/\\s+/g," ").trim();
       let score=0;
-      if(/generate\s*speech/.test(label)) score=1000;
-      else if(/^generate$/.test(label)) score=800;
+      if(/^generate\\s*speech$/.test(label)) score=2000;
+      else if(/generate\\s*speech/.test(label)) score=1600;
+      else if(/^generate$/.test(label)) score=1000;
       if(/download|upload|record|cancel|stop/.test(label)) score=-100;
+      if(field?.ownerDocument===e.ownerDocument) score+=100;
       if(field?.closest("form")&&e.closest("form")===field.closest("form")) score+=50;
       return {e,score,label};
     }).sort((a,b)=>b.score-a.score);
-    return ranked[0]?.score>=800?ranked[0].e:null;
+    return ranked[0]?.score>=1000?ranked[0].e:null;
   }
   function fill(field, value) {
+    const view=field.ownerDocument?.defaultView||window;
     field.focus();
     if(field.isContentEditable || field.getAttribute("contenteditable")==="true") {
       field.textContent=value;
-      field.dispatchEvent(new InputEvent("input",{bubbles:true,inputType:"insertText",data:value}));
+      field.dispatchEvent(new view.InputEvent("input",{bubbles:true,inputType:"insertText",data:value}));
     } else {
-      const proto=field.tagName==="TEXTAREA"?HTMLTextAreaElement.prototype:HTMLInputElement.prototype;
+      const proto=field.tagName==="TEXTAREA"?view.HTMLTextAreaElement.prototype:view.HTMLInputElement.prototype;
       const setter=Object.getOwnPropertyDescriptor(proto,"value")?.set;
       if(setter) setter.call(field,value); else field.value=value;
-      field.dispatchEvent(new InputEvent("input",{bubbles:true,inputType:"insertText",data:value}));
-      field.dispatchEvent(new Event("change",{bubbles:true}));
+      field.dispatchEvent(new view.InputEvent("input",{bubbles:true,inputType:"insertText",data:value}));
+      field.dispatchEvent(new view.Event("change",{bubbles:true}));
     }
     return (field.value??field.textContent??"").trim()===value.trim();
   }
@@ -63,14 +98,14 @@
     const deadline=Date.now()+180000;
     while(Date.now()<deadline) {
       await wait(300);
-      const all=[...document.querySelectorAll("audio,video")];
+      const all=allPage("audio,video");
       const changed=all.find(a=>{
         const src=a.currentSrc||a.src||a.querySelector("source")?.src||"";
         const old=previous.find(p=>p.el===a);
         return (src && (!old||old.src!==src)) || (!old&&a.readyState>=2);
       });
       if(changed && changed.readyState>=2) return changed;
-      const playButtons=[...document.querySelectorAll("button,[role=button]")].filter(visible).filter(b=>{
+      const playButtons=allPage('button,[role="button"]').filter(visible).filter(b=>{
         const label=(textOf(b)+" "+(b.getAttribute("aria-label")||"")+" "+(b.getAttribute("title")||"")).toLowerCase();
         return /play/.test(label)&&(/audio|speech|result|generated|voice/.test(label)||b.closest("section,[class*=result],[class*=output]"));
       });
@@ -83,8 +118,8 @@
     try {
       say("Preparing Generate Speech…");
       const field=findField();
-      if(!field) throw new Error("Voice Cloning text box not found. Check that the Voice Cloning page is open.");
-      const consent=[...document.querySelectorAll('input[type="checkbox"]')].find(c=>{
+      if(!field) throw new Error("Voice text box not found. Scanned "+pageRoots().length+" page/frame/shadow roots. Visible text fields: "+allPage('textarea,input,[contenteditable="true"],[role="textbox"]').filter(visible).map(e=>(e.tagName+" placeholder='"+(e.placeholder||"")+"' aria='"+(e.getAttribute("aria-label")||"")+"'")).slice(0,12).join(" ; "));
+      const consent=allPage('input[type="checkbox"]').find(c=>{
         const label=c.closest("label")||document.querySelector('label[for="'+c.id+'"]');
         return /own this voice|permission to clone|consent|authorized to use/i.test(label?.innerText||label?.textContent||c.parentElement?.innerText||"");
       });
@@ -97,10 +132,10 @@
       say("Text entered — locating Generate speech…");
       const button=findGenerate(field);
       if(!button) {
-        const labels=[...document.querySelectorAll("button,[role=button],input[type=submit]")].filter(visible).map(textOf).filter(Boolean);
-        throw new Error("Generate Speech button not found. Page buttons detected: "+labels.slice(0,20).join(" | "));
+        const labels=allPage('button,[role="button"],input[type="submit"]').filter(visible).map(textOf).filter(Boolean);
+        throw new Error("Generate Speech button not found. Scanned "+pageRoots().length+" roots. Visible buttons: "+labels.slice(0,30).join(" | "));
       }
-      const old=[...document.querySelectorAll("audio,video")].map(el=>({el,src:el.currentSrc||el.src||el.querySelector("source")?.src||""}));
+      const old=allPage("audio,video").map(el=>({el,src:el.currentSrc||el.src||el.querySelector("source")?.src||""}));
       say("Clicking Generate speech…");
       button.scrollIntoView({block:"center",behavior:"instant"});
       button.click();
@@ -112,7 +147,7 @@
         await wait(250);
       }
       const audio=result.playButton
-        ? [...document.querySelectorAll("audio,video")].filter(a=>a.readyState>=1).sort((a,b)=>b.currentTime-a.currentTime)[0]
+        ? allPage("audio,video").filter(a=>a.readyState>=1).sort((a,b)=>b.currentTime-a.currentTime)[0]
         : result;
       if(!audio) throw new Error("The result Play button was clicked, but no audio element was found.");
       if(audio.paused) {
