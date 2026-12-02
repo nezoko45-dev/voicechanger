@@ -170,7 +170,7 @@
     };
 
     // Exact PocketWebTools player, but only when it belongs to this generation cycle.
-    let found = all.find(item =>
+    let found = all.filter(item =>
       item.el.tagName === "BUTTON" &&
       item.el.getAttribute("aria-label") === "Play" &&
       item.el.classList.contains("bg-accent") &&
@@ -178,11 +178,11 @@
       item.doc === sourceDoc &&
       item.top > minTop &&
       isNewest(item)
-    );
+    ).at(-1);
     if (found) return found.el;
 
     // Other newly-created play controls are allowed; existing/older results are never clicked.
-    found = all.find(item => item.triangle && isNewest(item));
+    found = all.filter(item => item.triangle && isNewest(item)).at(-1);
     if (found) return found.el;
 
     // Accessible Result labels are also accepted only if the control is newly created.
@@ -191,7 +191,7 @@
       const candidates = deepElements(doc,
         'button,a,[role="button"],[role="tab"],input[type="button"],input[type="submit"],[onclick],[tabindex]');
       found = candidates.find(el => isVisibleAndEnabled(el) &&
-        /^(view\\s+|show\\s+|open\\s+)?result(?:s)?$/i.test(resultLabel(el)) &&
+        /^(view\s+|show\s+|open\s+)?result(?:s)?$/i.test(resultLabel(el)) &&
         !before.buttons.has(el));
       if (found) return found;
     }
