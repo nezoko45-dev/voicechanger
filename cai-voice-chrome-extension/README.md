@@ -1,22 +1,32 @@
-# PocketWebTools Voice Loop (Standalone)
+# PocketWebTools Chrome Speech + EXE
 
-The Chrome extension performs the complete voice workflow. It does not communicate with an EXE, localhost server, port, or native-messaging host.
+This version deliberately splits the work:
 
-## Install the extension
-1. Extract the extension folder.
-2. Open `chrome://extensions` and enable **Developer mode**.
-3. Choose **Load unpacked** and select this `cai-voice-chrome-extension` folder.
-4. Open https://pocketweb.tools/voice-cloning.
-5. Load/select the reference voice and complete any required permission checkbox.
-6. Click **Start dictation** on the page and allow microphone access.
+- **Chrome extension:** only captures speech with Chrome's built-in `SpeechRecognition` and forwards each completed sentence.
+- **PocketWebVoice.exe:** receives the sentence through Chrome Native Messaging, uses Windows UI Automation to fill PocketWebTools, clicks Generate Speech, and activates the generated Play control.
 
-## Voice workflow
-1. Chrome SpeechRecognition listens for a phrase.
-2. The extension enters the recognized phrase into the Voice Cloning text field.
-3. It clicks Generate Speech and waits for the new audio result.
-4. It plays the result, clears the text field, and starts listening again.
+There is no localhost server, HTTP bridge, debug port, or Windows speech-recognition engine.
 
-## Launcher EXE
-The separate PocketWebLauncher.exe only opens Chrome at the Voice Cloning page. It does not run a server and does not need to remain open. The extension works without the EXE if the page is already open.
+## Install
 
-Chrome may pause microphone recognition when its window is minimized. Keep the Voice Cloning tab available while dictating.
+1. Download and extract both artifacts from the same GitHub Actions run:
+   - `PocketWebVoice-win-x64`
+   - `PocketWebChromeExtension`
+2. Extract the EXE ZIP. Run `PocketWebVoice.exe`.
+3. In the EXE, click **Install Chrome connection**. This registers the native-messaging host for your Windows user.
+4. Extract the extension ZIP to a permanent folder.
+5. In Chrome, open `chrome://extensions`, enable **Developer mode**, and choose **Load unpacked**. Select the extracted extension folder.
+6. Restart Chrome after installing the native host.
+7. Open https://pocketweb.tools/voice-cloning and load your reference voice / complete its permission step.
+8. Click **Start dictation** in the small Chrome panel and allow microphone access.
+
+## How it works
+
+Chrome recognizes one utterance, sends its final transcript to the EXE, and waits for the EXE response before starting the next recognition session. The EXE is responsible for page automation. The extension does not inspect or click PocketWebTools controls.
+
+The EXE currently relies on Chrome exposing page controls through Windows UI Automation. If PocketWebTools does not expose its text field or buttons to Windows accessibility, the EXE will report that rather than silently pretending it worked.
+
+To remove the native host registration, delete:
+`HKCU\Software\Google\Chrome\NativeMessagingHosts\com.pocketweb.voice`
+and the folder:
+`%LOCALAPPDATA%\PocketWebVoice`.
