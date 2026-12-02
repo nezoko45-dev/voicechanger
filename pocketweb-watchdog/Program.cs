@@ -181,12 +181,36 @@ internal sealed class VoiceForm : Form
     internal static async Task SubmitPhrase(string phrase)
     {
         using var automation = new UIA3Automation();
-        var chromeProcess = Process.GetProcessesByName("chrome").FirstOrDefault(p => p.MainWindowHandle != IntPtr.Zero);
-        if (chromeProcess == null) throw new InvalidOperationException("Chrome window not found. Open PocketWebTools first.");
-        using var app = FlaUI.Core.Application.Attach(chromeProcess);
-        var window = app.GetMainWindow(automation) ?? throw new InvalidOperationException("Could not inspect Chrome. Open the PocketWebTools tab normally.");
+        UiWindow? window = null;
+        foreach (var chromeProcess in Process.GetProcessesByName("chrome").Where(p => p.MainWindowHandle != IntPtr.Zero))
+        {
+            try
+            {
+                using var candidateApp = FlaUI.Core.Application.Attach(chromeProcess);
+                var candidateWindow = candidateApp.GetMainWindow(automation);
+                if (candidateWindow != null &&
+                    (candidateWindow.Title.Contains("PocketWebTools", StringComparison.OrdinalIgnoreCase) ||
+                     candidateWindow.Title.Contains("voice-cloning", StringComparison.OrdinalIgnoreCase)))
+                {
+                    // Keep only the automation window; the attached process wrapper is released after selection.
+                    window = candidateWindow;
+                    break;
+                }
+            }
+            catch (Exception ex) { Log("Skipping Chrome window during search: " + ex.Message); }
+        }
+        if (window == null)
+            throw new InvalidOperationException("Could not find a Chrome window titled PocketWebTools. Bring the PocketWebTools voice-cloning tab to the foreground and try again.");
+        Log("Using Chrome window: " + window.Title);
         var field = await WaitForElement(() => FindTextField(window), TimeSpan.FromSeconds(20));
-        if (field == null) throw new InvalidOperationException("PocketWebTools text field was not exposed to Windows accessibility. Make sure the Voice Cloning page is loaded.");
+        if (field == null)
+        {
+            var edits = window.FindAllDescendants(cf => cf.ByControlType(ControlType.Edit));
+            Log("No matching text area. Accessible edit controls: " + string.Join(" | ", edits.Select(e => $"'{e.Name}' [{e.BoundingRectangle}]")));
+            throw new InvalidOperationException("Could not find the PocketWebTools textarea. Make sure its voice-cloning page is open.");
+        }
+        Log("Found PocketWebTools text field: '" + field.Name + "' at " + field.BoundingRectangle);
+        Log("Writing transcript to PocketWebTools textarea (" + phrase.Length + " chars).");
         try
         {
             if (field.Patterns.Value.IsSupported) field.Patterns.Value.Pattern.SetValue(phrase);
@@ -201,7 +225,8 @@ internal sealed class VoiceForm : Form
         {
             field.Focus(); Clipboard.SetText(phrase); SendKeys.SendWait("^a"); SendKeys.SendWait("^v");
         }
-        await Task.Delay(500);
+        await Task.Delay(700);
+        Log("Transcript entry attempt completed.");
         var generateButton = FindButton(window, "generate speech") ?? FindButton(window, "generate");
         if (generateButton == null) throw new InvalidOperationException("Text was entered, but Generate Speech was not exposed to Windows accessibility.");
         if (!generateButton.IsEnabled) throw new InvalidOperationException("Generate Speech is disabled. Check the reference voice and permission checkbox.");
@@ -230,8 +255,9 @@ internal sealed class VoiceForm : Form
         return all.FirstOrDefault(e =>
         {
             var name = (e.Name ?? "").ToLowerInvariant();
-            return name.Contains("text you want spoken") || name.Contains("type or paste") || name.Contains("cloned voice");
-        }) ?? all.FirstOrDefault(e => e.IsEnabled);
+            return name.Contains("type or paste the text you want spoken") ||
+                   name.Contains("text you want spoken in the cloned voice");
+        });
     }
 
     private static UiElement? FindButton(UiWindow window, string phrase) =>
