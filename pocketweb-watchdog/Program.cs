@@ -2,7 +2,9 @@ using System.Diagnostics;
 using System.Speech.Recognition;
 using System.Windows.Forms;
 using FlaUI.Core;
-using FlaUI.Core.AutomationElements;
+using UiWindow = FlaUI.Core.AutomationElements.Window;
+using UiElement = FlaUI.Core.AutomationElements.AutomationElement;
+using UiButton = FlaUI.Core.AutomationElements.Button;
 using FlaUI.Core.Definitions;
 using FlaUI.Core.Tools;
 using FlaUI.UIA3;
@@ -149,7 +151,7 @@ internal sealed class VoiceForm : Form
         catch { }
     }
 
-    private static AutomationElement? FindTextField(Window window)
+    private static UiElement? FindTextField(UiWindow window)
     {
         var all = window.FindAllDescendants(cf => cf.ByControlType(ControlType.Edit));
         return all.FirstOrDefault(e =>
@@ -159,7 +161,7 @@ internal sealed class VoiceForm : Form
         }) ?? all.FirstOrDefault(e => e.IsEnabled && e.IsKeyboardFocusable);
     }
 
-    private static Button? FindButton(Window window, string phrase)
+    private static UiButton? FindButton(UiWindow window, string phrase)
     {
         return window.FindAllDescendants(cf => cf.ByControlType(ControlType.Button))
             .Where(e => e.IsEnabled && (e.Name ?? "").Contains(phrase, StringComparison.OrdinalIgnoreCase))
