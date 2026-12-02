@@ -1,45 +1,26 @@
 {
   "manifest_version": 3,
-  "name": "CAI Voice Loop",
-  "version": "1.1.0",
-  "description": "Voice loop for Character.AI and PocketWebTools in your regular Chrome profile.",
-  "permissions": [
-    "storage"
-  ],
+  "name": "PocketWebTools Voice Loop",
+  "version": "1.2.0",
+  "description": "Chrome extension handles dictation, Voice Cloning text entry, Generate Speech, and playback. Optional Windows watchdog controls Chrome visibility and provides UIAutomation dumps.",
+  "permissions": [],
   "host_permissions": [
-    "https://character.ai/*",
-    "https://*.character.ai/*",
     "https://pocketweb.tools/*",
-    "http://127.0.0.1:8788/*",
-    "https://*.pocketweb.tools/*"
+    "https://*.pocketweb.tools/*",
+    "http://127.0.0.1:8788/*"
   ],
   "content_scripts": [
-    {
-      "matches": [
-        "https://character.ai/*",
-        "https://*.character.ai/*"
-      ],
-      "js": [
-        "content.js"
-      ],
-      "css": [
-        "overlay.css"
-      ],
-      "run_at": "document_idle"
-    },
     {
       "matches": [
         "https://pocketweb.tools/*",
         "https://*.pocketweb.tools/*"
       ],
-      "js": [
-        "pocketweb.js"
-      ],
+      "js": ["pocketweb.js"],
       "run_at": "document_idle"
     }
   ],
   "action": {
-    "default_title": "CAI Voice Loop"
+    "default_title": "PocketWebTools Voice Loop"
   },
   "background": {
     "service_worker": "background.js"
