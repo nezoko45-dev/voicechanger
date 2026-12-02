@@ -76,7 +76,7 @@ $('#stop').onclick=async()=>{desired=false;clearTimeout(flushTimer);finalBuffer=
  if(path=="/"||path=="/index.html"){r.ContentType="text/html; charset=utf-8";byte[] page=Encoding.UTF8.GetBytes(LocalPage);r.ContentLength64=page.Length;await r.OutputStream.WriteAsync(page);return;}
  if(path=="/status")data=new{ok=true,message="CAI-Bridge ready"}; 
  else if(path=="/listen/start"){autoListen=true;if(!regularChromePagesOpened){await EnsureRegularChrome();regularChromePagesOpened=true;}data=new{ok=true,message="Regular Chrome is ready. Listening with Chrome speech recognition."};} 
- else if(path=="/listen/stop"){autoListen=false;speechDetected=false;data=new{ok=true,message="Chrome speech recognition stopped"};}
+ else if(path=="/listen/stop"){autoListen=false;speechDetected=false;waitingForAudio=false;ttsSubmitted=false;pendingTtsText="";ttsDispatched=false;pocketTtsBusy=false;data=new{ok=true,message="Chrome speech recognition stopped"};}
  else if(path=="/listen/state")data=new{ok=true,listeningAllowed=autoListen&&!waitingForAudio&&!pocketTtsBusy,waitingForAudio=waitingForAudio};
  else if(path=="/tts/next"){if(!autoListen||string.IsNullOrWhiteSpace(pendingTtsText)||ttsDispatched)data=new{ok=true,available=false};else{string next=pendingTtsText;ttsDispatched=true;data=new{ok=true,available=true,text=next};Write("Regular Chrome extension picked up a queued PocketWebTools phrase.");}}
  else if(path=="/tts/complete"){waitingForAudio=false;ttsSubmitted=false;pendingTtsText="";ttsDispatched=false;await ResumeMicrophone();data=new{ok=true};}
