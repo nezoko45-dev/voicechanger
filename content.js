@@ -369,7 +369,7 @@
     recognition = instance;
     instance.continuous = true;
     instance.interimResults = true;
-    instance.lang = document.documentElement.lang || navigator.language || "en-US";
+    instance.lang = "en-US";
     instance.onaudiostart = () => {
       if (instance === recognition && running) showStatus("Chrome has opened the microphone and is receiving audio…");
     };
@@ -386,7 +386,7 @@
       // If it produces no transcript, recycle only that session and keep listening.
       speechWatchdog = setTimeout(() => {
         if (instance !== recognition || !running || busy) return;
-        if (!lastTranscriptAt && Date.now() - speechSessionStartedAt >= 7000) {
+        if (!lastTranscriptAt && Date.now() - speechSessionStartedAt >= 24000) {
           showStatus("Chrome transcription stalled — restarting recognition…");
           recognition = null;
           try { instance.abort(); } catch { try { instance.stop(); } catch {} }
@@ -395,12 +395,12 @@
             if (running && !busy && !recognition) startRecognition();
           }, 350);
         }
-      }, 7200);
+      }, 25000);
     };
     instance.onspeechend = () => {
       if (instance !== recognition || !running) return;
       showStatus("Speech ended — finalizing transcript…");
-      // Allow Chrome a short grace period to deliver its final result.
+      // Chrome may take several seconds to return a final result. Do not abort the session after only 2 seconds.
       clearTimeout(speechWatchdog);
       speechWatchdog = setTimeout(() => {
         if (instance !== recognition || !running || busy) return;
@@ -413,7 +413,7 @@
             if (running && !busy && !recognition) startRecognition();
           }, 350);
         }
-      }, 2200);
+      }, 18000);
     };
     instance.onaudioend = () => {
       if (instance === recognition && running && !busy) showStatus("Chrome audio capture ended — restarting microphone recognition…");
@@ -443,7 +443,7 @@
       if (interimPhraseBuffer) {
         speechWatchdog = setTimeout(() => {
           if (instance !== recognition || !running || busy) return;
-          if (Date.now() - lastTranscriptAt >= 6500) {
+          if (Date.now() - lastTranscriptAt >= 19000) {
             showStatus("Transcript stopped updating — restarting recognition…");
             recognition = null;
             try { instance.abort(); } catch { try { instance.stop(); } catch {} }
@@ -452,7 +452,7 @@
               if (running && !busy && !recognition) startRecognition();
             }, 350);
           }
-        }, 6800);
+        }, 20000);
       }
       const combined = [finalPhraseBuffer, interimPhraseBuffer].filter(Boolean).join(" ").trim();
       if (!combined) return;
