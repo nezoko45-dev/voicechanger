@@ -20,6 +20,7 @@ sealed class OfflineSpeech : IDisposable
     int speechFrames, silenceFrames;
     public event Action? SpeechStarted;
     public event Action? SpeechEnded;
+    public event Action<string>? PartialTranscript;
     public event Action<string>? Phrase;
     public event Action<string>? Status;
     public bool IsListening { get { lock(gate) return input != null; } }
@@ -77,7 +78,7 @@ sealed class OfflineSpeech : IDisposable
     }
     void OnAudio(VoskRecognizer activeRecognizer,WaveInEventArgs e)
     {
-        string? phrase=null;
+        string? phrase=null, partialTranscript=null;
         bool speechBegan=false, speechFinished=false;
         try
         {
@@ -133,6 +134,7 @@ sealed class OfflineSpeech : IDisposable
                     // This is more reliable than relying only on a fixed microphone RMS level.
                     using var partial=JsonDocument.Parse(activeRecognizer.PartialResult());
                     string? partialText=partial.RootElement.TryGetProperty("partial",out var ptext)?ptext.GetString():null;
+                    if(!string.IsNullOrWhiteSpace(partialText)) partialTranscript=partialText;
                     if(!string.IsNullOrWhiteSpace(partialText) && !speechActive)
                     {
                         speechActive=true;
@@ -143,6 +145,7 @@ sealed class OfflineSpeech : IDisposable
                 }
             }
             if(speechBegan) SpeechStarted?.Invoke();
+            if(!string.IsNullOrWhiteSpace(partialTranscript)) PartialTranscript?.Invoke(partialTranscript);
             if(speechFinished) SpeechEnded?.Invoke();
             if(!string.IsNullOrWhiteSpace(phrase)) Phrase?.Invoke(phrase.Trim());
         }
