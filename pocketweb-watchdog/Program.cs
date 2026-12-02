@@ -8,11 +8,26 @@ using UiWindow = FlaUI.Core.AutomationElements.Window;
 using UiElement = FlaUI.Core.AutomationElements.AutomationElement;
 using FlaUI.Core.Definitions;
 using FlaUI.UIA3;
+using System.Runtime.InteropServices;
 
 internal static class Program
 {
     private const string HostName = "com.pocketweb.voice";
     private const string ExtensionId = "pabdmhcofkjmoffopcemebfpoelhkdob";
+    private static readonly string LogPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PocketWebVoice", "host.log");
+
+    [DllImport("kernel32.dll")] private static extern IntPtr GetConsoleWindow();
+    [DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+
+    private static void Log(string message)
+    {
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(LogPath)!);
+            File.AppendAllText(LogPath, $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff}] {message}{Environment.NewLine}");
+        }
+        catch { }
+    }
 
     [STAThread]
     private static int Main(string[] args)
@@ -23,6 +38,10 @@ internal static class Program
             (Console.IsInputRedirected && Console.IsOutputRedirected))
             return RunNativeHost();
 
+        // The native host needs a console-subsystem executable for inherited stdio pipes.
+        // Hide that console for ordinary double-click launches so the user sees only the WinForms UI.
+        var console = GetConsoleWindow();
+        if (console != IntPtr.Zero) ShowWindow(console, 0);
         ApplicationConfiguration.Initialize();
         System.Windows.Forms.Application.Run(new VoiceForm());
         return 0;
@@ -30,6 +49,7 @@ internal static class Program
 
     private static int RunNativeHost()
     {
+        Log("Native host process started.");
         try
         {
             using var input = Console.OpenStandardInput();
@@ -38,9 +58,9 @@ internal static class Program
             while (ReadExact(input, header, 4))
             {
                 int length = BitConverter.ToInt32(header, 0);
-                if (length < 1 || length > 1024 * 1024) return 2;
+                if (length < 1 || length > 1024 * 1024) { Log($"Invalid native message length: {length}"); return 2; }
                 var payload = new byte[length];
-                if (!ReadExact(input, payload, length)) return 3;
+                if (!ReadExact(input, payload, length)) { Log("Incomplete native message payload."); return 3; }
                 using var doc = JsonDocument.Parse(payload);
                 string phrase = doc.RootElement.TryGetProperty("text", out var text)
                     ? text.GetString()?.Trim() ?? "" : "";
@@ -49,11 +69,14 @@ internal static class Program
                 {
                     if (string.IsNullOrWhiteSpace(phrase))
                         throw new InvalidOperationException("Chrome sent an empty transcript.");
+                    Log("Processing recognized phrase (" + phrase.Length + " characters).");
                     VoiceForm.SubmitPhrase(phrase).GetAwaiter().GetResult();
+                    Log("Phrase processing completed.");
                     response = new { ok = true, message = "Phrase processed." };
                 }
                 catch (Exception ex)
                 {
+                    Log("Phrase processing error: " + ex);
                     response = new { ok = false, message = ex.Message };
                 }
                 byte[] json = JsonSerializer.SerializeToUtf8Bytes(response);
@@ -61,9 +84,10 @@ internal static class Program
                 output.Write(json);
                 output.Flush();
             }
+            Log("Native messaging input closed; host exiting normally.");
             return 0;
         }
-        catch { return 1; }
+        catch (Exception ex) { Log("FATAL native host error: " + ex); return 1; }
     }
 
     private static bool ReadExact(Stream stream, byte[] buffer, int count)
