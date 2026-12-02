@@ -289,6 +289,10 @@
       // must have a newly-added audio node or a changed audio source, so an old
       // reference/player result can never win merely because it is last on screen.
       const previousAudio = audioSnapshot();
+      document.querySelectorAll("button,[role=button],input[type=button]").forEach(el => {
+        const label = (el.innerText || el.textContent || el.value || el.getAttribute("aria-label") || el.title || "").trim().toLowerCase();
+        if (label === "play" || label.includes("play audio") || label.includes("play result")) el.setAttribute("data-pw-seen", "old");
+      });
       generationStartedAt = Date.now();
       setText(box, phrase);
       button.click();
