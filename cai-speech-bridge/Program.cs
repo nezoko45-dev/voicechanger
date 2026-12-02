@@ -21,8 +21,8 @@ internal static class Program
     [STAThread]
     private static void Main()
     {
-        singleInstance = new Mutex(true, @"Local\\CAISpeechBridge_8788", out bool createdNew);
-        if (!createdNew) { MessageBox.Show("The PocketWebTools Speech Bridge is already running. Use the existing bridge window and localhost page.", "Speech Bridge already running", MessageBoxButtons.OK, MessageBoxIcon.Information); return; }
+        singleInstance = new Mutex(true, @"Local\CAISpeechBridge_8788", out bool createdNew);
+        if (!createdNew) { singleInstance.Dispose(); MessageBox.Show("The PocketWebTools Speech Bridge is already running. Use the existing bridge window and localhost page.", "Speech Bridge already running", MessageBoxButtons.OK, MessageBoxIcon.Information); return; }
         ApplicationConfiguration.Initialize();
         Application.Run(new BridgeForm());
         singleInstance.ReleaseMutex();
