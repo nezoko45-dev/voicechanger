@@ -173,6 +173,9 @@
             lastFinal=phrase; lastFinalAt=now;
             phrasePending=true;
             clearTimeout(restartTimer);
+            // Release the ended one-shot session immediately. Chrome can delay
+            // the onend event; keeping this reference blocks the next session.
+            if(recognition===session) recognition=null;
             try { session.stop(); } catch {}
             processPhrase(phrase);
           },850);
