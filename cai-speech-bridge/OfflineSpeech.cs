@@ -16,6 +16,10 @@ sealed class OfflineSpeech : IDisposable
     VoskRecognizer? recognizer;
     WaveInEvent? input;
     bool recognitionEnabled;
+    bool speechActive;
+    int speechFrames, silenceFrames;
+    public event Action? SpeechStarted;
+    public event Action? SpeechEnded;
     public event Action<string>? Phrase;
     public event Action<string>? Status;
     public bool IsListening { get { lock(gate) return input != null; } }
@@ -74,19 +78,58 @@ sealed class OfflineSpeech : IDisposable
     void OnAudio(VoskRecognizer activeRecognizer,WaveInEventArgs e)
     {
         string? phrase=null;
+        bool speechBegan=false, speechFinished=false;
         try
         {
             lock(gate)
             {
                 if(!recognitionEnabled || !ReferenceEquals(recognizer,activeRecognizer)) return;
+
+                // Lightweight microphone activity monitor: three consecutive active
+                // 100 ms buffers indicate speech; 800 ms of quiet ends the activity.
+                long energy=0;
+                int samples=e.BytesRecorded/2;
+                for(int i=0;i<samples;i++)
+                {
+                    int sample=(short)(e.Buffer[i*2] | (e.Buffer[i*2+1]<<8));
+                    energy+=(long)sample*sample;
+                }
+                double rms=samples>0?Math.Sqrt((double)energy/samples):0;
+                if(rms>=550)
+                {
+                    speechFrames++;
+                    silenceFrames=0;
+                    if(!speechActive && speechFrames>=3)
+                    {
+                        speechActive=true;
+                        speechBegan=true;
+                    }
+                }
+                else
+                {
+                    speechFrames=0;
+                    if(speechActive && ++silenceFrames>=8)
+                    {
+                        speechActive=false;
+                        silenceFrames=0;
+                        speechFinished=true;
+                    }
+                }
+
                 if(activeRecognizer.AcceptWaveform(e.Buffer,e.BytesRecorded))
                 {
                     using var json=JsonDocument.Parse(activeRecognizer.Result());
                     phrase=json.RootElement.GetProperty("text").GetString();
-                    if(!string.IsNullOrWhiteSpace(phrase)) recognitionEnabled=false;
+                    if(!string.IsNullOrWhiteSpace(phrase))
+                    {
+                        recognitionEnabled=false;
+                        if(speechActive){speechActive=false;speechFinished=true;}
+                    }
                     else phrase=null;
                 }
             }
+            if(speechBegan) SpeechStarted?.Invoke();
+            if(speechFinished) SpeechEnded?.Invoke();
             if(!string.IsNullOrWhiteSpace(phrase)) Phrase?.Invoke(phrase.Trim());
         }
         catch(Exception ex){Status?.Invoke("Offline recognition error: "+ex.Message);}
@@ -94,7 +137,7 @@ sealed class OfflineSpeech : IDisposable
 
     public void PauseRecognition()
     {
-        lock(gate) recognitionEnabled=false;
+        lock(gate){recognitionEnabled=false;speechActive=false;speechFrames=0;silenceFrames=0;}
         Status?.Invoke("Microphone remains open; speech recognition paused during AI playback.");
     }
 
@@ -108,6 +151,7 @@ sealed class OfflineSpeech : IDisposable
             recognizer=new VoskRecognizer(model,16000f);
             recognizer.SetWords(false);
             recognitionEnabled=true;
+            speechActive=false;speechFrames=0;silenceFrames=0;
             previous?.Dispose();
         }
         Status?.Invoke("Microphone stayed open; Vosk is listening for the next sentence.");
