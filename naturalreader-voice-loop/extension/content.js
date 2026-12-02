@@ -88,8 +88,11 @@
       if(!setEditorText(e,phrase))throw Error('Could not enter recognized text.');
       await WAIT(450);const actual=(e.value??e.innerText??e.textContent??'').trim();
       if(!actual||!actual.includes(phrase.trim().slice(0,Math.min(12,phrase.trim().length))))throw Error('NaturalReader editor did not accept the text.');
-      say('Text entered • moving to reader…');(await waitFor(findNext,12000,'Next button')).click();await WAIT(500);
-      say('Starting NaturalReader with background Spacebar…');
+      // This NaturalReader layout does not expose a reliable Next button.
+      // The user confirmed Spacebar starts reading on their page, so use that
+      // shortcut directly instead of waiting for a control that may not exist.
+      say('Text entered • starting NaturalReader with background Spacebar…');
+      await WAIT(250);
       // A synthetic DOM KeyboardEvent is untrusted and NaturalReader may ignore it.
       // Ask the extension service worker to dispatch a real browser-level key event
       // to this tab through chrome.debugger, without activating the Chrome window.
