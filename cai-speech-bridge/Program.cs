@@ -32,12 +32,23 @@ internal static class Program
 
 sealed class BridgeForm : Form {
  const string LocalPage = """
-<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>PocketWebTools Voice Loop</title><style>body{font:16px system-ui;background:#101522;color:#f5f7ff;max-width:700px;margin:30px auto;padding:18px}section{background:#192236;padding:16px;border-radius:12px;margin:12px 0}button{padding:12px;margin:5px;border:0;border-radius:8px;background:#3155a5;color:white;font:inherit;cursor:pointer}textarea,pre{width:100%;box-sizing:border-box;background:#111827;color:white;padding:12px;border-radius:8px;border:1px solid #38445c}textarea{min-height:80px}pre{white-space:pre-wrap}</style></head><body><h1>🎙 PocketWebTools Voice Loop</h1><section><b>Local EXE connection</b><pre id="status">Connected to this EXE page.</pre></section><section><h2>Dictation</h2><button id="start">🎙 Start listening</button><button id="stop">Stop</button><pre id="mic">Idle</pre><pre id="last">Last phrase: —</pre></section><section><h2>Manual</h2><textarea id="txt" placeholder="Type a message"></textarea><button id="send">Generate speech</button><pre id="log">Ready</pre></section><script>
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>PocketWebTools Voice Loop</title><style>body{font:16px system-ui;background:#101522;color:#f5f7ff;max-width:700px;margin:30px auto;padding:18px}section{background:#192236;padding:16px;border-radius:12px;margin:12px 0}button{padding:12px;margin:5px;border:0;border-radius:8px;background:#3155a5;color:white;font:inherit;cursor:pointer}textarea,pre{width:100%;box-sizing:border-box;background:#111827;color:white;padding:12px;border-radius:8px;border:1px solid #38445c}textarea{min-height:80px}pre{white-space:pre-wrap}</style></head><body><h1>🎙 PocketWebTools Voice Loop</h1><section><b>Local EXE connection</b><pre id="status">Connected to this EXE page.</pre></section><section><h2>Chrome live dictation</h2><button id="start">🎙 Start listening</button><button id="stop">Stop</button><pre id="mic">Idle</pre><pre id="last">Last phrase: —</pre><pre id="live">Speak to see live words…</pre></section><section><h2>Manual</h2><textarea id="txt" placeholder="Type a message"></textarea><button id="send">Generate speech</button><pre id="log">Ready</pre></section><script>
 const $=x=>document.querySelector(x);async function api(p,b){let r=await fetch(p,{method:b?'POST':'GET',headers:b?{'Content-Type':'application/json'}:{},body:b?JSON.stringify(b):undefined});let j=await r.json();if(!r.ok||j.ok===false)throw Error(j.error||'Bridge error');return j}
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;let rec=null,desired=false,recognitionRunning=false,restarting=false,finalBuffer='',flushTimer=0,interim='';
+function flushPhrase(){clearTimeout(flushTimer);const phrase=finalBuffer.trim();finalBuffer='';interim='';$('#live').textContent='';if(!phrase)return;$('#last').textContent='Last phrase: '+phrase;$('#mic').textContent='Sending phrase to PocketWebTools…';api('/transcript',{text:phrase}).then(()=>{$('#mic').textContent='Waiting for AI audio to finish…'}).catch(e=>{$('#mic').textContent='Send failed: '+e.message;});}
+function startRecognition(){if(!desired||!rec||recognitionRunning||restarting)return;try{restarting=true;rec.start();}catch(e){if(e.name!=='InvalidStateError')$('#mic').textContent='Chrome recognition start failed: '+e.message;}finally{setTimeout(()=>restarting=false,300);}}
+if(SR){rec=new SR();rec.lang='en-US';rec.continuous=true;rec.interimResults=true;rec.maxAlternatives=1;
+rec.onstart=()=>{recognitionRunning=true;$('#mic').textContent='Chrome recognition is listening';};
+rec.onresult=e=>{let interimText='';for(let i=e.resultIndex;i<e.results.length;i++){const result=e.results[i],t=result[0].transcript;if(result.isFinal){finalBuffer+=(finalBuffer?' ':'')+t.trim();}else interimText+=t;}interim=interimText;$('#live').textContent=(finalBuffer+' '+interim).trim();if(finalBuffer.trim()){clearTimeout(flushTimer);flushTimer=setTimeout(flushPhrase,900);}};
+rec.onerror=e=>{$('#mic').textContent='Chrome recognition: '+e.error;};
+rec.onend=()=>{recognitionRunning=false;if(desired){setTimeout(syncRecognition,350);}};
+}else{$('#mic').textContent='This Chrome build does not expose SpeechRecognition. Use current Google Chrome.';}
+async function syncRecognition(){if(!desired)return;try{const state=await api('/listen/state');if(!state.listeningAllowed){if(recognitionRunning){try{rec.stop()}catch{}}$('#mic').textContent=state.waitingForAudio?'Paused during AI playback':'Recognition paused';return;}startRecognition();}catch(e){$('#mic').textContent='Bridge status error: '+e.message;}}
+setInterval(syncRecognition,500);
 async function send(t){if(!t.trim())return;try{await api('/transcript',{text:t});$('#txt').value='';$('#log').textContent='Sent: '+t}catch(e){$('#log').textContent=e.message}}
 $('#send').onclick=()=>send($('#txt').value);$('#txt').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();send($('#txt').value)}};
-$('#start').onclick=async()=>{try{$('#mic').textContent='Starting offline engine…';let j=await api('/listen/start',{});$('#mic').textContent=j.message||'Listening offline'}catch(e){$('#mic').textContent=e.message}};
-$('#stop').onclick=async()=>{try{let j=await api('/listen/stop',{});$('#mic').textContent=j.message||'Stopped'}catch(e){$('#mic').textContent=e.message}};
+$('#start').onclick=async()=>{try{if(!SR)throw Error('Chrome SpeechRecognition is unavailable.');desired=true;$('#mic').textContent='Starting Chrome speech recognition…';let j=await api('/listen/start',{});$('#mic').textContent=j.message||'Listening with Chrome';await syncRecognition();}catch(e){desired=false;$('#mic').textContent=e.message}};
+$('#stop').onclick=async()=>{desired=false;clearTimeout(flushTimer);finalBuffer='';if(recognitionRunning){try{rec.stop()}catch{}}try{let j=await api('/listen/stop',{});$('#mic').textContent=j.message||'Stopped'}catch(e){$('#mic').textContent=e.message}};
 </script></body></html>
 """;
 
@@ -48,7 +59,7 @@ $('#stop').onclick=async()=>{try{let j=await api('/listen/stop',{});$('#mic').te
  TextBox log=new(){Multiline=true,Dock=DockStyle.Fill,ReadOnly=true,ScrollBars=ScrollBars.Vertical};
  TextBox transcript=new(){Multiline=true,Dock=DockStyle.Fill,ReadOnly=true,ScrollBars=ScrollBars.Vertical,Font=new System.Drawing.Font("Segoe UI",14)};
  Panel transcriptPanel=new(){Dock=DockStyle.Top,Height=135,Padding=new Padding(8)};
- Label transcriptLabel=new(){Text="LIVE VOSK DICTATION",Dock=DockStyle.Top,Height=25,TextAlign=System.Drawing.ContentAlignment.MiddleLeft};
+ Label transcriptLabel=new(){Text="LIVE CHROME DICTATION",Dock=DockStyle.Top,Height=25,TextAlign=System.Drawing.ContentAlignment.MiddleLeft};
  public BridgeForm(){Text="PocketWebTools Speech Bridge";Width=620;Height=440;transcriptPanel.Controls.Add(transcript);transcriptPanel.Controls.Add(transcriptLabel);Controls.Add(log);Controls.Add(transcriptPanel);offline.Status+=Write;offline.SpeechStarted+=()=>{try{BeginInvoke(new Action(()=>{speechDetected=true;ShowBridgeWindowForDictation();transcript.Text="Listening…";}));}catch{}};offline.PartialTranscript+=t=>{try{BeginInvoke(new Action(()=>{if(!IsDisposed)transcript.Text=t;}));}catch{}};offline.SpeechEnded+=()=>{Write("Speech pause detected; waiting for Vosk final phrase.");};offline.Phrase+=t=>{Write("Offline phrase: "+t);try{BeginInvoke(new Action(async()=>{transcript.Text=t;speechDetected=false;pocketTtsBusy=true;Write("Final transcript displayed in EXE; restoring Chrome and sending the text to PocketWebTools.");ShowChromeForPhrase();try{await SendAndEnableVoice(t);}catch(Exception e){Write("TTS submit error: "+e.Message);}finally{pocketTtsBusy=false;}}));}catch(Exception e){Write("TTS submit error: "+e.Message);}};Shown+=async(_,_)=>{try{listener.Prefixes.Add("http://127.0.0.1:8788/");listener.Start();Write("Localhost bridge ready at 127.0.0.1:8788 — waiting for Start listening.");while(!stop.IsCancellationRequested){var c=await listener.GetContextAsync();_=Task.Run(()=>HandleRequest(c));}}catch(Exception e){Write("STARTUP ERROR: "+e.Message);}};FormClosing+=(_,_)=>{stop.Cancel();listener.Close();offline.Dispose();audioTimer.Stop();audioTimer.Dispose();minimizeTimer.Stop();minimizeTimer.Dispose();recognitionWatchdog.Stop();recognitionWatchdog.Dispose();};}
  async Task EnsureDebugChrome(){using var http=new HttpClient();Process? chromeProcess=null;try{using var r=await http.GetAsync("http://127.0.0.1:9222/json/version");if(r.IsSuccessStatusCode){Write("Chrome debugging port 9222 already active.");await EnsureControlPage(http);await EnsurePocketTtsPage(http);IntPtr existing=FindChrome();if(existing!=IntPtr.Zero){ShowWindow(existing,SW_RESTORE);CenterChromeWindow(existing);Write("Existing debug Chrome restored and centered for startup.");}else Write("Debug port is active, but its Chrome window could not be located.");return;}}catch{} string? chrome=FindChromePath();if(chrome==null)throw new Exception("Chrome executable not found.");string profile=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"CAISpeechBridge","ChromeDebugProfile");Directory.CreateDirectory(profile);chromeProcess=Process.Start(new ProcessStartInfo(chrome){UseShellExecute=false,WindowStyle=ProcessWindowStyle.Normal,Arguments="--remote-debugging-port=9222 --remote-allow-origins=* --user-data-dir=\""+profile+"\" --no-first-run --disable-background-timer-throttling --disable-renderer-backgrounding --disable-backgrounding-occluded-windows --autoplay-policy=no-user-gesture-required --new-window https://pocketweb.tools/voice-cloning http://127.0.0.1:8788/"});Write("Started dedicated Chrome debug process; waiting for its window and debugging port.");for(int i=0;i<40;i++){try{using var r=await http.GetAsync("http://127.0.0.1:9222/json/version");if(r.IsSuccessStatusCode){IntPtr chromeWindow=IntPtr.Zero;if(chromeProcess!=null){for(int w=0;w<20&&chromeWindow==IntPtr.Zero;w++){chromeProcess.Refresh();chromeWindow=chromeProcess.MainWindowHandle;if(chromeWindow==IntPtr.Zero)await Task.Delay(100);}}if(chromeWindow==IntPtr.Zero)chromeWindow=FindChrome();if(chromeWindow!=IntPtr.Zero){ShowWindow(chromeWindow,SW_RESTORE);CenterChromeWindow(chromeWindow);Write("Debug Chrome is now visible and centered; 2-second minimize timer will handle hiding it.");}else Write("Chrome debug port is ready, but the window handle is not available yet.");await EnsureControlPage(http);await EnsurePocketTtsPage(http);return;}}catch{}await Task.Delay(500);}throw new Exception("Chrome debug startup timed out.");}
  async Task EnsureControlPage(HttpClient http){using var tabs=JsonDocument.Parse(await http.GetStringAsync("http://127.0.0.1:9222/json/list"));foreach(var t in tabs.RootElement.EnumerateArray()){if(t.TryGetProperty("url",out var u)&&u.GetString()?.StartsWith(ControlsUrl,StringComparison.OrdinalIgnoreCase)==true){Write("Local controls already open in debug Chrome.");return;}}using var opened=await http.PutAsync("http://127.0.0.1:9222/json/new?"+Uri.EscapeDataString(ControlsUrl),new StringContent(""));if(!opened.IsSuccessStatusCode)throw new Exception("Could not open local controls: "+opened.StatusCode);Write("Opened local controls in SAME debug Chrome.");}
@@ -64,8 +75,9 @@ $('#stop').onclick=async()=>{try{let j=await api('/listen/stop',{});$('#mic').te
  try{if(c.Request.HttpMethod=="OPTIONS"){r.StatusCode=204;return;}object data;string path=c.Request.Url?.AbsolutePath??"/";
  if(path=="/"||path=="/index.html"){r.ContentType="text/html; charset=utf-8";byte[] page=Encoding.UTF8.GetBytes(LocalPage);r.ContentLength64=page.Length;await r.OutputStream.WriteAsync(page);return;}
  if(path=="/status")data=new{ok=true,message="CAI-Bridge ready"}; 
- else if(path=="/listen/start"){autoListen=true;if(!audioTimer.Enabled){await EnsureDebugChrome();audioTimer.Tick+=async(_,__)=>await MonitorPocketTtsAudio();audioTimer.Start();}if(!recognitionWatchdog.Enabled){recognitionWatchdog.Tick+=async(_,__)=>await KeepVoskLoopAlive();recognitionWatchdog.Start();}if(!minimizeTimer.Enabled){minimizeTimer.Tick+=(_,__)=>{if(!pocketTtsBusy&&!speechDetected)MinimizeChromeNoActivate();};minimizeTimer.Start();}await offline.StartAsync();data=new{ok=true,message="Listening offline — Vosk (continuous mode)"};} 
- else if(path=="/listen/stop"){autoListen=false;speechDetected=false;offline.Stop();data=new{ok=true,message="Offline dictation stopped"};}
+ else if(path=="/listen/start"){autoListen=true;if(!audioTimer.Enabled){await EnsureDebugChrome();audioTimer.Tick+=async(_,__)=>await MonitorPocketTtsAudio();audioTimer.Start();}if(!minimizeTimer.Enabled){minimizeTimer.Tick+=(_,__)=>{if(!pocketTtsBusy&&!speechDetected)MinimizeChromeNoActivate();};minimizeTimer.Start();}data=new{ok=true,message="Listening with Chrome speech recognition"};} 
+ else if(path=="/listen/stop"){autoListen=false;speechDetected=false;data=new{ok=true,message="Chrome speech recognition stopped"};}
+ else if(path=="/listen/state")data=new{ok=true,listeningAllowed=autoListen&&!waitingForAudio&&!pocketTtsBusy,waitingForAudio=waitingForAudio};
  else if(path=="/transcript"){using var sr=new StreamReader(c.Request.InputStream);var j=JsonDocument.Parse(await sr.ReadToEndAsync());string text=j.RootElement.GetProperty("text").GetString()??"";await SendAndEnableVoice(text);Write("Transcript sent; voice enabled for CAI reply: "+text);data=new{ok=true,result="ENTER_SENT_VOICE_ON"};}
  else{r.StatusCode=404;data=new{ok=false,error="Not found"};}
  r.ContentType="application/json";byte[] b=Encoding.UTF8.GetBytes(JsonSerializer.Serialize(data));r.ContentLength64=b.Length;await r.OutputStream.WriteAsync(b);
@@ -84,45 +96,13 @@ $('#stop').onclick=async()=>{try{let j=await api('/listen/stop',{});$('#mic').te
   }catch(Exception e){Write("Vosk automatic recovery failed: "+e.Message);}
   finally{recoveryBusy=false;}
  }
- async Task SendAndEnableVoice(string text){if(string.IsNullOrWhiteSpace(text))return;Write("Speech detected and phrase finalized; sending it to PocketWebTools automatically. Recognition will resume after AI playback; no button press is needed.");offline.PauseRecognition();waitingForAudio=true;waitingSince=DateTime.UtcNow;ttsSubmitted=true;ttsSubmittedAt=DateTime.MinValue;audioWasPlaying=false;lastAudioAt=DateTime.MinValue;Write("Sending recognized phrase to PocketWebTools TTS.");try{await GeneratePocketTtsSpeech(text);ttsSubmittedAt=DateTime.UtcNow;Write("Generate speech completed; microphone capture remains active during playback.");}catch(Exception ex){waitingForAudio=false;ttsSubmitted=false;Write("TTS generation failed; re-enabling recognition without restarting microphone: "+ex.Message);await ResumeMicrophone();throw;}}
+ async Task SendAndEnableVoice(string text){if(string.IsNullOrWhiteSpace(text))return;Write("Speech detected and phrase finalized; sending it to PocketWebTools automatically. Recognition will resume after AI playback; no button press is needed.");waitingForAudio=true;waitingSince=DateTime.UtcNow;ttsSubmitted=true;ttsSubmittedAt=DateTime.MinValue;audioWasPlaying=false;lastAudioAt=DateTime.MinValue;Write("Sending recognized phrase to PocketWebTools TTS.");try{await GeneratePocketTtsSpeech(text);ttsSubmittedAt=DateTime.UtcNow;Write("Generate speech completed; microphone capture remains active during playback.");}catch(Exception ex){waitingForAudio=false;ttsSubmitted=false;Write("TTS generation failed; re-enabling recognition without restarting microphone: "+ex.Message);await ResumeMicrophone();throw;}}
  async Task ResumeMicrophone(){
   if(!autoListen)return;
-  // Serialize playback recovery with the one-second watchdog.
-  for(int wait=0;recoveryBusy&&wait<20;wait++)await Task.Delay(100);
-  if(recoveryBusy){Write("Playback recovery deferred briefly because the Vosk watchdog is already repairing the microphone.");return;}
-  recoveryBusy=true;
-  try{
-   // Playback completion is a hard boundary: release every playback gate before
-   // rebuilding the recognizer, otherwise the watchdog can remain locked out.
-   waitingForAudio=false;ttsSubmitted=false;audioWasPlaying=false;
-   ttsSubmittedAt=DateTime.MinValue;lastAudioAt=DateTime.MinValue;
-   pocketTtsBusy=false;
-   Exception? lastError=null;
-   for(int attempt=1;attempt<=3;attempt++){
-    try{
-     if(!offline.IsListening){
-      Write("Playback recovery: microphone capture is closed; reopening it (attempt "+attempt+"/3).");
-      await offline.StartAsync();
-     }else{
-      Write("Playback recovery: resetting Vosk for the next sentence (attempt "+attempt+"/3).");
-      offline.ResumeRecognition();
-     }
-     if(offline.IsListening&&offline.IsRecognitionEnabled){
-      Write("Playback recovery complete — Vosk is actively listening for the next sentence.");
-      return;
-     }
-     lastError=new Exception("Vosk did not enter the active listening state.");
-    }catch(Exception e){lastError=e;}
-    // A stale WaveIn capture can report as open while its recognizer is unusable.
-    // Force a clean capture restart before the final retry.
-    if(attempt==2){
-     Write("Playback recovery: forcing a clean microphone and recognizer restart.");
-     offline.Stop();
-    }
-    await Task.Delay(250);
-   }
-   Write("CRITICAL: Vosk could not resume after playback: "+(lastError?.Message??"unknown error"));
-  }finally{recoveryBusy=false;}
+  waitingForAudio=false;ttsSubmitted=false;audioWasPlaying=false;
+  ttsSubmittedAt=DateTime.MinValue;lastAudioAt=DateTime.MinValue;
+  pocketTtsBusy=false;
+  Write("PocketWebTools playback complete — Chrome SpeechRecognition can resume listening automatically.");
  }
  async Task MonitorPocketTtsAudio(){
   if(audioMonitorBusy)return;audioMonitorBusy=true;
