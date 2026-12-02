@@ -1,17 +1,23 @@
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-  if (message?.type !== "poll-pocket-tts" && message?.type !== "post-pocket-tts") return;
-  const path = message.type === "poll-pocket-tts" ? "/tts/next" : message.path;
+  if (message?.type !== "watchdog") return;
+  const path = String(message.path || "");
+  const allowed = ["/watchdog/open", "/watchdog/show", "/watchdog/minimize", "/watchdog/status", "/uia/dump"];
+  if (!allowed.includes(path)) {
+    sendResponse({ok:false,error:"Unsupported watchdog request"});
+    return;
+  }
   fetch("http://127.0.0.1:8788" + path, {
-    method: message.type === "poll-pocket-tts" ? "GET" : "POST",
-    cache:"no-store",
-    headers: message.type === "poll-pocket-tts" ? {} : {"Content-Type":"application/json"},
-    body: message.type === "poll-pocket-tts" ? undefined : JSON.stringify(message.body || {})
+    method: path === "/uia/dump" || path === "/watchdog/status" ? "GET" : "POST",
+    cache: "no-store",
+    headers: {"Content-Type":"application/json"},
+    body: path === "/uia/dump" || path === "/watchdog/status" ? undefined : JSON.stringify(message.body || {})
   })
     .then(async response => {
-      if (!response.ok) throw new Error("Local bridge returned HTTP " + response.status);
-      return response.json();
+      const data = await response.json();
+      if (!response.ok || data.ok === false) throw new Error(data.error || "Watchdog returned HTTP " + response.status);
+      return data;
     })
     .then(sendResponse)
-    .catch(error => sendResponse({ok:false, available:false, error:String(error)}));
+    .catch(error => sendResponse({ok:false,error:String(error)}));
   return true;
 });
