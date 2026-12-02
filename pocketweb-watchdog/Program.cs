@@ -42,16 +42,11 @@ internal static class Program
             object result = path switch
             {
                 "/" or "/watchdog/status" => new { ok = true, service = "PocketWebTools watchdog", port = Port },
-                "/watchdog/open" or "/watchdog/show" => new { ok = OpenOrShowChrome(), action = "show-no-activate" },
+                "/watchdog/open" or "/watchdog/show" => ShowChromeResult(),
                 "/watchdog/minimize" => new { ok = MinimizeChrome(), action = "minimize" },
                 "/uia/dump" => DumpChromeUi(),
                 _ => new { ok = false, error = "Unknown watchdog endpoint." }
             };
-            if (path == "/watchdog/open" || path == "/watchdog/show")
-            {
-                // Preserve the same response shape as other endpoints.
-                result = new { ok = OpenOrShowChrome(), action = "show-no-activate" };
-            }
             ctx.Response.StatusCode = 200;
             ctx.Response.ContentType = "application/json; charset=utf-8";
             byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(result, JsonOptions);
@@ -66,6 +61,8 @@ internal static class Program
         }
         finally { ctx.Response.Close(); }
     }
+
+    private static object ShowChromeResult() => new { ok = OpenOrShowChrome(), action = "show-no-activate" };
 
     private static bool OpenOrShowChrome()
     {
