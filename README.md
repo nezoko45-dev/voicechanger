@@ -1,18 +1,28 @@
 # VoiceChanger PocketWeb Dictation
 
-This Chrome extension uses `navigator.mediaDevices.getUserMedia()` to request and monitor microphone audio for activity/silence, and the browser's built-in Web Speech API (`SpeechRecognition` / `webkitSpeechRecognition`) to convert speech to text. The Web Speech API does not accept a `getUserMedia()` stream directly, so it remains the transcription layer. **No Python or separate transcription server is required.**
+A Chrome extension for hands-free dictation into [PocketWebTools Voice Cloning](https://pocketweb.tools/voice-cloning).
 
-## Use it
+## Install
 
-1. Open `chrome://extensions`, enable Developer mode, and click **Load unpacked**.
-2. Select the folder containing this branch's root `manifest.json`, `content.js`, `popup.html`, and `popup.js`.
-3. Open [PocketWebTools Voice Cloning](https://pocketweb.tools/voice-cloning).
-4. Click the extension icon and choose **Start listening**. Allow microphone access if Chrome prompts you.
-5. Speak naturally. After 2.5 seconds of silence, the extension submits the recognized sentence, clicks Generate, plays the generated result, and resumes listening. Use **Stop** to end the loop.
+1. Download this branch's files (or clone the repository).
+2. Open `chrome://extensions` and enable **Developer mode**.
+3. Click **Load unpacked** and select the folder containing `manifest.json`, `content.js`, `popup.html`, and `popup.js`.
+4. Open PocketWebTools Voice Cloning.
+5. Open the extension popup and click **Start listening**. Allow microphone access.
+
+## What it does
+
+- Uses Chrome's built-in Web Speech recognition for dictation.
+- Buffers a sentence and submits it after about 2.5 seconds of silence.
+- Inserts the sentence into the page's text-to-speech field and clicks **Generate speech**.
+- Snapshots existing audio players before generation, then selects a newly created or source-changed audio element. This prevents an older reference/result player from being selected just because it appears later in the page.
+- Plays that newest generated result, waits for playback to finish, then resumes recognition.
+- Restarts SpeechRecognition automatically when Chrome ends a recognition session.
+- **Stop** ends the loop.
 
 ## Notes
 
-- Microphone access and audio-level monitoring use `getUserMedia()` and Web Audio API; browser speech recognition provides the transcript and may rely on the browser/platform's online speech service.
-- Desktop Chrome is recommended. If recognition is unavailable or permission is denied, check the site's microphone permission and browser/platform speech settings.
-- The result Play-button selection is heuristic and may need adjustment if PocketWebTools changes its page markup.
-- Use only a voice you own or have permission to clone.
+- The microphone stream is used for silence/activity monitoring; Chrome's Web Speech API supplies the transcript.
+- Speech recognition may use Chrome's configured speech service.
+- PocketWebTools runs its voice model locally in the browser. The first model load can take time.
+- Use only your own voice or a voice you have explicit permission to clone.
