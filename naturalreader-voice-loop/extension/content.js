@@ -41,6 +41,11 @@
   // NaturalReader's blue circular control is exposed as a Play button. If multiple
   // result cards exist, the last matching Play control is the newest appended result.
   function findPlay(){
+    // NaturalReader's reading bar renders the Play control as an SVG icon,
+    // not necessarily as a button with the accessible name "Play".
+    const readingIcons=deepQuery(document,'svg[aria-label*="read button play icon"],svg use[xlink\\:href="#pw_play"],svg use[href="#pw_play"]')
+      .filter(visible);
+    if(readingIcons.length)return readingIcons[readingIcons.length-1];
     const candidates=deepQuery(document,'button,[role="button"],a,[tabindex]').filter(enabled);
     const exact=candidates.filter(el=>{
       const aria=(el.getAttribute('aria-label')||'').trim().toLowerCase();
