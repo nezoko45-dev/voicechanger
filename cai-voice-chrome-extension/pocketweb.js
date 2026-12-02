@@ -55,10 +55,12 @@
       if (generate.disabled) throw new Error("Generate Speech is disabled. Check the reference voice and permission checkbox.");
       const generateContext = generate.ownerDocument;
       const generateBottom = generate.getBoundingClientRect().bottom;
-      const beforePlayButtons = new Set(collectPlayButtons().map(item => item.el));
+      // Snapshot the current player state before generation. A result is eligible only
+      // if its Play control is newly created OR the page's audio source changes.
+      const beforePlayerState = snapshotPlayerState();
       generate.click();
-      say("Speech generating… multi-beam scan for generated audio control.");
-      const resultButton = await waitForResultButton(180000, generateBottom, generateContext, beforePlayButtons);
+      say("Speech generating… waiting for the newest audio result.");
+      const resultButton = await waitForResultButton(180000, generateBottom, generateContext, beforePlayerState);
       if (!resultButton) throw new Error("Speech generation finished or timed out, but the Result button did not appear.");
       resultButton.click();
       say("Result button clicked. Restarting Chrome microphone…");
@@ -140,46 +142,63 @@
     return output;
   }
 
-  function findResultControl(minTop = -Infinity, sourceDoc = document, before = new Set()) {
-    const docs = scanDocuments();
-    const all = collectPlayButtons();
+  function audioSignature(doc) {
+    return deepElements(doc, "audio,source")
+      .map(el => [
+        el.tagName,
+        el.getAttribute("src") || "",
+        el.currentSrc || "",
+        el.getAttribute("data-src") || ""
+      ].join("|")).join(";");
+  }
 
-    // Exact PocketWebTools result player: <button aria-label="Play"> with the supplied triangle SVG.
-    // Prefer its distinctive accent class and require it to be below Generate Speech.
+  function snapshotPlayerState() {
+    const docs = scanDocuments();
+    return {
+      buttons: new Set(collectPlayButtons().map(item => item.el)),
+      audio: new Map(docs.map(doc => [doc, audioSignature(doc)]))
+    };
+  }
+
+  function findResultControl(minTop = -Infinity, sourceDoc = document, before = { buttons: new Set(), audio: new Map() }) {
+    const all = collectPlayButtons();
+    const isNewest = item => {
+      // A freshly inserted Play control is the strongest signal.
+      if (!before.buttons.has(item.el)) return true;
+      // Some pages reuse the same player button; accept it only if its audio source changed.
+      return before.audio.get(item.doc) !== audioSignature(item.doc);
+    };
+
+    // Exact PocketWebTools player, but only when it belongs to this generation cycle.
     let found = all.find(item =>
       item.el.tagName === "BUTTON" &&
       item.el.getAttribute("aria-label") === "Play" &&
       item.el.classList.contains("bg-accent") &&
       item.triangle &&
       item.doc === sourceDoc &&
-      item.top > minTop
+      item.top > minTop &&
+      isNewest(item)
     );
     if (found) return found.el;
 
-    // Beam 1: newly-created triangle-play control (best signal after generation).
-    found = all.find(item => item.triangle && !before.has(item.el) &&
-      (item.doc !== sourceDoc || item.top > minTop));
+    // Other newly-created play controls are allowed; existing/older results are never clicked.
+    found = all.find(item => item.triangle && isNewest(item));
     if (found) return found.el;
 
-    // Beam 2: triangle-play control positioned below Generate Speech in the same document.
-    found = all.find(item => item.triangle && item.doc === sourceDoc && item.top > minTop);
-    if (found) return found.el;
-
-    // Beam 3: semantic accessible names across all scanned frames and shadow roots.
+    // Accessible Result labels are also accepted only if the control is newly created.
+    const docs = scanDocuments();
     for (const doc of docs) {
       const candidates = deepElements(doc,
         'button,a,[role="button"],[role="tab"],input[type="button"],input[type="submit"],[onclick],[tabindex]');
       found = candidates.find(el => isVisibleAndEnabled(el) &&
-        /^(view\s+|show\s+|open\s+)?result(?:s)?$/i.test(resultLabel(el)));
+        /^(view\\s+|show\\s+|open\\s+)?result(?:s)?$/i.test(resultLabel(el)) &&
+        !before.buttons.has(el));
       if (found) return found;
     }
-
-    // Beam 4: icon-only play controls newly added anywhere, even when frame coordinates differ.
-    found = all.find(item => item.triangle && !before.has(item.el));
-    return found?.el || null;
+    return null;
   }
 
-  async function waitForResultButton(timeoutMs, minTop = -Infinity, sourceDoc = document, before = new Set()) {
+  async function waitForResultButton(timeoutMs, minTop = -Infinity, sourceDoc = document, before = { buttons: new Set(), audio: new Map() }) {
     const deadline = Date.now() + timeoutMs;
     let lastDebug = "";
     while (Date.now() < deadline) {
@@ -191,7 +210,7 @@
       ).slice(0, 12).join(" | ");
       if (debug && debug !== lastDebug) {
         lastDebug = debug;
-        say("Multi-beam scan active: " + debug.slice(0, 180));
+        say("Waiting for newest result only: " + debug.slice(0, 150));
       }
       await wait(500);
     }
