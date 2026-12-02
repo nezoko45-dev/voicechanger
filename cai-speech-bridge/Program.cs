@@ -85,7 +85,39 @@ $('#stop').onclick=async()=>{try{let j=await api('/listen/stop',{});$('#mic').te
   finally{recoveryBusy=false;}
  }
  async Task SendAndEnableVoice(string text){if(string.IsNullOrWhiteSpace(text))return;Write("Speech detected and phrase finalized; sending it to PocketWebTools automatically. Recognition will resume after AI playback; no button press is needed.");offline.PauseRecognition();waitingForAudio=true;waitingSince=DateTime.UtcNow;ttsSubmitted=true;ttsSubmittedAt=DateTime.MinValue;audioWasPlaying=false;lastAudioAt=DateTime.MinValue;Write("Sending recognized phrase to PocketWebTools TTS.");try{await GeneratePocketTtsSpeech(text);ttsSubmittedAt=DateTime.UtcNow;Write("Generate speech completed; microphone capture remains active during playback.");}catch(Exception ex){waitingForAudio=false;ttsSubmitted=false;Write("TTS generation failed; re-enabling recognition without restarting microphone: "+ex.Message);await ResumeMicrophone();throw;}}
- async Task ResumeMicrophone(){try{if(!autoListen)return;if(offline.IsListening){offline.ResumeRecognition();Write("Recognition resumed; microphone capture never stopped.");}else{await offline.StartAsync();Write("Microphone restarted after an unexpected capture failure.");}}catch(Exception e){Write("Could not resume microphone recognition: "+e.Message);}}
+ async Task ResumeMicrophone(){
+  if(!autoListen)return;
+  // Playback completion is a hard boundary: release every playback gate before
+  // rebuilding the recognizer, otherwise the watchdog can remain locked out.
+  waitingForAudio=false;ttsSubmitted=false;audioWasPlaying=false;
+  ttsSubmittedAt=DateTime.MinValue;lastAudioAt=DateTime.MinValue;
+  pocketTtsBusy=false;
+  Exception? lastError=null;
+  for(int attempt=1;attempt<=3;attempt++){
+   try{
+    if(!offline.IsListening){
+     Write("Playback recovery: microphone capture is closed; reopening it (attempt "+attempt+"/3).");
+     await offline.StartAsync();
+    }else{
+     Write("Playback recovery: resetting Vosk for the next sentence (attempt "+attempt+"/3).");
+     offline.ResumeRecognition();
+    }
+    if(offline.IsListening&&offline.IsRecognitionEnabled){
+     Write("Playback recovery complete — Vosk is actively listening for the next sentence.");
+     return;
+    }
+    lastError=new Exception("Vosk did not enter the active listening state.");
+   }catch(Exception e){lastError=e;}
+   // A stale WaveIn capture can report as open while its recognizer is unusable.
+   // Force a clean capture restart before the final retry.
+   if(attempt==2){
+    Write("Playback recovery: forcing a clean microphone and recognizer restart.");
+    offline.Stop();
+   }
+   await Task.Delay(250);
+  }
+  Write("CRITICAL: Vosk could not resume after playback: "+(lastError?.Message??"unknown error"));
+ }
  async Task MonitorPocketTtsAudio(){
   if(audioMonitorBusy)return;audioMonitorBusy=true;
   try{
