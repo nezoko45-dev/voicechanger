@@ -82,7 +82,7 @@
         const old=previous.find(p=>p.el===a);
         return (src && (!old||old.src!==src)) || (!old&&a.readyState>=2);
       });
-      if(changed && (changed.readyState>=2 || changed.currentSrc || changed.src)) return changed;
+      if(changed && changed.readyState>=2) return changed;
       const playButtons=[...document.querySelectorAll("button,[role=button]")].filter(visible).filter(b=>{
         const label=(textOf(b)+" "+(b.getAttribute("aria-label")||"")+" "+(b.getAttribute("title")||"")).toLowerCase();
         return /play/.test(label)&&(/audio|speech|result|generated|voice/.test(label)||b.closest("section,[class*=result],[class*=output]"));
@@ -112,7 +112,6 @@
       say("Clicking Generate speech…");
       button.scrollIntoView({block:"center",behavior:"instant"});
       button.click();
-      button.dispatchEvent(new MouseEvent("click",{bubbles:true,cancelable:true,view:window}));
       say("Generate speech clicked — waiting for result…");
       const result=await waitForGeneratedAudio(old);
       if(result.playButton) {
