@@ -53,11 +53,11 @@
     const uiNames=(dump?.buttons||[]).map(b=>String(b.name||"").toLowerCase()).filter(Boolean);
     const buttons=[...document.querySelectorAll("button,[role=button],input[type=submit]")].filter(visible);
     const ranked=buttons.map(e=>{
-      const label=(e.innerText||e.textContent||e.getAttribute("aria-label")||e.getAttribute("title")||e.value||"").toLowerCase().replace(/\\s+/g," ").trim();
+      const label=(e.innerText||e.textContent||e.getAttribute("aria-label")||e.getAttribute("title")||e.value||"").toLowerCase().replace(/\s+/g," ").trim();
       let score=0;
-      if(/generate\\s*speech/.test(label)) score=1000;
+      if(/generate\s*speech/.test(label)) score=1000;
       else if(/^generate$/.test(label)) score=800;
-      if(uiNames.some(n=>/generate\\s*speech/.test(n)) && /generate/.test(label)) score+=150;
+      if(uiNames.some(n=>/generate\s*speech/.test(n)) && /generate/.test(label)) score+=150;
       if(/download|upload|record|cancel|stop/.test(label)) score=-100;
       if(field?.closest("form")&&e.closest("form")===field.closest("form")) score+=50;
       return {e,score,label};
@@ -234,8 +234,10 @@
   }
   startButton.addEventListener("click",async()=>{
     listening=true; startButton.disabled=true; stopButton.disabled=false;
-    try { await watchdog("/watchdog/open"); startRecognition(); }
-    catch(e) { listening=false; startButton.disabled=false; say("Watchdog: "+e.message); }
+    // The watchdog is optional. Never let its absence prevent browser dictation.
+    try { await watchdog("/watchdog/open"); }
+    catch(e) { say("Watchdog unavailable (continuing without it): "+e.message); }
+    startRecognition();
   });
   stopButton.addEventListener("click",()=>{
     listening=false; busy=false; phrasePending=false; finalBuffer=""; interimBuffer=""; clearTimeout(flushTimer); clearTimeout(restartTimer);
