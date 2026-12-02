@@ -85,7 +85,7 @@
       el.getAttribute?.("data-testid"),
       el.textContent,
       el.value
-    ].filter(Boolean).join(" ").replace(/\\s+/g, " ").trim();
+    ].filter(Boolean).join(" ").replace(/\s+/g, " ").trim();
   }
 
   function isVisibleAndEnabled(el) {
@@ -100,7 +100,7 @@
     const candidates = deepElements(document, selector);
     const exact = candidates.find(el =>
       isVisibleAndEnabled(el) &&
-      /^(view\\s+|show\\s+|open\\s+)?result(?:s)?$/i.test(resultLabel(el))
+      /^(view\s+|show\s+|open\s+)?result(?:s)?$/i.test(resultLabel(el))
     );
     if (exact) return exact;
 
@@ -108,7 +108,7 @@
     const labels = deepElements(document, "*").filter(el =>
       isVisibleAndEnabled(el) &&
       (el.children.length === 0 || el.childElementCount === 0) &&
-      /^(view\\s+|show\\s+|open\\s+)?result(?:s)?$/i.test((el.textContent || "").replace(/\\s+/g, " ").trim())
+      /^(view\s+|show\s+|open\s+)?result(?:s)?$/i.test((el.textContent || "").replace(/\s+/g, " ").trim())
     );
     for (const label of labels) {
       let parent = label;
