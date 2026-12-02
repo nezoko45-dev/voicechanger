@@ -3,6 +3,7 @@
   window.__pocketWebDictationInstalled = true;
 
   // Vosk runs in a page-world bridge; Chrome SpeechRecognition is disabled.
+  let running = false;
   let recognition = null;
   let voskReady = false;
   let busy = false;
