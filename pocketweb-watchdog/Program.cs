@@ -19,7 +19,7 @@ internal static class Program
     [DllImport("kernel32.dll")] private static extern IntPtr GetConsoleWindow();
     [DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
 
-    private static void Log(string message)
+    internal static void Log(string message)
     {
         try
         {
@@ -199,21 +199,21 @@ internal sealed class VoiceForm : Form
                 }
                 candidateApp.Dispose();
             }
-            catch (Exception ex) { Log("Skipping Chrome window during search: " + ex.Message); }
+            catch (Exception ex) { Program.Log("Skipping Chrome window during search: " + ex.Message); }
         }
         if (window == null)
             throw new InvalidOperationException("Could not find a Chrome window titled PocketWebTools. Bring the PocketWebTools voice-cloning tab to the foreground and try again.");
         using var attachedApp = selectedApp;
-        Log("Using Chrome window: " + window.Title);
+        Program.Log("Using Chrome window: " + window.Title);
         var field = await WaitForElement(() => FindTextField(window), TimeSpan.FromSeconds(20));
         if (field == null)
         {
             var edits = window.FindAllDescendants(cf => cf.ByControlType(ControlType.Edit));
-            Log("No matching text area. Accessible edit controls: " + string.Join(" | ", edits.Select(e => $"'{e.Name}' [{e.BoundingRectangle}]")));
+            Program.Log("No matching text area. Accessible edit controls: " + string.Join(" | ", edits.Select(e => $"'{e.Name}' [{e.BoundingRectangle}]")));
             throw new InvalidOperationException("Could not find the PocketWebTools textarea. Make sure its voice-cloning page is open.");
         }
-        Log("Found PocketWebTools text field: '" + field.Name + "' at " + field.BoundingRectangle);
-        Log("Writing transcript to PocketWebTools textarea (" + phrase.Length + " chars).");
+        Program.Log("Found PocketWebTools text field: '" + field.Name + "' at " + field.BoundingRectangle);
+        Program.Log("Writing transcript to PocketWebTools textarea (" + phrase.Length + " chars).");
         try
         {
             if (field.Patterns.Value.IsSupported) field.Patterns.Value.Pattern.SetValue(phrase);
@@ -229,7 +229,7 @@ internal sealed class VoiceForm : Form
             field.Focus(); Clipboard.SetText(phrase); SendKeys.SendWait("^a"); SendKeys.SendWait("^v");
         }
         await Task.Delay(700);
-        Log("Transcript entry attempt completed.");
+        Program.Log("Transcript entry attempt completed.");
         var generateButton = FindButton(window, "generate speech") ?? FindButton(window, "generate");
         if (generateButton == null) throw new InvalidOperationException("Text was entered, but Generate Speech was not exposed to Windows accessibility.");
         if (!generateButton.IsEnabled) throw new InvalidOperationException("Generate Speech is disabled. Check the reference voice and permission checkbox.");
