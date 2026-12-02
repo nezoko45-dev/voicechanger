@@ -24,6 +24,7 @@ sealed class OfflineSpeech : IDisposable
     public event Action<string>? Phrase;
     public event Action<string>? Status;
     public bool IsListening { get { lock(gate) return input != null; } }
+    public bool IsRecognitionEnabled { get { lock(gate) return recognitionEnabled; } }
 
     public async Task StartAsync()
     {
@@ -44,6 +45,7 @@ sealed class OfflineSpeech : IDisposable
                 if(unexpected) { input=null; if(ReferenceEquals(recognizer,newRecognizer)) recognizer=null; }
             }
             if(e.Exception != null) Status?.Invoke("Microphone stopped unexpectedly: "+e.Exception.Message);
+            else if(unexpected) Status?.Invoke("Microphone capture ended unexpectedly; automatic recovery will restart it.");
             else Status?.Invoke("Offline microphone stopped.");
             if(unexpected) { try { newInput.Dispose(); } catch{} try { newRecognizer.Dispose(); } catch{} }
         };
