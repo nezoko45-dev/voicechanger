@@ -25,10 +25,13 @@
   async function getUiAutomationDump() {
     try {
       const result = await watchdog("/uia/dump");
-      return Array.isArray(result.controls) ? result.controls : [];
+      const controls=Array.isArray(result.controls)?result.controls:[];
+      const buttons=Array.isArray(result.buttons)?result.buttons:[];
+      if(buttons.length) say("Watchdog found "+buttons.length+" UIAutomation buttons: "+buttons.map(b=>b.name||b.automationId||"(unnamed)").slice(0,8).join(", "));
+      return {controls,buttons};
     } catch (e) {
-      say("Watchdog UIA unavailable: " + e.message);
-      return [];
+      say("Watchdog UIA unavailable: "+e.message);
+      return {controls:[],buttons:[]};
     }
   }
   function findField() {
@@ -47,12 +50,14 @@
     return ranked[0]?.score>0?ranked[0].e:null;
   }
   function findGenerate(field, dump) {
+    const uiNames=(dump?.buttons||[]).map(b=>String(b.name||"").toLowerCase()).filter(Boolean);
     const buttons=[...document.querySelectorAll("button,[role=button],input[type=submit]")].filter(visible);
     const ranked=buttons.map(e=>{
       const label=(e.innerText||e.textContent||e.getAttribute("aria-label")||e.getAttribute("title")||e.value||"").toLowerCase().replace(/\\s+/g," ").trim();
       let score=0;
       if(/generate\\s*speech/.test(label)) score=1000;
       else if(/^generate$/.test(label)) score=800;
+      if(uiNames.some(n=>/generate\\s*speech/.test(n)) && /generate/.test(label)) score+=150;
       if(/download|upload|record|cancel|stop/.test(label)) score=-100;
       if(field?.closest("form")&&e.closest("form")===field.closest("form")) score+=50;
       return {e,score,label};
@@ -113,7 +118,7 @@
       if(fieldValue!==phrase.trim()) throw new Error("Text box did not retain the dictated phrase; refusing to click Generate.");
       say("Text entered — locating Generate speech…");
       const button=findGenerate(field,dump);
-      if(!button) throw new Error("Generate Speech button not found. UIAutomation controls: "+dump.slice(0,30).join(" / "));
+      if(!button) throw new Error("Generate Speech button not found. Watchdog UIA buttons: "+(dump.buttons||[]).map(b=>b.name+" ["+b.automationId+"]").slice(0,40).join(" / "));
       const old=[...document.querySelectorAll("audio,video")].map(el=>({el,src:el.currentSrc||el.src||el.querySelector("source")?.src||""}));
       say("Clicking Generate speech…");
       button.scrollIntoView({block:"center",behavior:"instant"});
