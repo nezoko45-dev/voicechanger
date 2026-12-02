@@ -156,9 +156,9 @@
           clearTimeout(flushTimer);
           flushTimer=setTimeout(()=>{
             const phrase=finalBuffer.trim(); finalBuffer="";
-            if(!phrase) { phrasePending=false; return; }
+            if(!phrase) { phrasePending=false; if(listening) restartTimer=setTimeout(startRecognition,250); return; }
             const now=Date.now();
-            if(phrase===lastFinal && now-lastFinalAt<1800) { phrasePending=false; return; }
+            if(phrase===lastFinal && now-lastFinalAt<1800) { phrasePending=false; if(listening) restartTimer=setTimeout(startRecognition,250); return; }
             lastFinal=phrase; lastFinalAt=now;
             phrasePending=true;
             try { recognition?.stop(); } catch {}
