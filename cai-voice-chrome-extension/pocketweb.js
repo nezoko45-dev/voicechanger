@@ -32,30 +32,34 @@
     }
   }
   function findField() {
-    const candidates = [...document.querySelectorAll("textarea,[contenteditable=true],[contenteditable=plaintext-only],[role=textbox]")].filter(visible);
-    const ranked = candidates.map(e => {
-      const meta=[e.placeholder,e.getAttribute("aria-label"),e.getAttribute("data-placeholder"),e.getAttribute("name"),e.id,e.getAttribute("data-testid")].filter(Boolean).join(" ").toLowerCase();
+    const candidates=[...document.querySelectorAll("textarea,input:not([type]),input[type=text],[contenteditable=true],[contenteditable=plaintext-only],[role=textbox]")].filter(visible);
+    const ranked=candidates.map(e=>{
+      const label=[...(e.labels||[])].map(x=>x.innerText||x.textContent||"").join(" ");
+      const nearby=e.closest("section,form,[class*=card],[class*=panel]")?.innerText||e.parentElement?.parentElement?.innerText||"";
+      const meta=[e.placeholder,e.getAttribute("aria-label"),e.getAttribute("data-placeholder"),e.getAttribute("name"),e.id,e.getAttribute("data-testid"),label,nearby].filter(Boolean).join(" ").toLowerCase();
       let score=-100;
-      if (/type or paste the text you want spoken in the cloned voice/.test(meta)) score=1000;
-      else if (/text you want spoken|text to speak|speech text|tts text/.test(meta)) score=800;
-      const r=e.getBoundingClientRect();
-      return {e,score:score+Math.min(r.width,1000)/1000+Math.min(r.height,400)/400};
+      if(/type or paste the text you want spoken|text to speak/.test(meta)) score=1000;
+      else if(/text you want spoken|enter text|speech text|tts text/.test(meta)) score=700;
+      const rect=e.getBoundingClientRect();
+      if(e.tagName==="TEXTAREA"||e.isContentEditable) score+=80;
+      score+=Math.min(rect.width,1000)/1000+Math.min(rect.height,400)/400;
+      return {e,score};
     }).sort((a,b)=>b.score-a.score);
-    return ranked[0]?.score>0 ? ranked[0].e : null;
+    return ranked[0]?.score>0?ranked[0].e:null;
   }
   function findGenerate(field, dump) {
-    const uiaNames = dump.map(line => String(line).split("|").slice(0,2).join(" ").toLowerCase());
     const buttons=[...document.querySelectorAll("button,[role=button],input[type=submit]")].filter(visible);
-    return buttons.map(e => {
-      const label=(textOf(e)+" "+(e.getAttribute("aria-label")||"")+" "+(e.getAttribute("title")||"")).toLowerCase();
+    const ranked=buttons.map(e=>{
+      const label=(textOf(e)+" "+(e.getAttribute("aria-label")||"")+" "+(e.getAttribute("title")||"")+" "+(e.value||"")).toLowerCase().replace(/\\s+/g," ").trim();
       let score=0;
-      if (/generate/.test(label)) score+=100;
-      if (/speech|voice|audio|speak|clone/.test(label)) score+=35;
-      if (/cancel|stop|download|upload|record/.test(label)) score-=150;
-      if (field?.closest("form") && e.closest("form")===field.closest("form")) score+=80;
-      if (uiaNames.some(n => n.includes("button") && n.includes("generate") && label.includes("generate"))) score+=50;
+      if(/^generate speech$/.test(label)) score=1000;
+      else if(/generate/.test(label)&&/speech|voice|audio/.test(label)) score=800;
+      else if(/^generate$/.test(label)) score=650;
+      if(/download|upload|record|cancel|stop/.test(label)) score=-100;
+      if(field?.closest("form")&&e.closest("form")===field.closest("form")) score+=100;
       return {e,score,label};
-    }).filter(x=>x.score>=100).sort((a,b)=>b.score-a.score)[0]?.e || null;
+    }).sort((a,b)=>b.score-a.score);
+    return ranked[0]?.score>=650?ranked[0].e:null;
   }
   function fill(field, value) {
     field.focus();
@@ -71,18 +75,21 @@
   async function waitForGeneratedAudio(previous) {
     const deadline=Date.now()+180000;
     while(Date.now()<deadline) {
-      await wait(350);
+      await wait(300);
       const all=[...document.querySelectorAll("audio,video")];
-      const found=all.find(a => {
-        const src=a.currentSrc||a.src||"";
-        return (src && (!previous.some(p=>p.el===a && p.src===src) || previous.length===0)) || (!previous.some(p=>p.el===a) && a.readyState>=2);
+      const changed=all.find(a=>{
+        const src=a.currentSrc||a.src||a.querySelector("source")?.src||"";
+        const old=previous.find(p=>p.el===a);
+        return (src && (!old||old.src!==src)) || (!old&&a.readyState>=2);
       });
-      if(found && found.readyState>=2) return found;
-      // Some versions reuse one audio element and only replace its source.
-      const reused=all.find(a=>a.readyState>=2 && !a.paused && !a.ended);
-      if(reused) return reused;
+      if(changed && (changed.readyState>=2 || changed.currentSrc || changed.src)) return changed;
+      const playButtons=[...document.querySelectorAll("button,[role=button]")].filter(visible).filter(b=>{
+        const label=(textOf(b)+" "+(b.getAttribute("aria-label")||"")+" "+(b.getAttribute("title")||"")).toLowerCase();
+        return /play/.test(label)&&(/audio|speech|result|generated|voice/.test(label)||b.closest("section,[class*=result],[class*=output]"));
+      });
+      if(playButtons.length) return {playButton:playButtons[playButtons.length-1]};
     }
-    throw new Error("Generate was clicked, but no playable audio appeared within 3 minutes.");
+    throw new Error("Generation finished or timed out, but no generated audio player appeared. Check that the reference voice is loaded and the model is ready.");
   }
   async function processPhrase(phrase) {
     busy=true;
@@ -101,16 +108,28 @@
       await wait(160);
       const button=findGenerate(field,dump);
       if(!button) throw new Error("Generate Speech button not found. UIAutomation controls: "+dump.slice(0,30).join(" / "));
-      const old=[...document.querySelectorAll("audio,video")].map(el=>({el,src:el.currentSrc||el.src||""}));
-      say("Clicking "+textOf(button)+"…");
+      const old=[...document.querySelectorAll("audio,video")].map(el=>({el,src:el.currentSrc||el.src||el.querySelector("source")?.src||""}));
+      say("Clicking Generate speech…");
+      button.scrollIntoView({block:"center",behavior:"instant"});
       button.click();
-      const audio=await waitForGeneratedAudio(old);
+      button.dispatchEvent(new MouseEvent("click",{bubbles:true,cancelable:true,view:window}));
+      say("Generate speech clicked — waiting for result…");
+      const result=await waitForGeneratedAudio(old);
+      if(result.playButton) {
+        say("Generated result found — clicking Play…");
+        result.playButton.click();
+        await wait(250);
+      }
+      const audio=result.playButton
+        ? [...document.querySelectorAll("audio,video")].filter(a=>a.readyState>=1).sort((a,b)=>b.currentTime-a.currentTime)[0]
+        : result;
+      if(!audio) throw new Error("The result Play button was clicked, but no audio element was found.");
       if(audio.paused) {
         try { await audio.play(); }
-        catch(e) { if(audio.paused) throw new Error("Chrome blocked audio playback: "+e.message); }
+        catch(e) { throw new Error("Could not start generated audio playback: "+e.message); }
       }
       fill(field,"");
-      say("Speaking…");
+      say("Playing generated speech…");
       await new Promise((resolve,reject)=>{
         const done=()=>resolve();
         audio.addEventListener("ended",done,{once:true});
