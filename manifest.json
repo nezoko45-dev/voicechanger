@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "VoiceChanger PocketWeb Dictation",
-  "version": "1.3.0",
+  "version": "1.3.1",
   "description": "Local Vosk WASM dictation, automatic speech generation, newest-result playback, and sentence-by-sentence recognizer resets.",
   "permissions": [
     "activeTab"
