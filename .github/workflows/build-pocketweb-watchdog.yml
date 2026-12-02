@@ -1,11 +1,10 @@
-name: Build PocketWebTools Standalone
+name: Build PocketWebTools Standalone EXE
 on:
   workflow_dispatch:
   push:
     branches: [feature/cai-voice-audio-monitor]
     paths:
       - 'pocketweb-watchdog/**'
-      - 'cai-voice-chrome-extension/**'
       - '.github/workflows/build-pocketweb-watchdog.yml'
 jobs:
   build:
@@ -15,15 +14,10 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '8.0.x'
-      - name: Publish standalone Chrome launcher
+      - name: Publish standalone Windows voice assistant
         run: dotnet publish pocketweb-watchdog/PocketWebWatchdog.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o release
-      - name: Package standalone Chrome extension
-        shell: pwsh
-        run: Compress-Archive -Path cai-voice-chrome-extension/* -DestinationPath release/PocketWebTools-VoiceLoop-Extension.zip -Force
       - uses: actions/upload-artifact@v4
         with:
-          name: PocketWebTools-Standalone-win-x64
-          path: |
-            release/PocketWebLauncher.exe
-            release/PocketWebTools-VoiceLoop-Extension.zip
+          name: PocketWebVoice-win-x64
+          path: release/PocketWebVoice.exe
           if-no-files-found: error
