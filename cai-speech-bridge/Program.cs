@@ -47,7 +47,7 @@ async function syncRecognition(){if(!desired)return;try{const state=await api('/
 setInterval(syncRecognition,500);
 async function send(t){if(!t.trim())return;try{await api('/transcript',{text:t});$('#txt').value='';$('#log').textContent='Sent: '+t}catch(e){$('#log').textContent=e.message}}
 $('#send').onclick=()=>send($('#txt').value);$('#txt').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();send($('#txt').value)}};
-$('#start').onclick=async()=>{try{if(!SR)throw Error('Chrome SpeechRecognition is unavailable.');desired=true;$('#mic').textContent='Starting Chrome speech recognition…';let j=await api('/listen/start',{});$('#mic').textContent=j.message||'Listening with Chrome';await syncRecognition();}catch(e){desired=false;$('#mic').textContent=e.message}};
+$('#start').onclick=async()=>{try{if(!SR)throw Error('Chrome SpeechRecognition is unavailable.');desired=true;$('#mic').textContent='Starting Chrome speech recognition…';startRecognition();let j=await api('/listen/start',{});$('#mic').textContent=j.message||'Listening with Chrome';await syncRecognition();}catch(e){desired=false;$('#mic').textContent=e.message}};
 $('#stop').onclick=async()=>{desired=false;clearTimeout(flushTimer);finalBuffer='';if(recognitionRunning){try{rec.stop()}catch{}}try{let j=await api('/listen/stop',{});$('#mic').textContent=j.message||'Stopped'}catch(e){$('#mic').textContent=e.message}};
 </script></body></html>
 """;
@@ -201,11 +201,6 @@ $('#stop').onclick=async()=>{desired=false;clearTimeout(flushTimer);finalBuffer=
  MinimizeChromeNoActivate();
  await SendTextAndEnterCDP(targetId,text);
 }
- void ShowBridgeWindowForDictation(){
-  if(!autoListen)return;
-  if(WindowState==FormWindowState.Minimized)ShowWindow(Handle,SW_SHOWNOACTIVATE);
-  Write("Vosk speech detected — showing live transcript in the bridge EXE; Chrome stays minimized until the phrase is final.");
- }
  void ShowChromeForPhrase(){
   IntPtr hwnd=FindChrome();
   if(hwnd==IntPtr.Zero){Write("FINAL TRANSCRIPT READY, BUT CHROME WINDOW NOT FOUND. Check that the dedicated debug Chrome is still open.");return;}
