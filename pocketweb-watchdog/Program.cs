@@ -182,25 +182,28 @@ internal sealed class VoiceForm : Form
     {
         using var automation = new UIA3Automation();
         UiWindow? window = null;
+        FlaUI.Core.Application? selectedApp = null;
         foreach (var chromeProcess in Process.GetProcessesByName("chrome").Where(p => p.MainWindowHandle != IntPtr.Zero))
         {
             try
             {
-                using var candidateApp = FlaUI.Core.Application.Attach(chromeProcess);
+                var candidateApp = FlaUI.Core.Application.Attach(chromeProcess);
                 var candidateWindow = candidateApp.GetMainWindow(automation);
                 if (candidateWindow != null &&
                     (candidateWindow.Title.Contains("PocketWebTools", StringComparison.OrdinalIgnoreCase) ||
                      candidateWindow.Title.Contains("voice-cloning", StringComparison.OrdinalIgnoreCase)))
                 {
-                    // Keep only the automation window; the attached process wrapper is released after selection.
+                    selectedApp = candidateApp;
                     window = candidateWindow;
                     break;
                 }
+                candidateApp.Dispose();
             }
             catch (Exception ex) { Log("Skipping Chrome window during search: " + ex.Message); }
         }
         if (window == null)
             throw new InvalidOperationException("Could not find a Chrome window titled PocketWebTools. Bring the PocketWebTools voice-cloning tab to the foreground and try again.");
+        using var attachedApp = selectedApp;
         Log("Using Chrome window: " + window.Title);
         var field = await WaitForElement(() => FindTextField(window), TimeSpan.FromSeconds(20));
         if (field == null)
