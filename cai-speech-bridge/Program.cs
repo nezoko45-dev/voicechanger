@@ -94,7 +94,17 @@ sealed class WatchdogForm : Form
                 _ => requestedPath
             };
             object result;
-            if (path == "/watchdog/status") result = new { ok = true, chromeStarted, chromeWindow = chromeWindow != IntPtr.Zero };
+            if (path == "/" || path == "/favicon.ico")
+            {
+                result = new
+                {
+                    ok = true,
+                    service = "PocketWebTools Chrome Watchdog",
+                    message = "Watchdog is running. The Chrome extension uses the API endpoints below.",
+                    endpoints = new[] { "/watchdog/status", "/watchdog/open", "/watchdog/show", "/watchdog/minimize", "/uia/dump" }
+                };
+            }
+            else if (path == "/watchdog/status") result = new { ok = true, chromeStarted, chromeWindow = chromeWindow != IntPtr.Zero };
             else if (path == "/watchdog/open") { await OpenChrome(); result = new { ok = true, message = "Regular Chrome opened." }; }
             else if (path == "/watchdog/show") { ShowChrome(); result = new { ok = true, message = "Chrome shown without activating it." }; }
             else if (path == "/watchdog/minimize") { minimizeTimer.Stop(); minimizeTimer.Start(); result = new { ok = true, message = "Chrome will minimize in one second." }; }
@@ -102,7 +112,7 @@ sealed class WatchdogForm : Form
             else
             {
                 r.StatusCode = 404;
-                Log("Unknown endpoint requested: " + requestedPath + " (" + c.Request.HttpMethod + ")");
+                if (requestedPath != "/favicon.ico") Log("Unknown endpoint requested: " + requestedPath + " (" + c.Request.HttpMethod + ")");
                 result = new { ok = false, error = "Unknown watchdog endpoint: " + requestedPath, supported = new[] { "/watchdog/status", "/watchdog/open", "/watchdog/show", "/watchdog/minimize", "/uia/dump" } };
             }
             r.ContentType = "application/json; charset=utf-8";
