@@ -137,10 +137,11 @@ internal sealed class VoiceForm : Form
         var button = FindButton(window, "generate speech") ?? FindButton(window, "generate");
         if (button == null) throw new InvalidOperationException("Text was entered, but the Generate Speech button was not found or exposed to Windows accessibility.");
         if (button.IsEnabled == false) throw new InvalidOperationException("Generate Speech is disabled. Check the reference voice and permission checkbox.");
-        button.Invoke();
+        if (button.Patterns.Invoke.IsSupported) button.Patterns.Invoke.Pattern.Invoke();
+        else throw new InvalidOperationException("Generate Speech button does not expose an Invoke action.");
         var play = await WaitForElement(() => FindButton(window, "play"), TimeSpan.FromMinutes(3));
         if (play == null) throw new InvalidOperationException("Generation was started, but no accessible Play control appeared within 3 minutes.");
-        if (play.IsEnabled) play.Invoke();
+        if (play.IsEnabled && play.Patterns.Invoke.IsSupported) play.Patterns.Invoke.Pattern.Invoke();
         await Task.Delay(1000);
         try
         {
@@ -158,14 +159,14 @@ internal sealed class VoiceForm : Form
         {
             var name = (e.Name ?? "").ToLowerInvariant();
             return name.Contains("text you want spoken") || name.Contains("type or paste") || name.Contains("cloned voice");
-        }) ?? all.FirstOrDefault(e => e.IsEnabled && e.IsKeyboardFocusable);
+        }) ?? all.FirstOrDefault(e => e.IsEnabled);
     }
 
-    private static UiButton? FindButton(UiWindow window, string phrase)
+    private static UiElement? FindButton(UiWindow window, string phrase)
     {
         return window.FindAllDescendants(cf => cf.ByControlType(ControlType.Button))
             .Where(e => e.IsEnabled && (e.Name ?? "").Contains(phrase, StringComparison.OrdinalIgnoreCase))
-            .Select(e => e.AsButton()).FirstOrDefault();
+            .FirstOrDefault();
     }
 
     private static async Task<T?> WaitForElement<T>(Func<T?> find, TimeSpan timeout) where T : class
