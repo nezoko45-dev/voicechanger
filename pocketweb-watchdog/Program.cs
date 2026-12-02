@@ -202,14 +202,17 @@ internal sealed class VoiceForm : Form
             field.Focus(); Clipboard.SetText(phrase); SendKeys.SendWait("^a"); SendKeys.SendWait("^v");
         }
         await Task.Delay(500);
-        var button = FindButton(window, "generate speech") ?? FindButton(window, "generate");
-        if (button == null) throw new InvalidOperationException("Text was entered, but Generate Speech was not exposed to Windows accessibility.");
-        if (!button.IsEnabled) throw new InvalidOperationException("Generate Speech is disabled. Check the reference voice and permission checkbox.");
-        if (!button.Patterns.Invoke.IsSupported) throw new InvalidOperationException("Generate Speech does not expose an accessibility click action.");
-        button.Patterns.Invoke.Pattern.Invoke();
+        var generateButton = FindButton(window, "generate speech") ?? FindButton(window, "generate");
+        if (generateButton == null) throw new InvalidOperationException("Text was entered, but Generate Speech was not exposed to Windows accessibility.");
+        if (!generateButton.IsEnabled) throw new InvalidOperationException("Generate Speech is disabled. Check the reference voice and permission checkbox.");
+        if (!generateButton.Patterns.Invoke.IsSupported) throw new InvalidOperationException("Generate Speech does not expose an accessibility click action.");
+        var generateBounds = generateButton.BoundingRectangle;
+        generateButton.Patterns.Invoke.Pattern.Invoke();
 
-        var play = await WaitForElement(() => FindButton(window, "play"), TimeSpan.FromMinutes(3));
-        if (play == null) throw new InvalidOperationException("Generation started, but no accessible Play control appeared within 3 minutes.");
+        // Do not click the reference recording's Play control at the top of the page.
+        // The generated audio player is rendered below the Generate Speech control.
+        var play = await WaitForElement(() => FindGeneratedPlay(window, generateBounds.Bottom), TimeSpan.FromMinutes(3));
+        if (play == null) throw new InvalidOperationException("Generation started, but no generated-audio Play control appeared below Generate Speech within 3 minutes. The reference player was deliberately ignored.");
         if (play.IsEnabled && play.Patterns.Invoke.IsSupported) play.Patterns.Invoke.Pattern.Invoke();
         await Task.Delay(1000);
         try
@@ -234,6 +237,14 @@ internal sealed class VoiceForm : Form
     private static UiElement? FindButton(UiWindow window, string phrase) =>
         window.FindAllDescendants(cf => cf.ByControlType(ControlType.Button))
             .FirstOrDefault(e => e.IsEnabled && (e.Name ?? "").Contains(phrase, StringComparison.OrdinalIgnoreCase));
+
+    private static UiElement? FindGeneratedPlay(UiWindow window, double generateButtonBottom) =>
+        window.FindAllDescendants(cf => cf.ByControlType(ControlType.Button))
+            .Where(e => e.IsEnabled &&
+                        (e.Name ?? "").Contains("play", StringComparison.OrdinalIgnoreCase) &&
+                        e.BoundingRectangle.Top > generateButtonBottom + 5)
+            .OrderBy(e => e.BoundingRectangle.Top)
+            .FirstOrDefault();
 
     private static async Task<T?> WaitForElement<T>(Func<T?> find, TimeSpan timeout) where T : class
     {
