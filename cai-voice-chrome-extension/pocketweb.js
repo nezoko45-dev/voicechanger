@@ -101,9 +101,8 @@
     busy=true;
     try {
       say("Opening Chrome and preparing Generate Speech…");
-      // Showing Chrome is best-effort; a missing watchdog must not block page automation.
-      try { await watchdog("/watchdog/show"); } catch {}
-      const dump=await getUiAutomationDump();
+      // The webpage DOM is authoritative. UIAutomation sees Chrome's native
+      // window, not the page's React controls, so it must not gate this flow.
       const field=findField();
       if(!field) throw new Error("Voice Cloning text box not found. Check that the Voice Cloning page is open.");
       const consent=[...document.querySelectorAll('input[type="checkbox"]')].find(c=>{
@@ -117,8 +116,11 @@
       if(!filled && fieldValue!==phrase.trim()) throw new Error("Could not write dictated text into the Voice Cloning text box.");
       if(fieldValue!==phrase.trim()) throw new Error("Text box did not retain the dictated phrase; refusing to click Generate.");
       say("Text entered — locating Generate speech…");
-      const button=findGenerate(field,dump);
-      if(!button) throw new Error("Generate Speech button not found. Watchdog UIA buttons: "+(dump.buttons||[]).map(b=>b.name+" ["+b.automationId+"]").slice(0,40).join(" / "));
+      const button=findGenerate(field,null);
+      if(!button) {
+        const labels=[...document.querySelectorAll("button,[role=button],input[type=submit]")].filter(visible).map(textOf).filter(Boolean);
+        throw new Error("Generate Speech button not found. Page buttons detected: "+labels.slice(0,20).join(" | "));
+      }
       const old=[...document.querySelectorAll("audio,video")].map(el=>({el,src:el.currentSrc||el.src||el.querySelector("source")?.src||""}));
       say("Clicking Generate speech…");
       button.scrollIntoView({block:"center",behavior:"instant"});
@@ -232,12 +234,12 @@
       scheduleRecognitionRestart();
     }
   }
-  startButton.addEventListener("click",async()=>{
+  startButton.addEventListener("click",()=>{
     listening=true; startButton.disabled=true; stopButton.disabled=false;
-    // The watchdog is optional. Never let its absence prevent browser dictation.
-    try { await watchdog("/watchdog/open"); }
-    catch(e) { say("Watchdog unavailable (continuing without it): "+e.message); }
+    // Start SpeechRecognition synchronously inside the real click gesture.
+    // Awaiting the watchdog first can consume Chrome's transient user activation.
     startRecognition();
+    watchdog("/watchdog/open").catch(e=>say("Listening; watchdog unavailable: "+e.message));
   });
   stopButton.addEventListener("click",()=>{
     listening=false; busy=false; phrasePending=false; finalBuffer=""; interimBuffer=""; clearTimeout(flushTimer); clearTimeout(restartTimer);
