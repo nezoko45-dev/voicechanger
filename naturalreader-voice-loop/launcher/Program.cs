@@ -24,7 +24,7 @@ internal sealed class LauncherForm : Form {
    if(chrome is null) { Process.Start(new ProcessStartInfo(url){UseShellExecute=true}); status.Text="Opened in your default browser. Install the extension in Chrome for the dictation loop."; return; }
    const string flags="--disable-background-timer-throttling --disable-renderer-backgrounding --disable-backgrounding-occluded-windows";
    Process.Start(new ProcessStartInfo(chrome){UseShellExecute=false,Arguments=$"{flags} \"{url}\""});
-   status.Text="NaturalReader opened in Chrome. On the page, press the extension's Start button.";
+   status.Text="NaturalReader opened. Start dictation in the extension; it sends Spacebar to the background tab without focusing Chrome.";
   } catch(Exception ex) { status.Text="Could not launch Chrome: "+ex.Message; }
  }
  private static string? FindChrome() {
