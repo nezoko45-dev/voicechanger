@@ -191,6 +191,8 @@ sealed class WatchdogForm : Form
         EnumWindows((h, _) =>
         {
             if (!IsWindowVisible(h)) return true;
+            GetWindowThreadProcessId(h, out uint processId);
+            if (processId == (uint)Environment.ProcessId) return true;
             var title = new StringBuilder(512);
             GetWindowText(h, title, title.Capacity);
             string t = title.ToString();
@@ -204,6 +206,7 @@ sealed class WatchdogForm : Form
     [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc callback, IntPtr extra);
     delegate bool EnumProc(IntPtr hwnd, IntPtr extra);
     [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hwnd);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint processId);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr hwnd, StringBuilder text, int max);
     [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr hwnd, int command);
 }
