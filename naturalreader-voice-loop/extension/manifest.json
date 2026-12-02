@@ -1,10 +1,11 @@
 {
   "manifest_version": 3,
   "name": "NaturalReader Chrome Dictation Loop",
-  "version": "1.0.0",
-  "description": "Chrome speech recognition to NaturalReader editor, Next, Play, wait, repeat.",
-  "permissions": [],
+  "version": "1.1.0",
+  "description": "Chrome speech recognition to NaturalReader editor, Next, background Spacebar playback, clear, repeat.",
+  "permissions": ["debugger"],
   "host_permissions": ["https://www.naturalreaders.com/*", "https://*.naturalreaders.com/*"],
+  "background": { "service_worker": "background.js" },
   "content_scripts": [{
     "matches": ["https://www.naturalreaders.com/online/*", "https://*.naturalreaders.com/online/*"],
     "js": ["content.js"],
