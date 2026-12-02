@@ -172,24 +172,27 @@
   }
 
   function findResultPlayButton(phrase) {
-    // The page has multiple Play buttons (including a top/reference player).
-    // Choose the LAST visible Play control in DOM order, which belongs to the
-    // bottom/latest generated output on the PocketWebTools page.
+    // PocketWebTools places the newest generated result FIRST in its result
+    // stack. The first eligible player is therefore the youngest result; using
+    // the last button was selecting an older result lower in the DOM.
     const buttons = [...document.querySelectorAll("button,[role=button],input[type=button]")].filter(isVisible);
     const playButtons = buttons.filter(el => {
       const text = (el.innerText || el.textContent || el.value || "").trim().toLowerCase();
       const label = (el.getAttribute("aria-label") || el.title || "").trim().toLowerCase();
-      return text === "play" || label === "play" || label.includes("play audio") || label.includes("play result");
+      const icon = (el.querySelector("svg use")?.getAttribute("href") ||
+        el.querySelector("svg use")?.getAttributeNS("http://www.w3.org/1999/xlink", "href") || "").toLowerCase();
+      return text === "play" || label === "play" || label.includes("play audio") ||
+        label.includes("play result") || icon.includes("play");
     });
     const eligible = playButtons.filter(button => {
       let node = button;
-      for (let depth = 0; node && depth < 5; depth++, node = node.parentElement) {
+      for (let depth = 0; node && depth < 7; depth++, node = node.parentElement) {
         const text = (node.innerText || node.textContent || "").toLowerCase();
         if (text.includes("reference audio") || text.includes("upload reference")) return false;
       }
       return true;
     });
-    return eligible.length ? eligible[eligible.length - 1] : null;
+    return eligible[0] || null;
   }
   async function waitForResultPlayButton(phrase, timeoutMs = 60000) {
     const started = Date.now();
@@ -355,17 +358,33 @@
       if (finalText.trim()) schedulePhrase((latestPhrase ? latestPhrase + " " : "") + finalText.trim());
     };
     instance.onerror = event => {
-      if (instance !== recognition || !running || event.error === "aborted") return;
+      if (instance !== recognition || !running) return;
       if (event.error === "not-allowed" || event.error === "service-not-allowed") {
-        showStatus("Microphone permission denied. Allow microphone access and press Start again.");
-      } else if (event.error !== "no-speech") showStatus("Browser speech recognition error: " + event.error + " — retrying…");
+        // Permission errors cannot be fixed by looping start(); require the user
+        // to grant microphone/speech permission and press Start again.
+        showStatus("Speech recognition permission blocked. Allow microphone access, then press Start again.");
+        running = false;
+        stopMicrophoneMeter();
+        clearTimeout(restartTimer);
+        recognition = null;
+        try { instance.stop(); } catch {}
+        return;
+      }
+      const detail = event.error === "no-speech" ? "No speech detected" :
+        event.error === "aborted" ? "Recognition was interrupted" :
+        "Speech recognition error: " + event.error;
+      showStatus(detail + " — restarting recognition…");
+      // Chrome normally fires onend after onerror. Force a stop so that even
+      // errors that do not naturally close the session reach the restart path.
+      try { instance.stop(); } catch {}
     };
     instance.onend = () => {
       if (instance !== recognition || !running || busy) return;
+      recognition = null;
       clearTimeout(restartTimer);
       restartTimer = setTimeout(() => {
-        if (running && !busy && instance === recognition) { recognition = null; startRecognition(); }
-      }, 500);
+        if (running && !busy && !recognition) startRecognition();
+      }, 700);
     };
     try {
       instance.start();
