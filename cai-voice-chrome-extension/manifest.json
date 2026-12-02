@@ -10,7 +10,8 @@
     "https://character.ai/*",
     "https://*.character.ai/*",
     "https://pocketweb.tools/*",
-    "http://127.0.0.1:8788/*"
+    "http://127.0.0.1:8788/*",
+    "https://*.pocketweb.tools/*"
   ],
   "content_scripts": [
     {
@@ -28,7 +29,8 @@
     },
     {
       "matches": [
-        "https://pocketweb.tools/*"
+        "https://pocketweb.tools/*",
+        "https://*.pocketweb.tools/*"
       ],
       "js": [
         "pocketweb.js"
