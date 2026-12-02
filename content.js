@@ -2,10 +2,9 @@
   if (window.__pocketWebDictationInstalled) return;
   window.__pocketWebDictationInstalled = true;
 
-  // Chrome's prefixed Web Speech API only; no generic fallback.
-  const SpeechRecognition = window.webkitSpeechRecognition;
+  // Vosk runs in a page-world bridge; Chrome SpeechRecognition is disabled.
   let recognition = null;
-  let running = false;
+  let voskReady = false;
   let busy = false;
   let restartTimer = null;
   let speechWatchdog = null;
@@ -92,10 +91,8 @@
   function stopRecognition() {
     clearTimeout(restartTimer);
     clearTimeout(phraseTimer);
-    clearTimeout(speechWatchdog);
-    const oldRecognition = recognition;
+    window.postMessage({ source: "PW_VOSK_EXTENSION", action: "STOP" }, "*");
     recognition = null;
-    try { oldRecognition?.stop(); } catch {}
   }
 
   function stopMicrophoneMeter() {
@@ -361,161 +358,50 @@
 
   function startRecognition() {
     if (!running || busy) return;
-    if (!SpeechRecognition) {
-      showStatus("Chrome Speech Recognition (webkitSpeechRecognition) is unavailable. Open this page in desktop Google Chrome.");
-      running = false; stopMicrophoneMeter(); return;
-    }
-    const instance = new SpeechRecognition();
-    recognition = instance;
-    instance.continuous = true;
-    instance.interimResults = true;
-    instance.lang = "en-US";
-    instance.onaudiostart = () => {
-      if (instance === recognition && running) showStatus("Chrome has opened the microphone and is receiving audio…");
-    };
-    instance.onsoundstart = () => {
-      if (instance === recognition && running) showStatus("Microphone audio detected — listening for speech…");
-    };
-    instance.onspeechstart = () => {
-      if (instance !== recognition || !running) return;
-      speechSessionStartedAt = Date.now();
-      lastTranscriptAt = 0;
-      clearTimeout(speechWatchdog);
-      showStatus("Speech detected — transcribing…");
-      // Chrome can leave a recognition session stuck in the transcribing state.
-      // If it produces no transcript, recycle only that session and keep listening.
-      speechWatchdog = setTimeout(() => {
-        if (instance !== recognition || !running || busy) return;
-        if (!lastTranscriptAt && Date.now() - speechSessionStartedAt >= 24000) {
-          showStatus("Chrome transcription stalled — restarting recognition…");
-          recognition = null;
-          try { instance.abort(); } catch { try { instance.stop(); } catch {} }
-          clearTimeout(restartTimer);
-          restartTimer = setTimeout(() => {
-            if (running && !busy && !recognition) startRecognition();
-          }, 350);
-        }
-      }, 25000);
-    };
-    instance.onspeechend = () => {
-      if (instance !== recognition || !running) return;
-      showStatus("Speech ended — finalizing transcript…");
-      // Chrome may take several seconds to return a final result. Do not abort the session after only 2 seconds.
-      clearTimeout(speechWatchdog);
-      speechWatchdog = setTimeout(() => {
-        if (instance !== recognition || !running || busy) return;
-        if (!lastTranscriptAt) {
-          showStatus("No transcript returned — restarting Chrome recognition…");
-          recognition = null;
-          try { instance.abort(); } catch { try { instance.stop(); } catch {} }
-          clearTimeout(restartTimer);
-          restartTimer = setTimeout(() => {
-            if (running && !busy && !recognition) startRecognition();
-          }, 350);
-        }
-      }, 18000);
-    };
-    instance.onaudioend = () => {
-      if (instance === recognition && running && !busy) showStatus("Chrome audio capture ended — restarting microphone recognition…");
-    };
-    instance.onnomatch = () => {
-      if (instance === recognition && running) showStatus("Audio received, but Chrome could not recognize the words. Speak closer to the mic.");
-    };
-    instance.onresult = event => {
-      if (instance !== recognition || !running || busy) return;
-      clearTimeout(speechWatchdog);
-      lastTranscriptAt = Date.now();
-      let receivedSpeech = false;
-      for (let i = event.resultIndex; i < event.results.length; i++) {
-        const transcript = (event.results[i][0]?.transcript || "").trim();
-        if (!transcript) continue;
-        receivedSpeech = true;
-        if (event.results[i].isFinal) {
-          finalPhraseBuffer = (finalPhraseBuffer + " " + transcript).trim();
-          interimPhraseBuffer = "";
-        } else {
-          // Keep the latest interim hypothesis. Chrome may not emit isFinal
-          // reliably before a continuous session ends, so silence finalizes it.
-          interimPhraseBuffer = transcript;
-        }
-      }
-      if (!receivedSpeech) return;
-      if (interimPhraseBuffer) {
-        speechWatchdog = setTimeout(() => {
-          if (instance !== recognition || !running || busy) return;
-          if (Date.now() - lastTranscriptAt >= 19000) {
-            showStatus("Transcript stopped updating — restarting recognition…");
-            recognition = null;
-            try { instance.abort(); } catch { try { instance.stop(); } catch {} }
-            clearTimeout(restartTimer);
-            restartTimer = setTimeout(() => {
-              if (running && !busy && !recognition) startRecognition();
-            }, 350);
-          }
-        }, 20000);
-      }
-      const combined = [finalPhraseBuffer, interimPhraseBuffer].filter(Boolean).join(" ").trim();
-      if (!combined) return;
-      schedulePhrase(combined);
-      const box = findTextBox();
-      if (box) setText(box, combined);
-      showStatus((interimPhraseBuffer ? "Dictating: " : "Speech captured: ") + combined.slice(0, 55));
-    };
-    instance.onerror = event => {
-      if (instance !== recognition || !running) return;
-      clearTimeout(speechWatchdog);
-      if (event.error === "not-allowed" || event.error === "service-not-allowed") {
-        // Permission errors cannot be fixed by looping start(); require the user
-        // to grant microphone/speech permission and press Start again.
-        showStatus("Speech recognition permission blocked. Allow microphone access, then press Start again.");
-        running = false;
-        stopMicrophoneMeter();
-        clearTimeout(restartTimer);
-        recognition = null;
-        try { instance.stop(); } catch {}
-        return;
-      }
-      const detail = event.error === "no-speech" ? "Chrome received no recognizable speech (check the selected microphone and input level)" :
-        event.error === "audio-capture" ? "Chrome could not capture audio. Check Windows microphone selection and Chrome site microphone permission" :
-        event.error === "network" ? "Chrome speech service network error" :
-        event.error === "aborted" ? "Recognition was interrupted" :
-        "Chrome Speech Recognition error: " + event.error;
-      showStatus(detail + " — restarting recognition…");
-      // Chrome normally fires onend after onerror. Force a stop so that even
-      // errors that do not naturally close the session reach the restart path.
-      try { instance.stop(); } catch {}
-    };
-    instance.onend = () => {
-      if (instance !== recognition || !running || busy) return;
-      recognition = null;
-      clearTimeout(speechWatchdog);
-      clearTimeout(restartTimer);
-      restartTimer = setTimeout(() => {
-        if (running && !busy && !recognition) startRecognition();
-      }, 700);
-    };
-    try {
-      instance.start();
-      showStatus("Chrome Speech Recognition started. Speak now; audio and speech detection will be shown here.");
-    } catch (error) {
-      showStatus("Could not start browser speech recognition: " + (error?.message || "retrying") + ".");
-      clearTimeout(restartTimer);
-      restartTimer = setTimeout(() => {
-        if (running && !busy && instance === recognition) { recognition = null; startRecognition(); }
-      }, 1200);
-    }
+    showStatus(voskReady ? "Starting Vosk local recognition…" : "Loading Vosk engine and English model (first run may take a minute)…");
+    window.postMessage({ source: "PW_VOSK_EXTENSION", action: "START" }, "*");
   }
+
+  window.addEventListener("message", event => {
+    if (event.source !== window || event.data?.source !== "PW_VOSK_BRIDGE") return;
+    const data = event.data;
+    if (data.type === "STATUS") {
+      if (data.ready) voskReady = true;
+      showStatus(data.message || "Vosk running…");
+      return;
+    }
+    if (!running || busy) return;
+    if (data.type === "PARTIAL") {
+      const text = (data.text || "").trim();
+      if (text) {
+        const box = findTextBox();
+        if (box) setText(box, text);
+        showStatus("Vosk hearing: " + text.slice(0, 65));
+      }
+      return;
+    }
+    if (data.type === "FINAL") {
+      const phrase = (data.text || "").trim();
+      if (!phrase) return;
+      latestPhrase = "";
+      finalPhraseBuffer = "";
+      interimPhraseBuffer = "";
+      showStatus("Vosk sentence complete — resetting recognizer…");
+      processPhrase(phrase);
+      return;
+    }
+    if (data.type === "ERROR") showStatus("Vosk error: " + (data.message || "unknown error"));
+  });
 
   chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     if (message?.action === "START") {
-      if (!SpeechRecognition) { sendResponse({message:"Chrome Speech Recognition (webkitSpeechRecognition) is unavailable. Open this page in desktop Google Chrome."}); return; }
       if (running) { sendResponse({message:"Already listening."}); return; }
       running = true; busy = false;
       // Start Web Speech directly from the user's Start click. Requiring a
       // separate getUserMedia stream here could fail after the popup-to-tab
       // message loses transient user activation, preventing all dictation.
       startRecognition();
-      sendResponse({message:"Starting Chrome speech recognition. Allow microphone access if prompted."});
+      sendResponse({message:"Starting Vosk local speech recognition. Allow microphone access and wait for the first model download."});
       return;
     }
     if (message?.action === "STOP") {
