@@ -1,0 +1,6 @@
+chatterbox-tts
+vosk
+sounddevice
+soundfile
+numpy
+pyinstaller
