@@ -2,7 +2,7 @@
   if (window.__pocketWebWatchdogInstalled) return;
   window.__pocketWebWatchdogInstalled = true;
 
-  let recognition = null, listening = false, busy = false, phrasePending = false, restartTimer = 0, flushTimer = 0;
+  let recognition = null, listening = false, busy = false, phrasePending = false, restartTimer = 0, flushTimer = 0, restartAttempts = 0;
   let finalBuffer = "", lastFinal = "", lastFinalAt = 0;
   const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
   const panel = document.createElement("div");
@@ -117,65 +117,79 @@
         audio.addEventListener("error",()=>reject(new Error("Generated audio playback failed.")),{once:true});
         if(audio.ended) resolve();
       });
-      say("Playback finished — minimizing Chrome in one second…");
-      await watchdog("/watchdog/minimize");
+      say("Playback finished — restarting microphone…");
     } catch(e) {
       say("ERROR: "+e.message);
-      try { await watchdog("/watchdog/minimize"); } catch {}
     } finally {
       busy=false;
       phrasePending=false;
       finalBuffer="";
-      if(listening) {
-        clearTimeout(restartTimer);
-        restartTimer=setTimeout(startRecognition,250);
-      }
+      if(listening) scheduleRecognitionRestart(400);
     }
   }
+  function scheduleRecognitionRestart(delay) {
+    if(!listening || busy || phrasePending) return;
+    clearTimeout(restartTimer);
+    const backoff = delay ?? Math.min(5000, 500 * Math.pow(1.7, restartAttempts++));
+    restartTimer = setTimeout(() => {
+      if(listening && !busy && !phrasePending && !recognition) startRecognition();
+    }, backoff);
+  }
+
   function startRecognition() {
-    if(!listening || busy) return;
+    if(!listening || busy || phrasePending || recognition) return;
     const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
     if(!SR) { say("SpeechRecognition is unavailable in this Chrome."); return; }
+    let session;
     try {
-      recognition=new SR();
-      recognition.lang="en-US";
-      // Each utterance gets its own browser recognition session.
-      recognition.continuous=false;
-      recognition.interimResults=true;
-      recognition.maxAlternatives=1;
-      recognition.onstart=()=>say("Listening — speak when ready");
-      recognition.onerror=e=>{ if(e.error!=="no-speech" && e.error!=="aborted") say("Microphone: "+e.error); };
-      recognition.onresult=e=>{
+      session=new SR();
+      recognition=session;
+      session.lang="en-US";
+      // One browser session per completed utterance; restart after generated audio ends.
+      session.continuous=false;
+      session.interimResults=true;
+      session.maxAlternatives=1;
+      session.onstart=()=>{ restartAttempts=0; say("Listening — speak when ready"); };
+      session.onerror=e=>{
+        if(e.error!=="no-speech" && e.error!=="aborted") say("Microphone: "+e.error+" — reconnecting…");
+      };
+      session.onresult=e=>{
+        if(session!==recognition || !listening || busy || phrasePending) return;
         let interim="";
         for(let i=e.resultIndex;i<e.results.length;i++){
           const result=e.results[i], t=result[0].transcript.trim();
-          if(result.isFinal) finalBuffer+=(finalBuffer?" ":"")+t;
-          else interim+=t;
+          if(result.isFinal && t) finalBuffer+=(finalBuffer?" ":"")+t;
+          else if(!result.isFinal) interim+=t;
         }
         if(finalBuffer) {
           clearTimeout(flushTimer);
           flushTimer=setTimeout(()=>{
-            const phrase=finalBuffer.trim(); finalBuffer="";
-            if(!phrase) { phrasePending=false; if(listening) restartTimer=setTimeout(startRecognition,250); return; }
+            if(session!==recognition || !listening || busy || phrasePending) return;
+            const phrase=finalBuffer.trim();
+            finalBuffer="";
+            if(!phrase) { scheduleRecognitionRestart(250); return; }
             const now=Date.now();
-            if(phrase===lastFinal && now-lastFinalAt<1800) { phrasePending=false; if(listening) restartTimer=setTimeout(startRecognition,250); return; }
+            if(phrase===lastFinal && now-lastFinalAt<1800) { scheduleRecognitionRestart(250); return; }
             lastFinal=phrase; lastFinalAt=now;
             phrasePending=true;
-            try { recognition?.stop(); } catch {}
+            clearTimeout(restartTimer);
+            try { session.stop(); } catch {}
             processPhrase(phrase);
           },850);
         } else if(interim) say("Hearing: "+interim);
       };
-      recognition.onend=()=>{
-        // Avoid restarting while a sentence is queued or its audio is playing.
+      session.onend=()=>{
+        if(recognition===session) recognition=null;
+        // Never overlap recognition with speech generation or playback.
         if(listening && !busy && !phrasePending && !finalBuffer.trim()) {
-          clearTimeout(restartTimer);
-          restartTimer=setTimeout(startRecognition,350);
+          scheduleRecognitionRestart();
         }
       };
-      recognition.start();
+      session.start();
     } catch(e) {
-      if(e.name!=="InvalidStateError") say("Could not start microphone: "+e.message);
+      if(recognition===session) recognition=null;
+      if(e.name!=="InvalidStateError") say("Could not start microphone: "+e.message+" — retrying…");
+      scheduleRecognitionRestart();
     }
   }
   startButton.addEventListener("click",async()=>{
@@ -185,7 +199,8 @@
   });
   stopButton.addEventListener("click",()=>{
     listening=false; busy=false; phrasePending=false; finalBuffer=""; clearTimeout(flushTimer); clearTimeout(restartTimer);
-    try { recognition?.stop(); } catch {}
+    const oldSession=recognition; recognition=null;
+    try { oldSession?.stop(); } catch {}
     startButton.disabled=false; stopButton.disabled=true; say("Stopped");
   });
   say("Ready — click Start dictation once and allow microphone access.");
