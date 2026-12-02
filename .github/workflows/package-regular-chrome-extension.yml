@@ -1,0 +1,21 @@
+name: Package Regular Chrome Speech Extension
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "cai-voice-chrome-extension/**"
+      - ".github/workflows/package-regular-chrome-extension.yml"
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate extension manifest
+        run: python -m json.tool cai-voice-chrome-extension/manifest.json >/dev/null
+      - name: Package extension
+        run: cd cai-voice-chrome-extension && zip -r ../PocketWebTools-Regular-Chrome-Extension.zip .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PocketWebTools-Regular-Chrome-Extension
+          path: PocketWebTools-Regular-Chrome-Extension.zip
+          if-no-files-found: error
