@@ -53,10 +53,12 @@
         .find(el => visible(el) && /generate\s*speech/i.test((el.innerText || el.getAttribute("aria-label") || "").trim()));
       if (!generate) throw new Error("Generate Speech button not found.");
       if (generate.disabled) throw new Error("Generate Speech is disabled. Check the reference voice and permission checkbox.");
+      const generateContext = generate.ownerDocument;
       const generateBottom = generate.getBoundingClientRect().bottom;
+      const beforePlayButtons = new Set(collectPlayButtons().map(item => item.el));
       generate.click();
-      say("Speech generating… waiting for the generated audio play control.");
-      const resultButton = await waitForResultButton(180000, generateBottom);
+      say("Speech generating… multi-beam scan for generated audio control.");
+      const resultButton = await waitForResultButton(180000, generateBottom, generateContext, beforePlayButtons);
       if (!resultButton) throw new Error("Speech generation finished or timed out, but the Result button did not appear.");
       resultButton.click();
       say("Result button clicked. Restarting Chrome microphone…");
@@ -66,6 +68,27 @@
       busy = false;
       if (listening) restart(900);
     }
+  }
+
+  // Multi-beam DOM search: scan the main page, same-origin frames, and open shadow roots.
+  function scanDocuments(rootDoc = document, docs = [], seen = new Set()) {
+    if (!rootDoc || seen.has(rootDoc)) return docs;
+    seen.add(rootDoc);
+    docs.push(rootDoc);
+    for (const frame of rootDoc.querySelectorAll("iframe,frame")) {
+      try {
+        const childDoc = frame.contentDocument;
+        if (childDoc) scanDocuments(childDoc, docs, seen);
+      } catch {}
+    }
+    for (const host of rootDoc.querySelectorAll("*")) {
+      if (host.shadowRoot) {
+        for (const el of host.shadowRoot.querySelectorAll("iframe,frame")) {
+          try { if (el.contentDocument) scanDocuments(el.contentDocument, docs, seen); } catch {}
+        }
+      }
+    }
+    return docs;
   }
 
   function deepElements(root, selector, output = []) {
@@ -79,79 +102,84 @@
   }
 
   function resultLabel(el) {
-    return [
-      el.innerText,
-      el.getAttribute?.("aria-label"),
-      el.getAttribute?.("title"),
-      el.getAttribute?.("data-testid"),
-      el.textContent,
-      el.value
-    ].filter(Boolean).join(" ").replace(/\s+/g, " ").trim();
+    return [el.innerText, el.getAttribute?.("aria-label"), el.getAttribute?.("title"),
+      el.getAttribute?.("data-testid"), el.textContent, el.value]
+      .filter(Boolean).join(" ").replace(/\\s+/g, " ").trim();
   }
 
   function isVisibleAndEnabled(el) {
-    if (!el || !el.getClientRects?.().length) return false;
-    if (el.disabled || el.getAttribute?.("aria-disabled") === "true") return false;
-    const style = getComputedStyle(el);
+    if (!el || !el.getClientRects?.().length || el.disabled ||
+        el.getAttribute?.("aria-disabled") === "true") return false;
+    const style = el.ownerDocument.defaultView.getComputedStyle(el);
     return style.visibility !== "hidden" && style.display !== "none" && Number(style.opacity || 1) > 0;
   }
 
-  function findResultControl(minTop = -Infinity) {
-    // PocketWebTools' generated-result play button uses this exact SVG play-triangle path.
-    // Restrict it to controls below Generate Speech so the reference-voice player is not clicked.
-    const playPathPrefix = "M5.25 5.653c0-.856.917-1.398 1.667-.986";
-    const playButton = deepElements(document, "button").find(el =>
-      isVisibleAndEnabled(el) &&
-      el.getBoundingClientRect().top > minTop &&
-      [...el.querySelectorAll("svg path")].some(path =>
-        (path.getAttribute("d") || "").startsWith(playPathPrefix)
-      )
-    );
-    if (playButton) return playButton;
-
-    const selector = 'button,a,[role="button"],[role="tab"],input[type="button"],input[type="submit"],[onclick],[tabindex]';
-    const candidates = deepElements(document, selector);
-    const exact = candidates.find(el =>
-      isVisibleAndEnabled(el) &&
-      /^(view\s+|show\s+|open\s+)?result(?:s)?$/i.test(resultLabel(el))
-    );
-    if (exact) return exact;
-
-    // Some UI frameworks put the visible "Result" label inside a non-semantic wrapper.
-    const labels = deepElements(document, "*").filter(el =>
-      isVisibleAndEnabled(el) &&
-      (el.children.length === 0 || el.childElementCount === 0) &&
-      /^(view\s+|show\s+|open\s+)?result(?:s)?$/i.test((el.textContent || "").replace(/\s+/g, " ").trim())
-    );
-    for (const label of labels) {
-      let parent = label;
-      for (let depth = 0; depth < 5 && parent; depth++, parent = parent.parentElement) {
-        if (!parent) break;
-        const role = parent.getAttribute?.("role");
-        const tag = parent.tagName?.toLowerCase();
-        const clickable = ["button", "a"].includes(tag) || role === "button" || role === "tab" ||
-          parent.hasAttribute?.("onclick") || parent.hasAttribute?.("tabindex");
-        if (clickable && isVisibleAndEnabled(parent)) return parent;
+  function collectPlayButtons() {
+    const output = [];
+    for (const doc of scanDocuments()) {
+      const candidates = deepElements(doc,
+        'button,a,[role="button"],[role="tab"],[onclick],[tabindex],svg');
+      for (const el of candidates) {
+        if (!isVisibleAndEnabled(el)) continue;
+        const svg = el.matches("svg") ? el : el.querySelector?.("svg");
+        if (!svg) continue;
+        const paths = [...svg.querySelectorAll("path")];
+        const pathData = paths.map(p => p.getAttribute("d") || "").join(" ");
+        const label = resultLabel(el);
+        const triangle = /M5\\.25\\s+5\\.653/.test(pathData) ||
+          /M\\s*5\\.25\\s*5\\.653/.test(pathData);
+        const playWord = /play|result|audio|listen/i.test(label);
+        if (triangle || playWord) {
+          const control = el.matches("svg") ? (el.closest("button,[role=button],a") || el) : el;
+          if (isVisibleAndEnabled(control))
+            output.push({ el: control, doc, top: control.getBoundingClientRect().top,
+              triangle, playWord, label, pathData });
+        }
       }
     }
-    return null;
+    return output;
   }
 
-  async function waitForResultButton(timeoutMs, minTop = -Infinity) {
+  function findResultControl(minTop = -Infinity, sourceDoc = document, before = new Set()) {
+    const docs = scanDocuments();
+    const all = collectPlayButtons();
+
+    // Beam 1: newly-created triangle-play control (best signal after generation).
+    let found = all.find(item => item.triangle && !before.has(item.el) &&
+      (item.doc !== sourceDoc || item.top > minTop));
+    if (found) return found.el;
+
+    // Beam 2: triangle-play control positioned below Generate Speech in the same document.
+    found = all.find(item => item.triangle && item.doc === sourceDoc && item.top > minTop);
+    if (found) return found.el;
+
+    // Beam 3: semantic accessible names across all scanned frames and shadow roots.
+    for (const doc of docs) {
+      const candidates = deepElements(doc,
+        'button,a,[role="button"],[role="tab"],input[type="button"],input[type="submit"],[onclick],[tabindex]');
+      found = candidates.find(el => isVisibleAndEnabled(el) &&
+        /^(view\\s+|show\\s+|open\\s+)?result(?:s)?$/i.test(resultLabel(el)));
+      if (found) return found;
+    }
+
+    // Beam 4: icon-only play controls newly added anywhere, even when frame coordinates differ.
+    found = all.find(item => item.triangle && !before.has(item.el));
+    return found?.el || null;
+  }
+
+  async function waitForResultButton(timeoutMs, minTop = -Infinity, sourceDoc = document, before = new Set()) {
     const deadline = Date.now() + timeoutMs;
     let lastDebug = "";
     while (Date.now() < deadline) {
-      const result = findResultControl(minTop);
+      const result = findResultControl(minTop, sourceDoc, before);
       if (result) return result;
-      const visibleLabels = deepElements(document, 'button,a,[role="button"],[role="tab"]')
-        .filter(isVisibleAndEnabled)
-        .map(resultLabel)
-        .filter(Boolean)
-        .slice(-30);
-      const debug = visibleLabels.join(" | ");
+      const debug = collectPlayButtons().map(item =>
+        (item.triangle ? "triangle" : "icon") + ":" + (item.label || item.el.tagName) +
+        "@" + Math.round(item.top)
+      ).slice(0, 12).join(" | ");
       if (debug && debug !== lastDebug) {
         lastDebug = debug;
-        say("Waiting for Result… visible controls: " + debug.slice(0, 180));
+        say("Multi-beam scan active: " + debug.slice(0, 180));
       }
       await wait(500);
     }
