@@ -95,7 +95,7 @@ sealed class OfflineSpeech : IDisposable
                     energy+=(long)sample*sample;
                 }
                 double rms=samples>0?Math.Sqrt((double)energy/samples):0;
-                if(rms>=550)
+                if(rms>=250)
                 {
                     speechFrames++;
                     silenceFrames=0;
@@ -126,6 +126,20 @@ sealed class OfflineSpeech : IDisposable
                         if(speechActive){speechActive=false;speechFinished=true;}
                     }
                     else phrase=null;
+                }
+                else
+                {
+                    // Use Vosk's own partial transcript as an additional speech trigger.
+                    // This is more reliable than relying only on a fixed microphone RMS level.
+                    using var partial=JsonDocument.Parse(activeRecognizer.PartialResult());
+                    string? partialText=partial.RootElement.TryGetProperty("partial",out var ptext)?ptext.GetString():null;
+                    if(!string.IsNullOrWhiteSpace(partialText) && !speechActive)
+                    {
+                        speechActive=true;
+                        speechFrames=3;
+                        silenceFrames=0;
+                        speechBegan=true;
+                    }
                 }
             }
             if(speechBegan) SpeechStarted?.Invoke();
