@@ -41,11 +41,21 @@
   // NaturalReader's blue circular control is exposed as a Play button. If multiple
   // result cards exist, the last matching Play control is the newest appended result.
   function findPlay(){
-    // NaturalReader's reading bar renders the Play control as an SVG icon,
-    // not necessarily as a button with the accessible name "Play".
-    const readingIcons=deepQuery(document,'svg[aria-label*="read button play icon"],svg use[xlink\\:href="#pw_play"],svg use[href="#pw_play"]')
-      .filter(visible);
-    if(readingIcons.length)return readingIcons[readingIcons.length-1];
+    // Match the exact Angular reading-bar SVG supplied by the user.
+    // Do not use an xlink CSS selector: SVG namespace selectors can fail
+    // querySelectorAll and silently prevent the Play control from being found.
+    const svgs=deepQuery(document,'svg').filter(svg=>{
+      const aria=(svg.getAttribute('aria-label')||'').toLowerCase();
+      const use=svg.querySelector('use');
+      const href=(use?.getAttribute('href')||use?.getAttributeNS('http://www.w3.org/1999/xlink','href')||'').toLowerCase();
+      return visible(svg)&&(aria.includes('read button play icon')||href==='#pw_play');
+    });
+    if(svgs.length){
+      const svg=svgs[svgs.length-1];
+      const clickable=svg.closest('button,[role="button"],a,[tabindex]')||svg.parentElement;
+      if(clickable&&visible(clickable)&&!clickable.disabled&&clickable.getAttribute('aria-disabled')!=='true')return clickable;
+      return svg;
+    }
     const candidates=deepQuery(document,'button,[role="button"],a,[tabindex]').filter(enabled);
     const exact=candidates.filter(el=>{
       const aria=(el.getAttribute('aria-label')||'').trim().toLowerCase();
@@ -55,7 +65,7 @@
     if(exact.length)return exact[exact.length-1];
     const named=candidates.filter(el=>/^(play|play audio|listen|resume)$/i.test(labelOf(el).trim()));
     if(named.length)return named[named.length-1];
-    const fallback=candidates.filter(el=>/\bplay\b/i.test(labelOf(el))&&!/playlist|playback speed/i.test(labelOf(el)));
+    const fallback=candidates.filter(el=>/\\bplay\\b/i.test(labelOf(el))&&!/playlist|playback speed/i.test(labelOf(el)));
     return fallback.length?fallback[fallback.length-1]:null;
   }
   const findBack=()=>findAction([/^back$/i,/^edit text$/i,/^text editor$/i,/^new text$/i,/^text$/i],[/feedback/i,/playback/i]);
