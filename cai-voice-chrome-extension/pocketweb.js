@@ -3,7 +3,7 @@
   window.__pocketWebWatchdogInstalled = true;
 
   let recognition = null, listening = false, busy = false, phrasePending = false, restartTimer = 0, flushTimer = 0, restartAttempts = 0;
-  let finalBuffer = "", lastFinal = "", lastFinalAt = 0;
+  let finalBuffer = "", interimBuffer = "", lastFinal = "", lastFinalAt = 0;
   const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
   const panel = document.createElement("div");
   Object.assign(panel.style, {position:"fixed",right:"12px",bottom:"12px",zIndex:"2147483647",padding:"10px 12px",borderRadius:"9px",background:"#17243b",color:"#fff",font:"13px system-ui",boxShadow:"0 2px 12px #0008",maxWidth:"360px"});
@@ -142,6 +142,7 @@
       busy=false;
       phrasePending=false;
       finalBuffer="";
+      interimBuffer="";
       if(listening) scheduleRecognitionRestart(400);
     }
   }
@@ -176,28 +177,35 @@
         let interim="";
         for(let i=e.resultIndex;i<e.results.length;i++){
           const result=e.results[i], t=result[0].transcript.trim();
-          if(result.isFinal && t) finalBuffer+=(finalBuffer?" ":"")+t;
-          else if(!result.isFinal) interim+=t;
+          if(result.isFinal && t) {
+            finalBuffer+=(finalBuffer?" ":"")+t;
+            interimBuffer="";
+          } else if(!result.isFinal && t) {
+            interim=t;
+            interimBuffer=t;
+          }
         }
-        if(finalBuffer) {
+        if(interim) say("Hearing: "+interim);
+        if(finalBuffer || interimBuffer) {
           clearTimeout(flushTimer);
           flushTimer=setTimeout(()=>{
             if(session!==recognition || !listening || busy || phrasePending) return;
-            const phrase=finalBuffer.trim();
+            // Prefer Chrome's final transcript, but fall back to the last
+            // interim transcript if Chrome never emits isFinal.
+            const phrase=(finalBuffer || interimBuffer).trim();
             finalBuffer="";
+            interimBuffer="";
             if(!phrase) { scheduleRecognitionRestart(250); return; }
             const now=Date.now();
             if(phrase===lastFinal && now-lastFinalAt<1800) { scheduleRecognitionRestart(250); return; }
             lastFinal=phrase; lastFinalAt=now;
             phrasePending=true;
             clearTimeout(restartTimer);
-            // Release the ended one-shot session immediately. Chrome can delay
-            // the onend event; keeping this reference blocks the next session.
             if(recognition===session) recognition=null;
             try { session.stop(); } catch {}
             processPhrase(phrase);
-          },850);
-        } else if(interim) say("Hearing: "+interim);
+          },1000);
+        }
       };
       session.onend=()=>{
         if(recognition===session) recognition=null;
@@ -219,7 +227,7 @@
     catch(e) { listening=false; startButton.disabled=false; say("Watchdog: "+e.message); }
   });
   stopButton.addEventListener("click",()=>{
-    listening=false; busy=false; phrasePending=false; finalBuffer=""; clearTimeout(flushTimer); clearTimeout(restartTimer);
+    listening=false; busy=false; phrasePending=false; finalBuffer=""; interimBuffer=""; clearTimeout(flushTimer); clearTimeout(restartTimer);
     const oldSession=recognition; recognition=null;
     try { oldSession?.stop(); } catch {}
     startButton.disabled=false; stopButton.disabled=true; say("Stopped");
