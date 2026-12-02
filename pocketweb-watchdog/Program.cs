@@ -17,7 +17,10 @@ internal static class Program
     [STAThread]
     private static int Main(string[] args)
     {
-        if (args.Length > 0 && args[0] == "--native-host")
+        // Chrome Native Messaging launches the host without command-line arguments.
+        // Its stdin/stdout are pipes; a normal double-click has no redirected streams.
+        if ((args.Length > 0 && args[0] == "--native-host") ||
+            (Console.IsInputRedirected && Console.IsOutputRedirected))
             return RunNativeHost();
 
         ApplicationConfiguration.Initialize();
