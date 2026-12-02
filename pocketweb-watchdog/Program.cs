@@ -1,69 +1,144 @@
 using System.Diagnostics;
-using System.Speech.Recognition;
+using System.Text;
+using System.Text.Json;
 using System.Windows.Forms;
+using Microsoft.Win32;
 using FlaUI.Core;
 using UiWindow = FlaUI.Core.AutomationElements.Window;
 using UiElement = FlaUI.Core.AutomationElements.AutomationElement;
-using UiButton = FlaUI.Core.AutomationElements.Button;
 using FlaUI.Core.Definitions;
-using FlaUI.Core.Tools;
 using FlaUI.UIA3;
 
 internal static class Program
 {
+    private const string HostName = "com.pocketweb.voice";
+    private const string ExtensionId = "pabdmhcofkjmoffopcemebfpoelhkdob";
+
     [STAThread]
-    private static void Main()
+    private static int Main(string[] args)
     {
+        if (args.Length > 0 && args[0] == "--native-host")
+            return RunNativeHost();
+
         ApplicationConfiguration.Initialize();
         System.Windows.Forms.Application.Run(new VoiceForm());
+        return 0;
+    }
+
+    private static int RunNativeHost()
+    {
+        try
+        {
+            using var input = Console.OpenStandardInput();
+            using var output = Console.OpenStandardOutput();
+            var header = new byte[4];
+            while (ReadExact(input, header, 4))
+            {
+                int length = BitConverter.ToInt32(header, 0);
+                if (length < 1 || length > 1024 * 1024) return 2;
+                var payload = new byte[length];
+                if (!ReadExact(input, payload, length)) return 3;
+                using var doc = JsonDocument.Parse(payload);
+                string phrase = doc.RootElement.TryGetProperty("text", out var text)
+                    ? text.GetString()?.Trim() ?? "" : "";
+                object response;
+                try
+                {
+                    if (string.IsNullOrWhiteSpace(phrase))
+                        throw new InvalidOperationException("Chrome sent an empty transcript.");
+                    SubmitPhrase(phrase).GetAwaiter().GetResult();
+                    response = new { ok = true, message = "Phrase processed." };
+                }
+                catch (Exception ex)
+                {
+                    response = new { ok = false, message = ex.Message };
+                }
+                byte[] json = JsonSerializer.SerializeToUtf8Bytes(response);
+                output.Write(BitConverter.GetBytes(json.Length));
+                output.Write(json);
+                output.Flush();
+            }
+            return 0;
+        }
+        catch { return 1; }
+    }
+
+    private static bool ReadExact(Stream stream, byte[] buffer, int count)
+    {
+        int offset = 0;
+        while (offset < count)
+        {
+            int read = stream.Read(buffer, offset, count - offset);
+            if (read <= 0) return false;
+            offset += read;
+        }
+        return true;
     }
 }
 
 internal sealed class VoiceForm : Form
 {
     private const string Url = "https://pocketweb.tools/voice-cloning";
-    private readonly Label status = new() { AutoSize = true, Text = "Ready. Open PocketWebTools, load your reference voice, then Start." };
-    private readonly Button start = new() { Text = "Start listening", AutoSize = true };
-    private readonly Button stop = new() { Text = "Stop", AutoSize = true, Enabled = false };
+    private const string HostName = "com.pocketweb.voice";
+    private const string ExtensionId = "pabdmhcofkjmoffopcemebfpoelhkdob";
+    private readonly Label status = new() { AutoSize = true, MaximumSize = new Size(570, 0), Text = "Install the Chrome extension, then install the Chrome connection here." };
     private readonly Button open = new() { Text = "Open PocketWebTools", AutoSize = true };
-    private SpeechRecognitionEngine? recognizer;
-    private int busy;
+    private readonly Button install = new() { Text = "Install Chrome connection", AutoSize = true };
 
     public VoiceForm()
     {
         Text = "PocketWebTools Voice Assistant";
-        Width = 620; Height = 155;
+        Width = 650; Height = 180;
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
         var layout = new FlowLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(14), FlowDirection = FlowDirection.TopDown, WrapContents = false };
         var buttons = new FlowLayoutPanel { AutoSize = true };
-        buttons.Controls.AddRange(new Control[] { open, start, stop });
+        buttons.Controls.AddRange(new Control[] { open, install });
         layout.Controls.Add(status); layout.Controls.Add(buttons); Controls.Add(layout);
         open.Click += (_, _) => OpenPage();
-        start.Click += (_, _) => StartListening();
-        stop.Click += (_, _) => StopListening();
-        FormClosed += (_, _) => { try { recognizer?.RecognizeAsyncCancel(); recognizer?.Dispose(); } catch { } };
+        install.Click += (_, _) => InstallNativeHost();
     }
 
-    private void SetStatus(string message)
-    {
-        if (IsDisposed) return;
-        if (InvokeRequired) BeginInvoke(() => status.Text = message);
-        else status.Text = message;
-    }
+    private void SetStatus(string message) => status.Text = message;
 
     private void OpenPage()
     {
         try
         {
-            var chrome = FindChrome();
+            string? chrome = FindChrome();
             if (chrome != null)
                 Process.Start(new ProcessStartInfo(chrome, "--new-tab \"" + Url + "\"") { UseShellExecute = true });
             else
                 Process.Start(new ProcessStartInfo(Url) { UseShellExecute = true });
-            SetStatus("Opened PocketWebTools. Load your reference voice and confirm permission first.");
+            SetStatus("Opened PocketWebTools. Load your reference voice and complete its permission step.");
         }
         catch (Exception ex) { SetStatus("Could not open Chrome: " + ex.Message); }
+    }
+
+    private void InstallNativeHost()
+    {
+        try
+        {
+            string? exe = Environment.ProcessPath;
+            if (string.IsNullOrWhiteSpace(exe) || !File.Exists(exe))
+                throw new InvalidOperationException("Could not locate PocketWebVoice.exe. Extract the published app before installing.");
+            string folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PocketWebVoice");
+            Directory.CreateDirectory(folder);
+            string manifest = Path.Combine(folder, HostName + ".json");
+            var host = new
+            {
+                name = HostName,
+                description = "PocketWebTools voice automation host",
+                path = exe,
+                type = "stdio",
+                allowed_origins = new[] { "chrome-extension://" + ExtensionId + "/" }
+            };
+            File.WriteAllText(manifest, JsonSerializer.Serialize(host, new JsonSerializerOptions { WriteIndented = true }));
+            using var key = Registry.CurrentUser.CreateSubKey(@"Software\Google\Chrome\NativeMessagingHosts\" + HostName);
+            key?.SetValue(null, manifest, RegistryValueKind.String);
+            SetStatus("Chrome connection installed. Restart Chrome, open PocketWebTools, then click Start dictation in the extension panel.");
+        }
+        catch (Exception ex) { SetStatus("Could not install Chrome connection: " + ex.Message); }
     }
 
     private static string? FindChrome()
@@ -76,49 +151,15 @@ internal sealed class VoiceForm : Form
         return paths.FirstOrDefault(File.Exists);
     }
 
-    private void StartListening()
-    {
-        try
-        {
-            recognizer = new SpeechRecognitionEngine();
-            recognizer.SetInputToDefaultAudioDevice();
-            recognizer.LoadGrammar(new DictationGrammar());
-            recognizer.SpeechRecognized += (_, e) =>
-            {
-                var phrase = e.Result.Text?.Trim();
-                if (string.IsNullOrWhiteSpace(phrase) || e.Result.Confidence < 0.55f || Interlocked.Exchange(ref busy, 1) == 1) return;
-                SetStatus("Heard: " + phrase + " — entering text…");
-                _ = Task.Run(async () =>
-                {
-                    try { await SubmitPhrase(phrase); }
-                    catch (Exception ex) { SetStatus("Automation failed: " + ex.Message); }
-                    finally { Interlocked.Exchange(ref busy, 0); SetStatus("Listening for the next phrase."); }
-                });
-            };
-            recognizer.RecognizeCompleted += (_, e) => { if (e.Error != null) SetStatus("Speech recognition stopped: " + e.Error.Message); };
-            recognizer.RecognizeAsync(RecognizeMode.Multiple);
-            start.Enabled = false; stop.Enabled = true;
-            SetStatus("Listening. Speak a sentence when ready.");
-        }
-        catch (Exception ex) { SetStatus("Microphone/Windows speech recognition unavailable: " + ex.Message); }
-    }
-
-    private void StopListening()
-    {
-        try { recognizer?.RecognizeAsyncCancel(); recognizer?.Dispose(); } catch { }
-        recognizer = null; start.Enabled = true; stop.Enabled = false;
-        SetStatus("Stopped.");
-    }
-
     private static async Task SubmitPhrase(string phrase)
     {
         using var automation = new UIA3Automation();
         var chromeProcess = Process.GetProcessesByName("chrome").FirstOrDefault(p => p.MainWindowHandle != IntPtr.Zero);
         if (chromeProcess == null) throw new InvalidOperationException("Chrome window not found. Open PocketWebTools first.");
         using var app = FlaUI.Core.Application.Attach(chromeProcess);
-        var window = app.GetMainWindow(automation) ?? throw new InvalidOperationException("Could not inspect the Chrome window. Enable Chrome accessibility by opening the page normally.");
+        var window = app.GetMainWindow(automation) ?? throw new InvalidOperationException("Could not inspect Chrome. Open the PocketWebTools tab normally.");
         var field = await WaitForElement(() => FindTextField(window), TimeSpan.FromSeconds(20));
-        if (field == null) throw new InvalidOperationException("Voice Cloning text field not found. Click the PocketWebTools tab and make sure the page has finished loading.");
+        if (field == null) throw new InvalidOperationException("PocketWebTools text field was not exposed to Windows accessibility. Make sure the Voice Cloning page is loaded.");
         try
         {
             if (field.Patterns.Value.IsSupported) field.Patterns.Value.Pattern.SetValue(phrase);
@@ -135,19 +176,20 @@ internal sealed class VoiceForm : Form
         }
         await Task.Delay(500);
         var button = FindButton(window, "generate speech") ?? FindButton(window, "generate");
-        if (button == null) throw new InvalidOperationException("Text was entered, but the Generate Speech button was not found or exposed to Windows accessibility.");
-        if (button.IsEnabled == false) throw new InvalidOperationException("Generate Speech is disabled. Check the reference voice and permission checkbox.");
-        if (button.Patterns.Invoke.IsSupported) button.Patterns.Invoke.Pattern.Invoke();
-        else throw new InvalidOperationException("Generate Speech button does not expose an Invoke action.");
+        if (button == null) throw new InvalidOperationException("Text was entered, but Generate Speech was not exposed to Windows accessibility.");
+        if (!button.IsEnabled) throw new InvalidOperationException("Generate Speech is disabled. Check the reference voice and permission checkbox.");
+        if (!button.Patterns.Invoke.IsSupported) throw new InvalidOperationException("Generate Speech does not expose an accessibility click action.");
+        button.Patterns.Invoke.Pattern.Invoke();
+
         var play = await WaitForElement(() => FindButton(window, "play"), TimeSpan.FromMinutes(3));
-        if (play == null) throw new InvalidOperationException("Generation was started, but no accessible Play control appeared within 3 minutes.");
+        if (play == null) throw new InvalidOperationException("Generation started, but no accessible Play control appeared within 3 minutes.");
         if (play.IsEnabled && play.Patterns.Invoke.IsSupported) play.Patterns.Invoke.Pattern.Invoke();
         await Task.Delay(1000);
         try
         {
-            var currentField = FindTextField(window);
-            if (currentField != null && currentField.Patterns.Value.IsSupported) currentField.Patterns.Value.Pattern.SetValue("");
-            else if (currentField != null) { currentField.Focus(); SendKeys.SendWait("^a"); SendKeys.SendWait("{BACKSPACE}"); }
+            var current = FindTextField(window);
+            if (current != null && current.Patterns.Value.IsSupported) current.Patterns.Value.Pattern.SetValue("");
+            else if (current != null) { current.Focus(); SendKeys.SendWait("^a"); SendKeys.SendWait("{BACKSPACE}"); }
         }
         catch { }
     }
@@ -162,12 +204,9 @@ internal sealed class VoiceForm : Form
         }) ?? all.FirstOrDefault(e => e.IsEnabled);
     }
 
-    private static UiElement? FindButton(UiWindow window, string phrase)
-    {
-        return window.FindAllDescendants(cf => cf.ByControlType(ControlType.Button))
-            .Where(e => e.IsEnabled && (e.Name ?? "").Contains(phrase, StringComparison.OrdinalIgnoreCase))
-            .FirstOrDefault();
-    }
+    private static UiElement? FindButton(UiWindow window, string phrase) =>
+        window.FindAllDescendants(cf => cf.ByControlType(ControlType.Button))
+            .FirstOrDefault(e => e.IsEnabled && (e.Name ?? "").Contains(phrase, StringComparison.OrdinalIgnoreCase));
 
     private static async Task<T?> WaitForElement<T>(Func<T?> find, TimeSpan timeout) where T : class
     {
