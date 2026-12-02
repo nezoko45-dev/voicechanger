@@ -1,0 +1,30 @@
+name: Build NaturalReader Voice Loop
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'naturalreader-voice-loop/**'
+      - '.github/workflows/build-naturalreader.yml'
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Publish Windows launcher
+        run: dotnet publish naturalreader-voice-loop/launcher/NaturalReaderVoiceLauncher.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o out/launcher
+      - name: Package extension and launcher
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path out/package/extension | Out-Null
+          Copy-Item naturalreader-voice-loop/extension/* out/package/extension/ -Recurse
+          Copy-Item out/launcher/NaturalReaderVoiceLauncher.exe out/package/ -ErrorAction Stop
+          Compress-Archive -Path out/package/* -DestinationPath NaturalReader-Voice-Loop.zip -Force
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NaturalReader-Voice-Loop
+          path: NaturalReader-Voice-Loop.zip
