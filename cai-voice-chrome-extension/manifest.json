@@ -1,13 +1,12 @@
 {
   "manifest_version": 3,
   "name": "PocketWebTools Voice Loop",
-  "version": "1.2.0",
-  "description": "Chrome extension handles dictation, Voice Cloning text entry, Generate Speech, and playback. Optional Windows watchdog controls Chrome visibility and provides UIAutomation dumps.",
+  "version": "1.3.0",
+  "description": "Standalone dictation and Voice Cloning automation. No localhost bridge or native messaging required.",
   "permissions": [],
   "host_permissions": [
     "https://pocketweb.tools/*",
-    "https://*.pocketweb.tools/*",
-    "http://127.0.0.1:8788/*"
+    "https://*.pocketweb.tools/*"
   ],
   "content_scripts": [
     {
@@ -21,8 +20,5 @@
   ],
   "action": {
     "default_title": "PocketWebTools Voice Loop"
-  },
-  "background": {
-    "service_worker": "background.js"
   }
 }
