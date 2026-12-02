@@ -15,6 +15,7 @@
   let silentGain = null;
   let active = false;
   let resetting = false;
+  let stopPromise = Promise.resolve();
 
   function emit(type, payload = {}) {
     window.postMessage({ source: "PW_VOSK_BRIDGE", type, ...payload }, "*");
@@ -66,18 +67,21 @@
   async function stop() {
     active = false;
     resetting = false;
-    try { if (processor) processor.onaudioprocess = null; } catch {}
-    try { source?.disconnect(); } catch {}
-    try { processor?.disconnect(); } catch {}
-    try { silentGain?.disconnect(); } catch {}
-    try { stream?.getTracks().forEach(track => track.stop()); } catch {}
-    try { await context?.close(); } catch {}
-    try { recognizer?.remove?.(); } catch {}
-    source = processor = silentGain = stream = context = recognizer = null;
+    stopPromise = (async () => {
+      try { if (processor) processor.onaudioprocess = null; } catch {}
+      try { source?.disconnect(); } catch {}
+      try { processor?.disconnect(); } catch {}
+      try { silentGain?.disconnect(); } catch {}
+      try { stream?.getTracks().forEach(track => track.stop()); } catch {}
+      try { await context?.close(); } catch {}
+      try { recognizer?.remove?.(); } catch {}
+      source = processor = silentGain = stream = context = recognizer = null;
+    })();
+    await stopPromise;
   }
-
   async function start() {
     if (active) return;
+    await stopPromise;
     active = true;
     resetting = false;
     try {
