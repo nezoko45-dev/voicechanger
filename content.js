@@ -352,10 +352,21 @@
         showStatus("Speech detected — waiting for silence…");
       }
       let finalText = "";
+      let interimText = "";
       for (let i = event.resultIndex; i < event.results.length; i++) {
-        if (event.results[i].isFinal) finalText += event.results[i][0].transcript + " ";
+        const transcript = event.results[i][0]?.transcript || "";
+        if (event.results[i].isFinal) finalText += transcript + " ";
+        else interimText += transcript + " ";
       }
-      if (finalText.trim()) schedulePhrase((latestPhrase ? latestPhrase + " " : "") + finalText.trim());
+      if (finalText.trim()) {
+        schedulePhrase((latestPhrase ? latestPhrase + " " : "") + finalText.trim());
+      } else if (interimText.trim()) {
+        // Show live words in the PocketWebTools text field while the user speaks.
+        // Only final speech is queued for generation, so partial hypotheses aren't sent.
+        const box = findTextBox();
+        if (box) setText(box, ((latestPhrase ? latestPhrase + " " : "") + interimText.trim()).trim());
+        showStatus("Dictating: " + interimText.trim().slice(0, 55));
+      }
     };
     instance.onerror = event => {
       if (instance !== recognition || !running) return;
@@ -403,15 +414,11 @@
       if (!SpeechRecognition) { sendResponse({message:"Browser speech recognition is unavailable. Use desktop Chrome."}); return; }
       if (running) { sendResponse({message:"Already listening."}); return; }
       running = true; busy = false;
-      startMicrophoneMeter().then(() => {
-        if (running) startRecognition();
-        else stopMicrophoneMeter();
-      }).catch(error => {
-        running = false;
-        stopMicrophoneMeter();
-        showStatus(error?.name === "NotAllowedError" ? "Microphone access denied. Allow microphone access and try again." : (error.message || "Could not access microphone."));
-      });
-      sendResponse({message:"Requesting microphone access and starting browser speech recognition."});
+      // Start Web Speech directly from the user's Start click. Requiring a
+      // separate getUserMedia stream here could fail after the popup-to-tab
+      // message loses transient user activation, preventing all dictation.
+      startRecognition();
+      sendResponse({message:"Starting Chrome speech recognition. Allow microphone access if prompted."});
       return;
     }
     if (message?.action === "STOP") {
