@@ -71,7 +71,25 @@
   const findBack=()=>findAction([/^back$/i,/^edit text$/i,/^text editor$/i,/^new text$/i,/^text$/i],[/feedback/i,/playback/i]);
   const findClear=()=>findAction([/^clear text$/i,/^clear$/i,/^delete text$/i],[/clear history/i]);
   function mediaState(){const a=deepQuery(document,'audio,video');return{active:a.some(x=>!x.paused&&!x.ended&&x.readyState>=2),ended:a.some(x=>x.ended)}}
-  function pauseVisible(){return deepQuery(document,'button,[role="button"],a').some(el=>enabled(el)&&/^(pause|pause audio|stop reading)$/i.test(labelOf(el)))}
+  // NaturalReader's reading bar exposes its state on the SVG itself
+  // (for example: "read button play icon [reading bar]") rather than
+  // on a button with the text "Pause". Read both aria-label and SVG use href.
+  function readingBarState(){
+    const svgs=deepQuery(document,'svg').filter(visible);
+    let hasPlay=false,hasPause=false;
+    for(const svg of svgs){
+      const aria=(svg.getAttribute('aria-label')||'').toLowerCase();
+      const use=svg.querySelector('use');
+      const href=(use?.getAttribute('href')||use?.getAttributeNS('http://www.w3.org/1999/xlink','href')||'').toLowerCase();
+      if(aria.includes('read button play icon')||href==='#pw_play')hasPlay=true;
+      if(aria.includes('read button pause icon')||href==='#pw_pause')hasPause=true;
+    }
+    return {play:hasPlay,pause:hasPause};
+  }
+  function pauseVisible(){
+    const bar=readingBarState();
+    return bar.pause||deepQuery(document,'button,[role="button"],a').some(el=>enabled(el)&&/^(pause|pause audio|stop reading)$/i.test(labelOf(el)));
+  }
   async function waitFor(fn,ms,name){const end=Date.now()+ms;while(Date.now()<end&&listening){const x=fn();if(x)return x;await WAIT(300)}throw Error(name+' not found or timed out')}
   async function returnEditor(){let e=findEditor();if(e)return e;const b=findBack();if(b){b.click();await WAIT(700)}e=findEditor();if(e)return e;return null}
   async function clearText(){
@@ -100,15 +118,32 @@
       if(target&&(/^(INPUT|TEXTAREA)$/.test(target.tagName)||target.isContentEditable))target.blur();
       const keyResult=await chrome.runtime.sendMessage({type:'NR_BACKGROUND_SPACE'});
       if(!keyResult?.ok)throw Error('Background Spacebar failed: '+(keyResult?.error||'unknown extension error'));
-      say('Background Spacebar sent • waiting for playback…');
-      const started=Date.now();let saw=false,quiet=0;
-      while(listening&&Date.now()-started<600000){
-        const m=mediaState(),p=pauseVisible();
-        if(m.active||p){saw=true;quiet=0}
-        else if(saw){if(!quiet)quiet=Date.now();if(Date.now()-quiet>2200&&(findPlay()||m.ended))break}
-        await WAIT(350);
+      say('Background Spacebar sent • detecting reading-bar playback…');
+      const playbackStarted=Date.now();
+      let saw=false,quietSince=0,finished=false;
+      // First wait briefly for NaturalReader's SVG to switch from Play to Pause.
+      // If the SVG is missed, fall back to HTML media / accessible Pause controls.
+      while(listening&&Date.now()-playbackStarted<12000){
+        const m=mediaState(),bar=readingBarState(),p=pauseVisible();
+        if(m.active||p||bar.pause){saw=true;break}
+        await WAIT(200);
       }
-      if(!listening)return;if(!saw)throw Error('Playback did not start or could not be detected. Check NaturalReader and try again.');
+      if(!listening)return;
+      if(!saw)throw Error('NaturalReader did not enter playback (Play icon never changed to Pause).');
+      say('Playing • waiting for the reading bar to return to Play…');
+      const playbackWatchStarted=Date.now();
+      while(listening&&Date.now()-playbackWatchStarted<180000){
+        const m=mediaState(),bar=readingBarState(),p=pauseVisible();
+        if(m.active||p||bar.pause){quietSince=0}
+        else{
+          if(!quietSince)quietSince=Date.now();
+          // Reading bar has returned to Play, or media has ended / gone quiet.
+          if(bar.play||m.ended||Date.now()-quietSince>2500){finished=true;break}
+        }
+        await WAIT(250);
+      }
+      if(!listening)return;
+      if(!finished)throw Error('Playback exceeded the 3-minute safety limit; stopping this sentence so listening can resume.');
       say('Playback finished • clearing previous sentence…');
       if(!await clearText())throw Error('Playback finished, but could not return to the text editor. Return to the editor and press Start again.');
       say('Ready for the next sentence.');
