@@ -89,7 +89,16 @@
       await WAIT(450);const actual=(e.value??e.innerText??e.textContent??'').trim();
       if(!actual||!actual.includes(phrase.trim().slice(0,Math.min(12,phrase.trim().length))))throw Error('NaturalReader editor did not accept the text.');
       say('Text entered • moving to reader…');(await waitFor(findNext,12000,'Next button')).click();await WAIT(500);
-      say('Waiting for NaturalReader Play…');(await waitFor(findPlay,20000,'Play button')).click();say('Playing newest dictated sentence…');
+      say('Starting NaturalReader with Spacebar…');
+      // NaturalReader's own Space shortcut is more reliable than its generated SVG button.
+      // Dispatch the shortcut to the page's keyboard handlers after moving focus off the editor.
+      const target=document.activeElement;
+      if(target&&(/^(INPUT|TEXTAREA)$/.test(target.tagName)||target.isContentEditable))target.blur();
+      const keyOpts={key:' ',code:'Space',keyCode:32,which:32,bubbles:true,cancelable:true,composed:true};
+      document.dispatchEvent(new KeyboardEvent('keydown',keyOpts));
+      await WAIT(70);
+      document.dispatchEvent(new KeyboardEvent('keyup',keyOpts));
+      say('Spacebar sent • waiting for NaturalReader playback…');
       const started=Date.now();let saw=false,quiet=0;
       while(listening&&Date.now()-started<600000){
         const m=mediaState(),p=pauseVisible();
