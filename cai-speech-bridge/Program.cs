@@ -83,14 +83,28 @@ sealed class WatchdogForm : Form
         try
         {
             if (c.Request.HttpMethod == "OPTIONS") { r.StatusCode = 204; return; }
-            string path = c.Request.Url?.AbsolutePath ?? "/";
+            string requestedPath = c.Request.Url?.AbsolutePath ?? "/";
+            string path = requestedPath switch
+            {
+                "/status" or "/watchdog" or "/watchdog/health" => "/watchdog/status",
+                "/open" or "/watchdog/start" or "/watchdog/launch" => "/watchdog/open",
+                "/show" or "/watchdog/restore" or "/watchdog/activate" => "/watchdog/show",
+                "/minimize" or "/watchdog/hide" or "/watchdog/close" => "/watchdog/minimize",
+                "/watchdog/uia/dump" or "/watchdog/dump" or "/uiautomation/dump" => "/uia/dump",
+                _ => requestedPath
+            };
             object result;
             if (path == "/watchdog/status") result = new { ok = true, chromeStarted, chromeWindow = chromeWindow != IntPtr.Zero };
             else if (path == "/watchdog/open") { await OpenChrome(); result = new { ok = true, message = "Regular Chrome opened." }; }
             else if (path == "/watchdog/show") { ShowChrome(); result = new { ok = true, message = "Chrome shown without activating it." }; }
             else if (path == "/watchdog/minimize") { minimizeTimer.Stop(); minimizeTimer.Start(); result = new { ok = true, message = "Chrome will minimize in one second." }; }
             else if (path == "/uia/dump") result = new { ok = true, controls = DumpChromeAccessibilityTree() };
-            else { r.StatusCode = 404; result = new { ok = false, error = "Unknown watchdog endpoint." }; }
+            else
+            {
+                r.StatusCode = 404;
+                Log("Unknown endpoint requested: " + requestedPath + " (" + c.Request.HttpMethod + ")");
+                result = new { ok = false, error = "Unknown watchdog endpoint: " + requestedPath, supported = new[] { "/watchdog/status", "/watchdog/open", "/watchdog/show", "/watchdog/minimize", "/uia/dump" } };
+            }
             r.ContentType = "application/json; charset=utf-8";
             byte[] bytes = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(result));
             r.ContentLength64 = bytes.Length;
