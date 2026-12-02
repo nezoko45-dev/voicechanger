@@ -1,15 +1,45 @@
 {
   "manifest_version": 3,
   "name": "CAI Voice Loop",
-  "version": "1.0.0",
-  "description": "Dictate to Character.AI and play the newest reply automatically.",
-  "permissions": ["storage"],
-  "host_permissions": ["https://character.ai/*", "https://*.character.ai/*"],
-  "content_scripts": [{
-    "matches": ["https://character.ai/*", "https://*.character.ai/*"],
-    "js": ["content.js"],
-    "css": ["overlay.css"],
-    "run_at": "document_idle"
-  }],
-  "action": { "default_title": "CAI Voice Loop" }
+  "version": "1.1.0",
+  "description": "Voice loop for Character.AI and PocketWebTools in your regular Chrome profile.",
+  "permissions": [
+    "storage"
+  ],
+  "host_permissions": [
+    "https://character.ai/*",
+    "https://*.character.ai/*",
+    "https://pocketweb.tools/*",
+    "http://127.0.0.1:8788/*"
+  ],
+  "content_scripts": [
+    {
+      "matches": [
+        "https://character.ai/*",
+        "https://*.character.ai/*"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "css": [
+        "overlay.css"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://pocketweb.tools/*"
+      ],
+      "js": [
+        "pocketweb.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "action": {
+    "default_title": "CAI Voice Loop"
+  },
+  "background": {
+    "service_worker": "background.js"
+  }
 }
