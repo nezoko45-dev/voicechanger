@@ -46,7 +46,7 @@ internal static class Program
                 {
                     if (string.IsNullOrWhiteSpace(phrase))
                         throw new InvalidOperationException("Chrome sent an empty transcript.");
-                    SubmitPhrase(phrase).GetAwaiter().GetResult();
+                    VoiceForm.SubmitPhrase(phrase).GetAwaiter().GetResult();
                     response = new { ok = true, message = "Phrase processed." };
                 }
                 catch (Exception ex)
@@ -151,7 +151,7 @@ internal sealed class VoiceForm : Form
         return paths.FirstOrDefault(File.Exists);
     }
 
-    private static async Task SubmitPhrase(string phrase)
+    internal static async Task SubmitPhrase(string phrase)
     {
         using var automation = new UIA3Automation();
         var chromeProcess = Process.GetProcessesByName("chrome").FirstOrDefault(p => p.MainWindowHandle != IntPtr.Zero);
