@@ -13,7 +13,7 @@ internal static class Program
     private static void Main()
     {
         ApplicationConfiguration.Initialize();
-        Application.Run(new VoiceForm());
+        System.Windows.Forms.Application.Run(new VoiceForm());
     }
 }
 
@@ -113,7 +113,7 @@ internal sealed class VoiceForm : Form
         using var automation = new UIA3Automation();
         var chromeProcess = Process.GetProcessesByName("chrome").FirstOrDefault(p => p.MainWindowHandle != IntPtr.Zero);
         if (chromeProcess == null) throw new InvalidOperationException("Chrome window not found. Open PocketWebTools first.");
-        using var app = Application.Attach(chromeProcess);
+        using var app = FlaUI.Core.Application.Attach(chromeProcess);
         var window = app.GetMainWindow(automation) ?? throw new InvalidOperationException("Could not inspect the Chrome window. Enable Chrome accessibility by opening the page normally.");
         var field = await WaitForElement(() => FindTextField(window), TimeSpan.FromSeconds(20));
         if (field == null) throw new InvalidOperationException("Voice Cloning text field not found. Click the PocketWebTools tab and make sure the page has finished loading.");
