@@ -18,10 +18,8 @@
     return r.width>0 && r.height>0 && c.display!=="none" && c.visibility!=="hidden";
   };
   const bridgePost = async (path, body={}) => {
-    const response = await fetch("http://127.0.0.1:8788"+path, {
-      method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(body)
-    });
-    if (!response.ok) throw new Error("Bridge HTTP "+response.status);
+    const result = await chrome.runtime.sendMessage({type:"post-pocket-tts",path,body});
+    if (!result?.ok) throw new Error(result?.error || "Local bridge request failed");
   };
   const wait = ms => new Promise(resolve => setTimeout(resolve,ms));
   async function generate(text) {
