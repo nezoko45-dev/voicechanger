@@ -23,7 +23,21 @@ internal static class Program
         Console.Title = "PocketWebTools Chrome Watchdog";
         Server.Prefixes.Add($"http://127.0.0.1:{Port}/");
         try { Server.Start(); }
-        catch (HttpListenerException ex) { Console.WriteLine($"Could not start localhost watchdog: {ex.Message}"); return; }
+        catch (HttpListenerException ex)
+        {
+            Console.WriteLine($"Could not start localhost watchdog: {ex.Message}");
+            Console.WriteLine("If the port is already in use, close the other watchdog instance.");
+            Console.WriteLine("Press any key to close this window.");
+            try { Console.ReadKey(); } catch { }
+            return;
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Watchdog startup failed: {ex}");
+            Console.WriteLine("Press any key to close this window.");
+            try { Console.ReadKey(); } catch { }
+            return;
+        }
         Console.WriteLine($"PocketWebTools watchdog listening at http://127.0.0.1:{Port}/");
         Console.WriteLine("UIAutomation button dump: GET /uia/dump");
         while (Server.IsListening)
