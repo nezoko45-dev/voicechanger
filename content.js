@@ -211,32 +211,66 @@
     return null;
   }
 
-  async function waitForPlaybackToFinish(playButton, phrase) {
-    // If the result exposes an audio element, wait for its playback to finish.
+  function audioSnapshot() {
+    return new Map([...document.querySelectorAll("audio,video")].map(el => [
+      el,
+      el.currentSrc || el.src || el.querySelector("source")?.src || ""
+    ]));
+  }
+
+  function newestGeneratedAudio(before) {
+    const candidates = [...document.querySelectorAll("audio,video")].filter(el => {
+      const src = el.currentSrc || el.src || el.querySelector("source")?.src || "";
+      return src && (!before.has(el) || before.get(el) !== src);
+    });
+    return candidates[candidates.length - 1] || null;
+  }
+
+  async function waitForNewestAudio(before, timeoutMs = 120000) {
     const started = Date.now();
-    while (running && Date.now() - started < 120000) {
-      const audio = [...document.querySelectorAll("audio,video")].find(el => {
-        const area = el.closest("section,article,[class*='result'],[class*='output'],[class*='generated']") || el.parentElement;
-        return (area?.innerText || "").toLowerCase().includes(phrase.trim().toLowerCase());
-      });
-      if (audio) {
-        if (audio.ended) return;
-        if (!audio.paused) {
-          await new Promise(resolve => {
-            const done = () => { audio.removeEventListener("ended", done); resolve(); };
-            audio.addEventListener("ended", done, { once:true });
-            const check = setInterval(() => {
-              if (!running || audio.ended) { clearInterval(check); done(); }
-            }, 400);
-          });
-          return;
-        }
-      }
-      await new Promise(resolve => setTimeout(resolve, 400));
-      // If the site's Play button becomes Pause and then back to Play, playback likely finished.
-      const label = (playButton.getAttribute("aria-label") || playButton.title || playButton.textContent || "").toLowerCase();
-      if (started + 2500 < Date.now() && label.includes("play")) return;
+    while (running && Date.now() - started < timeoutMs) {
+      const audio = newestGeneratedAudio(before);
+      if (audio && (audio.readyState >= 1 || audio.duration > 0)) return audio;
+      await new Promise(resolve => setTimeout(resolve, 250));
     }
+    return null;
+  }
+
+  async function playAndWait(audio) {
+    if (!audio) throw new Error("The newest generated audio player was not found.");
+    try {
+      if (audio.paused || audio.ended) {
+        audio.currentTime = 0;
+        await audio.play();
+      }
+    } catch (error) {
+      // If the site already started playback, do not treat a rejected duplicate
+      // play() request as a generation failure.
+      if (audio.paused) throw new Error("Could not start the newest audio result: " + (error?.message || "playback was blocked."));
+    }
+    showStatus("Playing the newest generated result…");
+    const started = Date.now();
+    while (running && Date.now() - started < 180000) {
+      if (audio.ended) return;
+      if (audio.paused && audio.currentTime > 0 && audio.duration > 0 &&
+          audio.duration - audio.currentTime < 0.35) return;
+      await new Promise(resolve => setTimeout(resolve, 200));
+    }
+    if (running) throw new Error("Playback did not finish within 3 minutes.");
+  }
+
+  async function waitForPlaybackToFinishCustom(playButton) {
+    const started = Date.now();
+    let sawPause = false;
+    while (running && Date.now() - started < 180000) {
+      const label = (playButton.getAttribute("aria-label") || playButton.title || playButton.textContent || "").toLowerCase();
+      const icon = (playButton.querySelector("svg use")?.getAttribute("href") ||
+        playButton.querySelector("svg use")?.getAttributeNS("http://www.w3.org/1999/xlink", "href") || "").toLowerCase();
+      if (label.includes("pause") || icon.includes("pause")) sawPause = true;
+      if (sawPause && (label.includes("play") || icon.includes("play"))) return;
+      await new Promise(resolve => setTimeout(resolve, 250));
+    }
+    if (running) throw new Error("Could not confirm that the newest result finished playing.");
   }
 
   async function processPhrase(phrase) {
@@ -248,32 +282,42 @@
       const box = findTextBox();
       const button = findGenerateButton();
       if (!box || !button) throw new Error("Could not find the text box or Generate Speech button on this page.");
-      // Stop recognition and cancel any pending silence timer before generating.
       clearTimeout(phraseTimer);
       latestPhrase = "";
-      // Mark existing Play controls so they can never be mistaken for this result.
-      document.querySelectorAll("button,[role=button],input[type=button]").forEach(el => {
-        const t = (el.innerText || el.textContent || el.value || el.getAttribute("aria-label") || el.title || "").trim().toLowerCase();
-        if (t === "play" || t.includes("play audio") || t.includes("play result")) el.setAttribute("data-pw-seen", "old");
-      });
+
+      // Snapshot every current player before generating. The result we accept
+      // must have a newly-added audio node or a changed audio source, so an old
+      // reference/player result can never win merely because it is last on screen.
+      const previousAudio = audioSnapshot();
       generationStartedAt = Date.now();
       setText(box, phrase);
       button.click();
-      showStatus("Waiting for the generated result's Play button…");
-      const playButton = await waitForResultPlayButton(phrase);
+      showStatus("Generating speech — waiting for a new audio result…");
+
+      const newestAudio = await waitForNewestAudio(previousAudio);
       if (!running) return;
-      if (!playButton) throw new Error("Could not find the Play button under the generated result after 60 seconds.");
-      showStatus("Playing generated result…");
-      playButton.removeAttribute("data-pw-seen");
-      playButton.click();
-      await waitForPlaybackToFinish(playButton, phrase);
+      if (newestAudio) {
+        await playAndWait(newestAudio);
+      } else {
+        // Fallback for a page build that uses a custom player without an
+        // exposed audio element. Only use the last visible non-reference Play
+        // control, and never fall back until generation had time to complete.
+        const playButton = await waitForResultPlayButton(phrase, 120000);
+        if (!running) return;
+        if (!playButton) throw new Error("No new audio player appeared after generation. Check that the voice model finished loading.");
+        showStatus("Playing the newest visible result…");
+        playButton.removeAttribute("data-pw-seen");
+        playButton.click();
+        await new Promise(resolve => setTimeout(resolve, 700));
+        const activeAudio = [...document.querySelectorAll("audio,video")].filter(el => !el.paused && !el.ended);
+        if (activeAudio.length) await playAndWait(activeAudio[activeAudio.length - 1]);
+        else await waitForPlaybackToFinishCustom(playButton);
+      }
     } catch (error) {
       showStatus(error.message || "Something went wrong.");
-      await new Promise(resolve => setTimeout(resolve, 2500));
+      await new Promise(resolve => setTimeout(resolve, 1800));
     } finally {
       busy = false;
-      // Always create a fresh recognition session after generation/playback,
-      // including when generation or result-button detection fails.
       if (running) {
         clearTimeout(restartTimer);
         restartTimer = setTimeout(() => { if (running && !busy && !recognition) startRecognition(); }, 300);
@@ -334,6 +378,7 @@
   chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     if (message?.action === "START") {
       if (!SpeechRecognition) { sendResponse({message:"Browser speech recognition is unavailable. Use desktop Chrome."}); return; }
+      if (running) { sendResponse({message:"Already listening."}); return; }
       running = true; busy = false;
       startMicrophoneMeter().then(() => {
         if (running) startRecognition();
