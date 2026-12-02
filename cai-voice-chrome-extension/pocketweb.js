@@ -30,17 +30,37 @@
     restartTimer = setTimeout(startRecognition, delay ?? Math.min(5000, 500 * Math.pow(1.7, retry++)));
   }
 
-  function sendPhrase(phrase) {
+  async function sendPhrase(phrase) {
     busy = true;
-    say("Sending recognized sentence to PocketWebVoice…");
-    chrome.runtime.sendMessage({ type: "pocketweb-submit", text: phrase }, response => {
-      const error = chrome.runtime.lastError;
-      if (error) say("EXE connection error: " + error.message + ". Open PocketWebVoice and install Chrome connection.");
-      else if (!response?.ok) say("Automation error: " + (response?.message || "No response from EXE."));
-      else say("Speech generated. Restarting Chrome microphone…");
+    say("Putting recognized text into the TTS field…");
+    try {
+      // Use the page DOM directly. Never send keyboard focus to Chrome's address bar.
+      const visible = element => !!element && element.getClientRects().length > 0;
+      const field = [...document.querySelectorAll("textarea")]
+        .find(el => visible(el) &&
+          (el.placeholder || "").toLowerCase().includes("type or paste the text you want spoken"));
+      if (!field) throw new Error("The PocketWebTools TTS textarea was not found. Make sure the voice-cloning page is loaded.");
+      field.focus({ preventScroll: false });
+      const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set;
+      if (setter) setter.call(field, phrase);
+      else field.value = phrase;
+      field.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText", data: phrase }));
+      field.dispatchEvent(new Event("change", { bubbles: true }));
+      await wait(300);
+      if (field.value.trim() !== phrase.trim()) throw new Error("The TTS field did not accept the recognized text.");
+      say("Text entered. Starting Generate Speech…");
+      const generate = [...document.querySelectorAll("button")]
+        .find(el => visible(el) && /generate\s*speech/i.test((el.innerText || el.getAttribute("aria-label") || "").trim()));
+      if (!generate) throw new Error("Generate Speech button not found.");
+      if (generate.disabled) throw new Error("Generate Speech is disabled. Check the reference voice and permission checkbox.");
+      generate.click();
+      say("Text entered and Generate Speech clicked. Restarting Chrome microphone…");
+    } catch (error) {
+      say("TTS field error: " + (error?.message || String(error)));
+    } finally {
       busy = false;
-      if (listening) restart(600);
-    });
+      if (listening) restart(900);
+    }
   }
 
   function startRecognition() {
