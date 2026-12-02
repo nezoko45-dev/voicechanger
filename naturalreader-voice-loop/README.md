@@ -12,7 +12,7 @@ Chrome extension plus a small Windows launcher. No localhost server, native-mess
 
 ## Dictation loop
 
-Chrome Speech Recognition listens for one sentence at a time. The extension inserts the sentence, clicks **Next**, then asks its service worker to send a real browser-level Spacebar key event to the NaturalReader tab. This works while Chrome is in the background and does not bring Chrome in front of VRChat. The extension then waits for playback to finish, clears/returns to the editor, and starts listening again. Recognition pauses during playback to prevent feedback.
+Chrome Speech Recognition listens for one sentence at a time. The extension inserts the sentence and asks its service worker to send a real browser-level Spacebar key event directly to the NaturalReader tab. It does not look for or click a **Next** button, because that control is not present in the user's NaturalReader layout. This works while Chrome is in the background and does not bring Chrome in front of VRChat. The extension then waits for playback to finish, clears/returns to the editor, and starts listening again. Recognition pauses during playback to prevent feedback.
 
 The extension temporarily attaches to the NaturalReader tab with `chrome.debugger` for the key event and detaches immediately afterward. No localhost endpoint or separate debugging port is opened.
 
