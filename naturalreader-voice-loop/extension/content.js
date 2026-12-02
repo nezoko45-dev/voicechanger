@@ -38,7 +38,21 @@
     })||null;
   }
   const findNext=()=>findAction([/(^|\s)next(\s|$)/i,/^continue$/i],[/previous/i,/back/i,/play/i,/pause/i]);
-  const findPlay=()=>findAction([/(^|\s)play(\s|$)/i,/play audio/i,/^listen$/i,/^resume$/i],[/playlist/i,/playback speed/i]);
+  // NaturalReader's blue circular control is exposed as a Play button. If multiple
+  // result cards exist, the last matching Play control is the newest appended result.
+  function findPlay(){
+    const candidates=deepQuery(document,'button,[role="button"],a,[tabindex]').filter(enabled);
+    const exact=candidates.filter(el=>{
+      const aria=(el.getAttribute('aria-label')||'').trim().toLowerCase();
+      const title=(el.getAttribute('title')||'').trim().toLowerCase();
+      return aria==='play'||title==='play';
+    });
+    if(exact.length)return exact[exact.length-1];
+    const named=candidates.filter(el=>/^(play|play audio|listen|resume)$/i.test(labelOf(el).trim()));
+    if(named.length)return named[named.length-1];
+    const fallback=candidates.filter(el=>/\bplay\b/i.test(labelOf(el))&&!/playlist|playback speed/i.test(labelOf(el)));
+    return fallback.length?fallback[fallback.length-1]:null;
+  }
   const findBack=()=>findAction([/^back$/i,/^edit text$/i,/^text editor$/i,/^new text$/i,/^text$/i],[/feedback/i,/playback/i]);
   const findClear=()=>findAction([/^clear text$/i,/^clear$/i,/^delete text$/i],[/clear history/i]);
   function mediaState(){const a=deepQuery(document,'audio,video');return{active:a.some(x=>!x.paused&&!x.ended&&x.readyState>=2),ended:a.some(x=>x.ended)}}
@@ -60,7 +74,7 @@
       await WAIT(450);const actual=(e.value??e.innerText??e.textContent??'').trim();
       if(!actual||!actual.includes(phrase.trim().slice(0,Math.min(12,phrase.trim().length))))throw Error('NaturalReader editor did not accept the text.');
       say('Text entered • moving to reader…');(await waitFor(findNext,12000,'Next button')).click();await WAIT(500);
-      say('Waiting for NaturalReader Play…');(await waitFor(findPlay,20000,'Play button')).click();say('Playing dictated sentence…');
+      say('Waiting for NaturalReader Play…');(await waitFor(findPlay,20000,'Play button')).click();say('Playing newest dictated sentence…');
       const started=Date.now();let saw=false,quiet=0;
       while(listening&&Date.now()-started<600000){
         const m=mediaState(),p=pauseVisible();
