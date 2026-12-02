@@ -20,18 +20,22 @@
   const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
   const textOf=e=>(e.innerText||e.textContent||e.getAttribute("aria-label")||"").trim();
   function findField(){
-    const candidates=[...document.querySelectorAll("textarea,input:not([type]),input[type=text],[contenteditable=true],[contenteditable=plaintext-only],[role=textbox]")].filter(visible);
+    // PocketWebTools Voice Cloning's actual TTS script/text input is the target.
+    // Do not accidentally fill the voice-name, search, prompt, or other form fields.
+    const candidates=[...document.querySelectorAll("textarea,[contenteditable=true],[contenteditable=plaintext-only],[role=textbox]")].filter(visible);
     const scored=candidates.map(e=>{
-      const meta=[e.placeholder,e.getAttribute("aria-label"),e.getAttribute("data-placeholder"),e.getAttribute("name"),e.id].filter(Boolean).join(" ").toLowerCase();
-      let score=0;
-      if(/text|speech|speak|voice|script|enter|paste|message/.test(meta))score+=100;
-      if(e.tagName==="TEXTAREA")score+=40;
-      if(e.isContentEditable||e.getAttribute("role")==="textbox")score+=20;
-      if(/search|filter|email|password|voice name/.test(meta))score-=150;
-      const r=e.getBoundingClientRect();score+=Math.min(r.width,1000)/1000+Math.min(r.height,300)/300;
+      const meta=[e.placeholder,e.getAttribute("aria-label"),e.getAttribute("data-placeholder"),e.getAttribute("name"),e.id,e.getAttribute("data-testid")].filter(Boolean).join(" ").toLowerCase();
+      let score=-100;
+      if(/type or paste the text you want spoken in the cloned voice/.test(meta))score=1000;
+      else if(/text you want spoken|text to speak|speech text|tts text|enter text.*speak|paste.*text.*speak/.test(meta))score=800;
+      else if(e.tagName==="TEXTAREA" && /text|speech|speak|script|content/.test(meta) && /clone|voice|tts|speech/.test((location.href+" "+document.title).toLowerCase()))score=500;
+      if(/voice name|search|filter|email|password|prompt|description|instructions/.test(meta))score=-500;
+      const r=e.getBoundingClientRect();
+      score+=Math.min(r.width,1000)/1000+Math.min(r.height,300)/300;
       return {e,score,meta};
     }).sort((a,b)=>b.score-a.score);
-    return {field:scored[0]?.e||null,diagnostic:scored.slice(0,5).map(x=>x.e.tagName+" "+(x.meta||"(no label)"))};
+    const chosen=scored[0]&&scored[0].score>0?scored[0].e:null;
+    return {field:chosen,diagnostic:scored.slice(0,8).map(x=>x.e.tagName+" score="+Math.round(x.score)+" "+(x.meta||"(no label)"))};
   }
   function findGenerate(field){
     const buttons=[...document.querySelectorAll("button,[role=button],input[type=submit]")].filter(visible);
