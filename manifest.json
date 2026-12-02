@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "VoiceChanger PocketWeb Dictation",
-  "version": "1.0.0",
-  "description": "Continuously dictate sentences into PocketWebTools voice cloning, generate and play each sentence, then resume listening.",
+  "version": "1.1.0",
+  "description": "Dictate continuously into PocketWebTools, generate speech, play only the newest audio result, and resume listening.",
   "permissions": [
     "activeTab"
   ],
