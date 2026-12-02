@@ -9,7 +9,7 @@ async function send(action) {
     const reply = await chrome.tabs.sendMessage(tab.id, { action });
     statusEl.textContent = reply?.message || "Command sent.";
   } catch (error) {
-    statusEl.textContent = "Reload the Voice Cloning page, then try again.";
+    statusEl.textContent = "Could not contact the page script: " + (error?.message || String(error)) + ". If the extension was just updated, reload the page once."
   }
 }
 document.getElementById("start").addEventListener("click", () => send("START"));
