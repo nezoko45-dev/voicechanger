@@ -10,6 +10,8 @@
   let restartTimer = null;
   let phraseTimer = null;
   let latestPhrase = "";
+  let finalPhraseBuffer = "";
+  let interimPhraseBuffer = "";
   let lastSpeechAt = 0;
   let generationStartedAt = 0;
   let statusNode = null;
@@ -37,11 +39,26 @@
   }
 
   function findTextBox() {
-    const candidates = [...document.querySelectorAll("textarea,input:not([type]),input[type=text],[contenteditable=true],[role=textbox]")];
-    return candidates.find(el => {
+    const candidates = [...document.querySelectorAll("textarea,[contenteditable=true],[role=textbox],input:not([type]),input[type=text]")];
+    const usable = candidates.filter(el => {
       const r = el.getBoundingClientRect();
-      return r.width > 0 && r.height > 0 && !el.disabled && !el.readOnly;
+      const style = getComputedStyle(el);
+      return r.width > 0 && r.height > 0 && !el.disabled && !el.readOnly &&
+        style.visibility !== "hidden" && style.display !== "none";
     });
+    const score = el => {
+      const hint = [
+        el.getAttribute("placeholder"), el.getAttribute("aria-label"),
+        el.getAttribute("name"), el.getAttribute("data-placeholder"),
+        el.id, el.className
+      ].join(" ").toLowerCase();
+      let points = el.tagName === "TEXTAREA" ? 30 : (el.isContentEditable ? 20 : 0);
+      if (/text|speech|script|prompt|enter|type|message|input/.test(hint)) points += 25;
+      if (/search|email|password|voice name|language/.test(hint)) points -= 50;
+      if (el.getAttribute("role") === "textbox") points += 10;
+      return points;
+    };
+    return usable.sort((a,b) => score(b) - score(a))[0] || null;
   }
 
   function findGenerateButton() {
@@ -61,7 +78,11 @@
       const setter = Object.getOwnPropertyDescriptor(proto, "value")?.set;
       if (setter) setter.call(el, text); else el.value = text;
     }
-    el.dispatchEvent(new InputEvent("input", { bubbles:true, inputType:"insertText", data:text }));
+    try {
+      el.dispatchEvent(new InputEvent("input", { bubbles:true, inputType:"insertText", data:text }));
+    } catch {
+      el.dispatchEvent(new Event("input", { bubbles:true }));
+    }
     el.dispatchEvent(new Event("change", { bubbles:true }));
   }
 
@@ -136,6 +157,16 @@
     meterFrame = requestAnimationFrame(meter);
   }
 
+  function flushPendingPhrase() {
+    const phrase = latestPhrase.trim();
+    latestPhrase = "";
+    finalPhraseBuffer = "";
+    interimPhraseBuffer = "";
+    silenceObserved = false;
+    clearTimeout(phraseTimer);
+    if (phrase) processPhrase(phrase);
+  }
+
   function armSilenceTimer() {
     clearTimeout(phraseTimer);
     if (!latestPhrase) return;
@@ -143,21 +174,12 @@
       const remaining = PAUSE_MS - (Date.now() - lastSpeechAt);
       if (remaining > 0) {
         phraseTimer = setTimeout(() => {
-          if (Date.now() - lastSpeechAt >= PAUSE_MS && latestPhrase) {
-            const phrase = latestPhrase.trim();
-            latestPhrase = "";
-            silenceObserved = false;
-            processPhrase(phrase);
-          } else {
-            armSilenceTimer();
-          }
+          if (Date.now() - lastSpeechAt >= PAUSE_MS && latestPhrase) flushPendingPhrase();
+          else armSilenceTimer();
         }, remaining);
         return;
       }
-      const phrase = latestPhrase.trim();
-      latestPhrase = "";
-      silenceObserved = false;
-      if (phrase) processPhrase(phrase);
+      flushPendingPhrase();
     }, PAUSE_MS);
   }
 
@@ -364,28 +386,27 @@
     };
     instance.onresult = event => {
       if (instance !== recognition || !running || busy) return;
-      const latest = event.results[event.results.length - 1];
-      if (latest && !latest.isFinal) {
-        lastSpeechAt = Date.now();
-        if (latestPhrase) armSilenceTimer();
-        showStatus("Speech detected — waiting for silence…");
-      }
-      let finalText = "";
-      let interimText = "";
+      let receivedSpeech = false;
       for (let i = event.resultIndex; i < event.results.length; i++) {
-        const transcript = event.results[i][0]?.transcript || "";
-        if (event.results[i].isFinal) finalText += transcript + " ";
-        else interimText += transcript + " ";
+        const transcript = (event.results[i][0]?.transcript || "").trim();
+        if (!transcript) continue;
+        receivedSpeech = true;
+        if (event.results[i].isFinal) {
+          finalPhraseBuffer = (finalPhraseBuffer + " " + transcript).trim();
+          interimPhraseBuffer = "";
+        } else {
+          // Keep the latest interim hypothesis. Chrome may not emit isFinal
+          // reliably before a continuous session ends, so silence finalizes it.
+          interimPhraseBuffer = transcript;
+        }
       }
-      if (finalText.trim()) {
-        schedulePhrase((latestPhrase ? latestPhrase + " " : "") + finalText.trim());
-      } else if (interimText.trim()) {
-        // Show live words in the PocketWebTools text field while the user speaks.
-        // Only final speech is queued for generation, so partial hypotheses aren't sent.
-        const box = findTextBox();
-        if (box) setText(box, ((latestPhrase ? latestPhrase + " " : "") + interimText.trim()).trim());
-        showStatus("Dictating: " + interimText.trim().slice(0, 55));
-      }
+      if (!receivedSpeech) return;
+      const combined = [finalPhraseBuffer, interimPhraseBuffer].filter(Boolean).join(" ").trim();
+      if (!combined) return;
+      schedulePhrase(combined);
+      const box = findTextBox();
+      if (box) setText(box, combined);
+      showStatus((interimPhraseBuffer ? "Dictating: " : "Speech captured: ") + combined.slice(0, 55));
     };
     instance.onerror = event => {
       if (instance !== recognition || !running) return;
@@ -446,6 +467,8 @@
       running = false;
       busy = false;
       latestPhrase = "";
+      finalPhraseBuffer = "";
+      interimPhraseBuffer = "";
       lastSpeechAt = 0;
       stopRecognition();
       stopMicrophoneMeter();
