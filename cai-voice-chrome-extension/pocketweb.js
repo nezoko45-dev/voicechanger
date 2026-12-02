@@ -16,24 +16,7 @@
     const r=e.getBoundingClientRect(), c=getComputedStyle(e);
     return r.width>0 && r.height>0 && c.display!=="none" && c.visibility!=="hidden" && Number(c.opacity)!==0;
   };
-  const watchdog = async (path, body) => {
-    const result = await chrome.runtime.sendMessage({type:"watchdog",path,body:body||{}});
-    if (!result?.ok) throw new Error(result?.error || "Watchdog connection failed");
-    return result;
-  };
   const textOf = e => (e.innerText || e.textContent || e.getAttribute("aria-label") || e.getAttribute("title") || "").trim();
-  async function getUiAutomationDump() {
-    try {
-      const result = await watchdog("/uia/dump");
-      const controls=Array.isArray(result.controls)?result.controls:[];
-      const buttons=Array.isArray(result.buttons)?result.buttons:[];
-      if(buttons.length) say("Watchdog found "+buttons.length+" UIAutomation buttons: "+buttons.map(b=>b.name||b.automationId||"(unnamed)").slice(0,8).join(", "));
-      return {controls,buttons};
-    } catch (e) {
-      say("Watchdog UIA unavailable: "+e.message);
-      return {controls:[],buttons:[]};
-    }
-  }
   function findField() {
     const exact=document.querySelector('textarea[placeholder*="Type or paste the text you want spoken"],textarea[aria-label*="text you want spoken" i]');
     if(visible(exact)) return exact;
@@ -49,15 +32,13 @@
     }).sort((a,b)=>b.score-a.score);
     return ranked[0]?.score>0?ranked[0].e:null;
   }
-  function findGenerate(field, dump) {
-    const uiNames=(dump?.buttons||[]).map(b=>String(b.name||"").toLowerCase()).filter(Boolean);
+  function findGenerate(field) {
     const buttons=[...document.querySelectorAll("button,[role=button],input[type=submit]")].filter(visible);
     const ranked=buttons.map(e=>{
       const label=(e.innerText||e.textContent||e.getAttribute("aria-label")||e.getAttribute("title")||e.value||"").toLowerCase().replace(/\s+/g," ").trim();
       let score=0;
       if(/generate\s*speech/.test(label)) score=1000;
       else if(/^generate$/.test(label)) score=800;
-      if(uiNames.some(n=>/generate\s*speech/.test(n)) && /generate/.test(label)) score+=150;
       if(/download|upload|record|cancel|stop/.test(label)) score=-100;
       if(field?.closest("form")&&e.closest("form")===field.closest("form")) score+=50;
       return {e,score,label};
@@ -100,9 +81,7 @@
   async function processPhrase(phrase) {
     busy=true;
     try {
-      say("Opening Chrome and preparing Generate Speech…");
-      // The webpage DOM is authoritative. UIAutomation sees Chrome's native
-      // window, not the page's React controls, so it must not gate this flow.
+      say("Preparing Generate Speech…");
       const field=findField();
       if(!field) throw new Error("Voice Cloning text box not found. Check that the Voice Cloning page is open.");
       const consent=[...document.querySelectorAll('input[type="checkbox"]')].find(c=>{
@@ -116,7 +95,7 @@
       if(!filled && fieldValue!==phrase.trim()) throw new Error("Could not write dictated text into the Voice Cloning text box.");
       if(fieldValue!==phrase.trim()) throw new Error("Text box did not retain the dictated phrase; refusing to click Generate.");
       say("Text entered — locating Generate speech…");
-      const button=findGenerate(field,null);
+      const button=findGenerate(field);
       if(!button) {
         const labels=[...document.querySelectorAll("button,[role=button],input[type=submit]")].filter(visible).map(textOf).filter(Boolean);
         throw new Error("Generate Speech button not found. Page buttons detected: "+labels.slice(0,20).join(" | "));
@@ -236,10 +215,8 @@
   }
   startButton.addEventListener("click",()=>{
     listening=true; startButton.disabled=true; stopButton.disabled=false;
-    // Start SpeechRecognition synchronously inside the real click gesture.
-    // Awaiting the watchdog first can consume Chrome's transient user activation.
+    // Start SpeechRecognition directly from the user's click.
     startRecognition();
-    watchdog("/watchdog/open").catch(e=>say("Listening; watchdog unavailable: "+e.message));
   });
   stopButton.addEventListener("click",()=>{
     listening=false; busy=false; phrasePending=false; finalBuffer=""; interimBuffer=""; clearTimeout(flushTimer); clearTimeout(restartTimer);
