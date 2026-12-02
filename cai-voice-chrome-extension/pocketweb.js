@@ -67,21 +67,79 @@
     }
   }
 
+  function deepElements(root, selector, output = []) {
+    try {
+      output.push(...root.querySelectorAll(selector));
+      for (const el of root.querySelectorAll("*")) {
+        if (el.shadowRoot) deepElements(el.shadowRoot, selector, output);
+      }
+    } catch {}
+    return output;
+  }
+
+  function resultLabel(el) {
+    return [
+      el.innerText,
+      el.getAttribute?.("aria-label"),
+      el.getAttribute?.("title"),
+      el.getAttribute?.("data-testid"),
+      el.textContent,
+      el.value
+    ].filter(Boolean).join(" ").replace(/\\s+/g, " ").trim();
+  }
+
+  function isVisibleAndEnabled(el) {
+    if (!el || !el.getClientRects?.().length) return false;
+    if (el.disabled || el.getAttribute?.("aria-disabled") === "true") return false;
+    const style = getComputedStyle(el);
+    return style.visibility !== "hidden" && style.display !== "none" && Number(style.opacity || 1) > 0;
+  }
+
+  function findResultControl() {
+    const selector = 'button,a,[role="button"],[role="tab"],input[type="button"],input[type="submit"],[onclick],[tabindex]';
+    const candidates = deepElements(document, selector);
+    const exact = candidates.find(el =>
+      isVisibleAndEnabled(el) &&
+      /^(view\\s+|show\\s+|open\\s+)?result(?:s)?$/i.test(resultLabel(el))
+    );
+    if (exact) return exact;
+
+    // Some UI frameworks put the visible "Result" label inside a non-semantic wrapper.
+    const labels = deepElements(document, "*").filter(el =>
+      isVisibleAndEnabled(el) &&
+      (el.children.length === 0 || el.childElementCount === 0) &&
+      /^(view\\s+|show\\s+|open\\s+)?result(?:s)?$/i.test((el.textContent || "").replace(/\\s+/g, " ").trim())
+    );
+    for (const label of labels) {
+      let parent = label;
+      for (let depth = 0; depth < 5 && parent; depth++, parent = parent.parentElement) {
+        if (!parent) break;
+        const role = parent.getAttribute?.("role");
+        const tag = parent.tagName?.toLowerCase();
+        const clickable = ["button", "a"].includes(tag) || role === "button" || role === "tab" ||
+          parent.hasAttribute?.("onclick") || parent.hasAttribute?.("tabindex");
+        if (clickable && isVisibleAndEnabled(parent)) return parent;
+      }
+    }
+    return null;
+  }
+
   async function waitForResultButton(timeoutMs) {
     const deadline = Date.now() + timeoutMs;
+    let lastDebug = "";
     while (Date.now() < deadline) {
-      const buttons = [...document.querySelectorAll("button")];
-      const result = buttons.find(el => {
-        if (!el.getClientRects().length || el.disabled) return false;
-        const label = [
-          el.innerText,
-          el.getAttribute("aria-label"),
-          el.getAttribute("title"),
-          el.textContent
-        ].filter(Boolean).join(" ").trim();
-        return /^result$/i.test(label) || /\\bresult\\b/i.test(label);
-      });
+      const result = findResultControl();
       if (result) return result;
+      const visibleLabels = deepElements(document, 'button,a,[role="button"],[role="tab"]')
+        .filter(isVisibleAndEnabled)
+        .map(resultLabel)
+        .filter(Boolean)
+        .slice(-30);
+      const debug = visibleLabels.join(" | ");
+      if (debug && debug !== lastDebug) {
+        lastDebug = debug;
+        say("Waiting for Result… visible controls: " + debug.slice(0, 180));
+      }
       await wait(500);
     }
     return null;
