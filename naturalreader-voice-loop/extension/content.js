@@ -2,7 +2,7 @@
   if (window.__naturalReaderDictationLoop) return;
   window.__naturalReaderDictationLoop = true;
   const WAIT = ms => new Promise(resolve => setTimeout(resolve, ms));
-  let listening=false,busy=false,recognition=null,retryCount=0,transcript="",restartTimer=0;
+  let listening=false,busy=false,recognition=null,retryCount=0,transcript="",restartTimer=0,phraseTimer=0;
   const panel=document.createElement('section');
   panel.id='nr-dictation-panel';
   panel.innerHTML='<strong>NaturalReader Dictation</strong><span id="nr-dictation-status">Ready — press Start</span><button id="nr-dictation-start">🎙 Start</button><button id="nr-dictation-stop" disabled>Stop</button>';
@@ -119,14 +119,36 @@
   function startRecognition(){
     if(!listening||busy||recognition)return;
     const SR=window.SpeechRecognition||window.webkitSpeechRecognition;if(!SR){say('Chrome Speech Recognition is unavailable.');listening=false;return}
-    transcript='';const s=new SR();recognition=s;s.lang='en-US';s.continuous=false;s.interimResults=true;s.maxAlternatives=1;
-    s.onstart=()=>{retryCount=0;say('Listening — speak a sentence…')};
-    s.onresult=ev=>{let interim='';for(let i=ev.resultIndex;i<ev.results.length;i++){const t=ev.results[i][0].transcript.trim();if(ev.results[i].isFinal&&t)transcript+=(transcript?' ':'')+t;else if(t)interim=t}if(interim)say('Hearing: '+interim)};
-    s.onerror=ev=>{if(!['no-speech','aborted'].includes(ev.error))say('Chrome microphone: '+ev.error+' • retrying…')};
-    s.onend=()=>{if(recognition===s)recognition=null;const phrase=transcript.trim();transcript='';if(!listening||busy)return;if(phrase)runPhrase(phrase);else schedule(Math.min(4500,650*Math.pow(1.5,retryCount++)))};
+    transcript='';const s=new SR();recognition=s;s.lang='en-US';s.continuous=true;s.interimResults=true;s.maxAlternatives=1;
+    s.onstart=()=>{retryCount=0;say('Listening continuously — speak naturally…')};
+    s.onresult=ev=>{
+      let interim='';
+      for(let i=ev.resultIndex;i<ev.results.length;i++){
+        const t=ev.results[i][0].transcript.trim();
+        if(ev.results[i].isFinal&&t)transcript+=(transcript?' ':'')+t;
+        else if(t)interim=t;
+      }
+      if(interim)say('Listening continuously • '+interim);
+      // Keep Chrome recognition running across natural pauses. Once a final
+      // phrase has settled and the speaker pauses, close this recognition
+      // session so the phrase can be processed; it restarts after playback.
+      if(transcript.trim()){
+        clearTimeout(phraseTimer);
+        phraseTimer=setTimeout(()=>{if(listening&&recognition===s){say('Sentence captured • processing…');try{s.stop()}catch{}}},1100);
+      }
+    };
+    s.onerror=ev=>{if(!['no-speech','aborted'].includes(ev.error))say('Chrome microphone: '+ev.error+' • reconnecting…')};
+    s.onend=()=>{
+      if(recognition===s)recognition=null;
+      clearTimeout(phraseTimer);
+      const phrase=transcript.trim();transcript='';
+      if(!listening||busy)return;
+      if(phrase)runPhrase(phrase);
+      else schedule(Math.min(4500,650*Math.pow(1.5,retryCount++)));
+    };
     try{s.start()}catch(e){if(recognition===s)recognition=null;say('Could not start microphone: '+e.message);schedule(1500)}
   }
-  function stop(){listening=false;busy=false;clearTimeout(restartTimer);const s=recognition;recognition=null;try{s?.stop()}catch{}startBtn.disabled=false;stopBtn.disabled=true;say('Stopped.')}
+  function stop(){listening=false;busy=false;clearTimeout(restartTimer);clearTimeout(phraseTimer);const s=recognition;recognition=null;try{s?.stop()}catch{}startBtn.disabled=false;stopBtn.disabled=true;say('Stopped.')}
   startBtn.addEventListener('click',()=>{if(listening)return;listening=true;startBtn.disabled=true;stopBtn.disabled=false;say('Starting Chrome microphone…');startRecognition()});
   stopBtn.addEventListener('click',stop);
   say('Ready — open the NaturalReader text editor, then press Start.');
