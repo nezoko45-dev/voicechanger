@@ -1,0 +1,5 @@
+#nr-dictation-panel{position:fixed;right:16px;bottom:16px;z-index:2147483647;background:#14233b;color:#fff;padding:12px 14px;border-radius:12px;box-shadow:0 5px 24px #0005;font:13px/1.4 system-ui,sans-serif;min-width:250px;max-width:360px}
+#nr-dictation-panel strong{display:block;font-size:14px;margin-bottom:7px}
+#nr-dictation-panel button{border:0;border-radius:7px;padding:7px 12px;margin-right:6px;background:#3b82f6;color:#fff;font-weight:600;cursor:pointer}
+#nr-dictation-panel button:disabled{opacity:.45;cursor:default}
+#nr-dictation-status{display:block;margin:7px 0;overflow-wrap:anywhere;color:#dbeafe}
