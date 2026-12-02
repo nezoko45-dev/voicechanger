@@ -40,6 +40,23 @@
     }
     return [...new Set(out)];
   }
+  // Keep a live inventory as the single-page app mounts, replaces, or
+  // re-renders its controls. Detection itself is repeated before every phrase.
+  let lastScanAt=0, lastField=null, lastGenerate=null;
+  function scanControls() {
+    const field=findField();
+    const button=findGenerate(field);
+    lastField=field;
+    lastGenerate=button;
+    lastScanAt=Date.now();
+    return {field,button};
+  }
+  const observer=new MutationObserver(()=> {
+    if(Date.now()-lastScanAt<150) return;
+    scanControls();
+  });
+  observer.observe(document.documentElement,{subtree:true,childList:true,attributes:true,attributeFilter:["placeholder","aria-label","disabled","class","style"]});
+  setInterval(()=>scanControls(),1500);
   const visible = e => {
     if (!e || e.disabled || e.getAttribute("aria-disabled") === "true") return false;
     const view=e.ownerDocument?.defaultView||window;
@@ -67,10 +84,10 @@
     const buttons=allPage('button,[role="button"],input[type="submit"]')
       .filter(visible);
     const ranked=buttons.map(e=>{
-      const label=textOf(e).toLowerCase().replace(/\\s+/g," ").trim();
+      const label=textOf(e).toLowerCase().replace(/\s+/g," ").trim();
       let score=0;
-      if(/^generate\\s*speech$/.test(label)) score=2000;
-      else if(/generate\\s*speech/.test(label)) score=1600;
+      if(/^generate\s*speech$/.test(label)) score=2000;
+      else if(/generate\s*speech/.test(label)) score=1600;
       else if(/^generate$/.test(label)) score=1000;
       if(/download|upload|record|cancel|stop/.test(label)) score=-100;
       if(field?.ownerDocument===e.ownerDocument) score+=100;
@@ -117,7 +134,8 @@
     busy=true;
     try {
       say("Preparing Generate Speech…");
-      const field=findField();
+      // Re-scan at phrase time; never reuse a stale React node from page load.
+      const {field}=scanControls();
       if(!field) throw new Error("Voice text box not found. Scanned "+pageRoots().length+" page/frame/shadow roots. Visible text fields: "+allPage('textarea,input,[contenteditable="true"],[role="textbox"]').filter(visible).map(e=>(e.tagName+" placeholder='"+(e.placeholder||"")+"' aria='"+(e.getAttribute("aria-label")||"")+"'")).slice(0,12).join(" ; "));
       const consent=allPage('input[type="checkbox"]').find(c=>{
         const label=c.closest("label")||document.querySelector('label[for="'+c.id+'"]');
@@ -130,6 +148,7 @@
       if(!filled && fieldValue!==phrase.trim()) throw new Error("Could not write dictated text into the Voice Cloning text box.");
       if(fieldValue!==phrase.trim()) throw new Error("Text box did not retain the dictated phrase; refusing to click Generate.");
       say("Text entered — locating Generate speech…");
+      // The app may replace the Generate button after updating its state.
       const button=findGenerate(field);
       if(!button) {
         const labels=allPage('button,[role="button"],input[type="submit"]').filter(visible).map(textOf).filter(Boolean);
