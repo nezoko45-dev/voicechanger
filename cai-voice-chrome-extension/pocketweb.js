@@ -144,8 +144,20 @@
     const docs = scanDocuments();
     const all = collectPlayButtons();
 
+    // Exact PocketWebTools result player: <button aria-label="Play"> with the supplied triangle SVG.
+    // Prefer its distinctive accent class and require it to be below Generate Speech.
+    let found = all.find(item =>
+      item.el.tagName === "BUTTON" &&
+      item.el.getAttribute("aria-label") === "Play" &&
+      item.el.classList.contains("bg-accent") &&
+      item.triangle &&
+      item.doc === sourceDoc &&
+      item.top > minTop
+    );
+    if (found) return found.el;
+
     // Beam 1: newly-created triangle-play control (best signal after generation).
-    let found = all.find(item => item.triangle && !before.has(item.el) &&
+    found = all.find(item => item.triangle && !before.has(item.el) &&
       (item.doc !== sourceDoc || item.top > minTop));
     if (found) return found.el;
 
