@@ -32,17 +32,16 @@
     }
   }
   function findField() {
-    const candidates=[...document.querySelectorAll("textarea,input:not([type]),input[type=text],[contenteditable=true],[contenteditable=plaintext-only],[role=textbox]")].filter(visible);
+    const exact=document.querySelector('textarea[placeholder*="Type or paste the text you want spoken"],textarea[aria-label*="text you want spoken" i]');
+    if(visible(exact)) return exact;
+    const candidates=[...document.querySelectorAll("textarea,[contenteditable=true],[contenteditable=plaintext-only],[role=textbox],input[type=text]")].filter(visible);
     const ranked=candidates.map(e=>{
-      const label=[...(e.labels||[])].map(x=>x.innerText||x.textContent||"").join(" ");
-      const nearby=e.closest("section,form,[class*=card],[class*=panel]")?.innerText||e.parentElement?.parentElement?.innerText||"";
-      const meta=[e.placeholder,e.getAttribute("aria-label"),e.getAttribute("data-placeholder"),e.getAttribute("name"),e.id,e.getAttribute("data-testid"),label,nearby].filter(Boolean).join(" ").toLowerCase();
+      const meta=[e.placeholder,e.getAttribute("aria-label"),e.getAttribute("data-placeholder"),e.getAttribute("name"),e.id,e.getAttribute("data-testid"),[...(e.labels||[])].map(x=>x.innerText||x.textContent||"").join(" ")].filter(Boolean).join(" ").toLowerCase();
       let score=-100;
-      if(/type or paste the text you want spoken|text to speak/.test(meta)) score=1000;
-      else if(/text you want spoken|enter text|speech text|tts text/.test(meta)) score=700;
-      const rect=e.getBoundingClientRect();
-      if(e.tagName==="TEXTAREA"||e.isContentEditable) score+=80;
-      score+=Math.min(rect.width,1000)/1000+Math.min(rect.height,400)/400;
+      if(/type or paste the text you want spoken/.test(meta)) score=1000;
+      else if(/text you want spoken|text to speak|speech text|tts text/.test(meta)) score=700;
+      if(e.tagName==="TEXTAREA"||e.isContentEditable) score+=50;
+      const r=e.getBoundingClientRect(); score+=Math.min(r.width,1000)/1000;
       return {e,score};
     }).sort((a,b)=>b.score-a.score);
     return ranked[0]?.score>0?ranked[0].e:null;
@@ -50,27 +49,29 @@
   function findGenerate(field, dump) {
     const buttons=[...document.querySelectorAll("button,[role=button],input[type=submit]")].filter(visible);
     const ranked=buttons.map(e=>{
-      const label=(textOf(e)+" "+(e.getAttribute("aria-label")||"")+" "+(e.getAttribute("title")||"")+" "+(e.value||"")).toLowerCase().replace(/\\s+/g," ").trim();
+      const label=(e.innerText||e.textContent||e.getAttribute("aria-label")||e.getAttribute("title")||e.value||"").toLowerCase().replace(/\\s+/g," ").trim();
       let score=0;
-      if(/^generate speech$/.test(label)) score=1000;
-      else if(/generate/.test(label)&&/speech|voice|audio/.test(label)) score=800;
-      else if(/^generate$/.test(label)) score=650;
+      if(/generate\\s*speech/.test(label)) score=1000;
+      else if(/^generate$/.test(label)) score=800;
       if(/download|upload|record|cancel|stop/.test(label)) score=-100;
-      if(field?.closest("form")&&e.closest("form")===field.closest("form")) score+=100;
+      if(field?.closest("form")&&e.closest("form")===field.closest("form")) score+=50;
       return {e,score,label};
     }).sort((a,b)=>b.score-a.score);
-    return ranked[0]?.score>=650?ranked[0].e:null;
+    return ranked[0]?.score>=800?ranked[0].e:null;
   }
   function fill(field, value) {
     field.focus();
-    if (field.isContentEditable || field.getAttribute("role")==="textbox" || field.getAttribute("contenteditable")==="true") field.textContent=value;
-    else {
-      const proto=field.tagName==="TEXTAREA" ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+    if(field.isContentEditable || field.getAttribute("contenteditable")==="true") {
+      field.textContent=value;
+      field.dispatchEvent(new InputEvent("input",{bubbles:true,inputType:"insertText",data:value}));
+    } else {
+      const proto=field.tagName==="TEXTAREA"?HTMLTextAreaElement.prototype:HTMLInputElement.prototype;
       const setter=Object.getOwnPropertyDescriptor(proto,"value")?.set;
-      if (setter) setter.call(field,value); else field.value=value;
+      if(setter) setter.call(field,value); else field.value=value;
+      field.dispatchEvent(new InputEvent("input",{bubbles:true,inputType:"insertText",data:value}));
+      field.dispatchEvent(new Event("change",{bubbles:true}));
     }
-    field.dispatchEvent(new InputEvent("input",{bubbles:true,inputType:"insertText",data:value}));
-    field.dispatchEvent(new Event("change",{bubbles:true}));
+    return (field.value??field.textContent??"").trim()===value.trim();
   }
   async function waitForGeneratedAudio(previous) {
     const deadline=Date.now()+180000;
@@ -95,7 +96,8 @@
     busy=true;
     try {
       say("Opening Chrome and preparing Generate Speech…");
-      await watchdog("/watchdog/show");
+      // Showing Chrome is best-effort; a missing watchdog must not block page automation.
+      try { await watchdog("/watchdog/show"); } catch {}
       const dump=await getUiAutomationDump();
       const field=findField();
       if(!field) throw new Error("Voice Cloning text box not found. Check that the Voice Cloning page is open.");
@@ -104,8 +106,12 @@
         return /own this voice|permission to clone|consent|authorized to use/i.test(label?.innerText||label?.textContent||c.parentElement?.innerText||"");
       });
       if(consent&&!consent.checked) throw new Error("The voice permission checkbox needs to be checked first.");
-      fill(field,phrase);
-      await wait(160);
+      const filled=fill(field,phrase);
+      await wait(250);
+      const fieldValue=(field.value??field.textContent??"").trim();
+      if(!filled && fieldValue!==phrase.trim()) throw new Error("Could not write dictated text into the Voice Cloning text box.");
+      if(fieldValue!==phrase.trim()) throw new Error("Text box did not retain the dictated phrase; refusing to click Generate.");
+      say("Text entered — locating Generate speech…");
       const button=findGenerate(field,dump);
       if(!button) throw new Error("Generate Speech button not found. UIAutomation controls: "+dump.slice(0,30).join(" / "));
       const old=[...document.querySelectorAll("audio,video")].map(el=>({el,src:el.currentSrc||el.src||el.querySelector("source")?.src||""}));
