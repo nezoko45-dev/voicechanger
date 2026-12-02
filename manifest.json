@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "VoiceChanger PocketWeb Dictation",
-  "version": "1.2.5",
+  "version": "1.2.6",
   "description": "Live Chrome dictation, automatic speech generation, newest-result playback, and recognition recovery.",
   "permissions": [
     "activeTab"
