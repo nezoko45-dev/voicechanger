@@ -54,13 +54,37 @@
       if (!generate) throw new Error("Generate Speech button not found.");
       if (generate.disabled) throw new Error("Generate Speech is disabled. Check the reference voice and permission checkbox.");
       generate.click();
-      say("Text entered and Generate Speech clicked. Restarting Chrome microphone…");
+      say("Speech generating… waiting for the Result button.");
+      const resultButton = await waitForResultButton(180000);
+      if (!resultButton) throw new Error("Speech generation finished or timed out, but the Result button did not appear.");
+      resultButton.click();
+      say("Result button clicked. Restarting Chrome microphone…");
     } catch (error) {
       say("TTS field error: " + (error?.message || String(error)));
     } finally {
       busy = false;
       if (listening) restart(900);
     }
+  }
+
+  async function waitForResultButton(timeoutMs) {
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+      const buttons = [...document.querySelectorAll("button")];
+      const result = buttons.find(el => {
+        if (!el.getClientRects().length || el.disabled) return false;
+        const label = [
+          el.innerText,
+          el.getAttribute("aria-label"),
+          el.getAttribute("title"),
+          el.textContent
+        ].filter(Boolean).join(" ").trim();
+        return /^result$/i.test(label) || /\\bresult\\b/i.test(label);
+      });
+      if (result) return result;
+      await wait(500);
+    }
+    return null;
   }
 
   function startRecognition() {
