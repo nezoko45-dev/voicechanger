@@ -104,7 +104,7 @@
   function resultLabel(el) {
     return [el.innerText, el.getAttribute?.("aria-label"), el.getAttribute?.("title"),
       el.getAttribute?.("data-testid"), el.textContent, el.value]
-      .filter(Boolean).join(" ").replace(/\\s+/g, " ").trim();
+      .filter(Boolean).join(" ").replace(/\s+/g, " ").trim();
   }
 
   function isVisibleAndEnabled(el) {
@@ -126,8 +126,8 @@
         const paths = [...svg.querySelectorAll("path")];
         const pathData = paths.map(p => p.getAttribute("d") || "").join(" ");
         const label = resultLabel(el);
-        const triangle = /M5\\.25\\s+5\\.653/.test(pathData) ||
-          /M\\s*5\\.25\\s*5\\.653/.test(pathData);
+        const triangle = /M5\.25\s+5\.653/.test(pathData) ||
+          /M\s*5\.25\s*5\.653/.test(pathData);
         const playWord = /play|result|audio|listen/i.test(label);
         if (triangle || playWord) {
           const control = el.matches("svg") ? (el.closest("button,[role=button],a") || el) : el;
@@ -158,7 +158,7 @@
       const candidates = deepElements(doc,
         'button,a,[role="button"],[role="tab"],input[type="button"],input[type="submit"],[onclick],[tabindex]');
       found = candidates.find(el => isVisibleAndEnabled(el) &&
-        /^(view\\s+|show\\s+|open\\s+)?result(?:s)?$/i.test(resultLabel(el)));
+        /^(view\s+|show\s+|open\s+)?result(?:s)?$/i.test(resultLabel(el)));
       if (found) return found;
     }
 
