@@ -15,6 +15,7 @@ sealed class OfflineSpeech : IDisposable
     Model? model;
     VoskRecognizer? recognizer;
     WaveInEvent? input;
+    bool recognitionEnabled;
     public event Action<string>? Phrase;
     public event Action<string>? Status;
     public bool IsListening { get { lock(gate) return input != null; } }
@@ -44,7 +45,7 @@ sealed class OfflineSpeech : IDisposable
         lock(gate)
         {
             if(input != null) { newInput.Dispose(); newRecognizer.Dispose(); return; }
-            input=newInput; recognizer=newRecognizer;
+            input=newInput; recognizer=newRecognizer; recognitionEnabled=true;
         }
         try
         {
@@ -72,13 +73,49 @@ sealed class OfflineSpeech : IDisposable
     }
     void OnAudio(VoskRecognizer activeRecognizer,WaveInEventArgs e)
     {
-        try{lock(gate){if(!ReferenceEquals(recognizer,activeRecognizer))return;}if(activeRecognizer.AcceptWaveform(e.Buffer,e.BytesRecorded)){var json=JsonDocument.Parse(activeRecognizer.Result());var text=json.RootElement.GetProperty("text").GetString();if(!string.IsNullOrWhiteSpace(text))Phrase?.Invoke(text.Trim());}}
+        string? phrase=null;
+        try
+        {
+            lock(gate)
+            {
+                if(!recognitionEnabled || !ReferenceEquals(recognizer,activeRecognizer)) return;
+                if(activeRecognizer.AcceptWaveform(e.Buffer,e.BytesRecorded))
+                {
+                    using var json=JsonDocument.Parse(activeRecognizer.Result());
+                    phrase=json.RootElement.GetProperty("text").GetString();
+                    if(!string.IsNullOrWhiteSpace(phrase)) recognitionEnabled=false;
+                    else phrase=null;
+                }
+            }
+            if(!string.IsNullOrWhiteSpace(phrase)) Phrase?.Invoke(phrase.Trim());
+        }
         catch(Exception ex){Status?.Invoke("Offline recognition error: "+ex.Message);}
+    }
+
+    public void PauseRecognition()
+    {
+        lock(gate) recognitionEnabled=false;
+        Status?.Invoke("Microphone remains open; speech recognition paused during AI playback.");
+    }
+
+    public void ResumeRecognition()
+    {
+        lock(gate)
+        {
+            if(input==null || model==null) return;
+            if(recognitionEnabled) return;
+            var previous=recognizer;
+            recognizer=new VoskRecognizer(model,16000f);
+            recognizer.SetWords(false);
+            recognitionEnabled=true;
+            previous?.Dispose();
+        }
+        Status?.Invoke("Microphone stayed open; Vosk is listening for the next sentence.");
     }
     public void Stop()
     {
         WaveInEvent? w; VoskRecognizer? r;
-        lock(gate){w=input;input=null;r=recognizer;recognizer=null;}
+        lock(gate){w=input;input=null;r=recognizer;recognizer=null;recognitionEnabled=false;}
         if(w==null)return;
         try{w.StopRecording();}catch{}
         try{w.Dispose();}catch{}
