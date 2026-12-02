@@ -344,6 +344,24 @@
     instance.continuous = true;
     instance.interimResults = true;
     instance.lang = document.documentElement.lang || navigator.language || "en-US";
+    instance.onaudiostart = () => {
+      if (instance === recognition && running) showStatus("Chrome has opened the microphone and is receiving audio…");
+    };
+    instance.onsoundstart = () => {
+      if (instance === recognition && running) showStatus("Microphone audio detected — listening for speech…");
+    };
+    instance.onspeechstart = () => {
+      if (instance === recognition && running) showStatus("Speech detected — transcribing…");
+    };
+    instance.onspeechend = () => {
+      if (instance === recognition && running) showStatus("Speech ended — finalizing transcript…");
+    };
+    instance.onaudioend = () => {
+      if (instance === recognition && running && !busy) showStatus("Chrome audio capture ended — restarting microphone recognition…");
+    };
+    instance.onnomatch = () => {
+      if (instance === recognition && running) showStatus("Audio received, but Chrome could not recognize the words. Speak closer to the mic.");
+    };
     instance.onresult = event => {
       if (instance !== recognition || !running || busy) return;
       const latest = event.results[event.results.length - 1];
@@ -382,9 +400,11 @@
         try { instance.stop(); } catch {}
         return;
       }
-      const detail = event.error === "no-speech" ? "No speech detected" :
+      const detail = event.error === "no-speech" ? "Chrome received no recognizable speech (check the selected microphone and input level)" :
+        event.error === "audio-capture" ? "Chrome could not capture audio. Check Windows microphone selection and Chrome site microphone permission" :
+        event.error === "network" ? "Chrome speech service network error" :
         event.error === "aborted" ? "Recognition was interrupted" :
-        "Speech recognition error: " + event.error;
+        "Chrome Speech Recognition error: " + event.error;
       showStatus(detail + " — restarting recognition…");
       // Chrome normally fires onend after onerror. Force a stop so that even
       // errors that do not naturally close the session reach the restart path.
@@ -400,7 +420,7 @@
     };
     try {
       instance.start();
-      showStatus("Chrome Speech Recognition is listening. Pause 2.5 seconds after each sentence.");
+      showStatus("Chrome Speech Recognition started. Speak now; audio and speech detection will be shown here.");
     } catch (error) {
       showStatus("Could not start browser speech recognition: " + (error?.message || "retrying") + ".");
       clearTimeout(restartTimer);
