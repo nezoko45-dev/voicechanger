@@ -2,7 +2,7 @@
   if (window.__pocketWebWatchdogInstalled) return;
   window.__pocketWebWatchdogInstalled = true;
 
-  let recognition = null, listening = false, busy = false, restartTimer = 0, flushTimer = 0;
+  let recognition = null, listening = false, busy = false, phrasePending = false, restartTimer = 0, flushTimer = 0;
   let finalBuffer = "", lastFinal = "", lastFinalAt = 0;
   const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
   const panel = document.createElement("div");
@@ -124,7 +124,12 @@
       try { await watchdog("/watchdog/minimize"); } catch {}
     } finally {
       busy=false;
-      if(listening) startRecognition();
+      phrasePending=false;
+      finalBuffer="";
+      if(listening) {
+        clearTimeout(restartTimer);
+        restartTimer=setTimeout(startRecognition,250);
+      }
     }
   }
   function startRecognition() {
@@ -134,7 +139,8 @@
     try {
       recognition=new SR();
       recognition.lang="en-US";
-      recognition.continuous=true;
+      // Each utterance gets its own browser recognition session.
+      recognition.continuous=false;
       recognition.interimResults=true;
       recognition.maxAlternatives=1;
       recognition.onstart=()=>say("Listening — speak when ready");
@@ -150,17 +156,19 @@
           clearTimeout(flushTimer);
           flushTimer=setTimeout(()=>{
             const phrase=finalBuffer.trim(); finalBuffer="";
-            if(!phrase) return;
+            if(!phrase) { phrasePending=false; return; }
             const now=Date.now();
-            if(phrase===lastFinal && now-lastFinalAt<1800) return;
+            if(phrase===lastFinal && now-lastFinalAt<1800) { phrasePending=false; return; }
             lastFinal=phrase; lastFinalAt=now;
+            phrasePending=true;
             try { recognition?.stop(); } catch {}
             processPhrase(phrase);
           },850);
         } else if(interim) say("Hearing: "+interim);
       };
       recognition.onend=()=>{
-        if(listening && !busy) {
+        // Avoid restarting while a sentence is queued or its audio is playing.
+        if(listening && !busy && !phrasePending && !finalBuffer.trim()) {
           clearTimeout(restartTimer);
           restartTimer=setTimeout(startRecognition,350);
         }
@@ -176,7 +184,7 @@
     catch(e) { listening=false; startButton.disabled=false; say("Watchdog: "+e.message); }
   });
   stopButton.addEventListener("click",()=>{
-    listening=false; busy=false; clearTimeout(flushTimer); clearTimeout(restartTimer);
+    listening=false; busy=false; phrasePending=false; finalBuffer=""; clearTimeout(flushTimer); clearTimeout(restartTimer);
     try { recognition?.stop(); } catch {}
     startButton.disabled=false; stopButton.disabled=true; say("Stopped");
   });
