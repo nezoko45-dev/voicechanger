@@ -11,26 +11,54 @@ sealed class OfflineSpeech : IDisposable
 {
     const string ModelUrl = "https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip";
     readonly string modelDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CAISpeechBridge", "vosk-model");
+    readonly object gate = new();
     Model? model;
     VoskRecognizer? recognizer;
     WaveInEvent? input;
     public event Action<string>? Phrase;
     public event Action<string>? Status;
-    public bool IsListening => input != null;
+    public bool IsListening { get { lock(gate) return input != null; } }
 
     public async Task StartAsync()
     {
-        if (input != null) return;
+        lock(gate) { if(input != null) return; }
         Status?.Invoke("Preparing offline speech model… (first run downloads ~40 MB)");
         await EnsureModelAsync();
-        model ??= new Model(modelDir);
-        recognizer = new VoskRecognizer(model, 16000f);
-        recognizer.SetWords(false);
-        input = new WaveInEvent { WaveFormat = new WaveFormat(16000, 16, 1), BufferMilliseconds = 100 };
-        input.DataAvailable += OnAudio;
-        input.RecordingStopped += (_,__) => Status?.Invoke("Offline microphone stopped.");
-        input.StartRecording();
-        Status?.Invoke("Listening offline — Vosk");
+        lock(gate) { if(input != null) return; model ??= new Model(modelDir); }
+        var newRecognizer = new VoskRecognizer(model!, 16000f);
+        newRecognizer.SetWords(false);
+        var newInput = new WaveInEvent { WaveFormat = new WaveFormat(16000, 16, 1), BufferMilliseconds = 100 };
+        newInput.DataAvailable += (_,e) => OnAudio(newRecognizer,e);
+        newInput.RecordingStopped += (_,e) =>
+        {
+            bool unexpected;
+            lock(gate)
+            {
+                unexpected = ReferenceEquals(input,newInput);
+                if(unexpected) { input=null; if(ReferenceEquals(recognizer,newRecognizer)) recognizer=null; }
+            }
+            if(e.Exception != null) Status?.Invoke("Microphone stopped unexpectedly: "+e.Exception.Message);
+            else Status?.Invoke("Offline microphone stopped.");
+            if(unexpected) { try { newInput.Dispose(); } catch{} try { newRecognizer.Dispose(); } catch{} }
+        };
+        lock(gate)
+        {
+            if(input != null) { newInput.Dispose(); newRecognizer.Dispose(); return; }
+            input=newInput; recognizer=newRecognizer;
+        }
+        try
+        {
+            newInput.StartRecording();
+            Status?.Invoke("Listening offline — Vosk");
+        }
+        catch(Exception ex)
+        {
+            lock(gate) { if(ReferenceEquals(input,newInput)) input=null; if(ReferenceEquals(recognizer,newRecognizer)) recognizer=null; }
+            try { newInput.DataAvailable -= (_,__)=>{}; newInput.Dispose(); } catch{}
+            try { newRecognizer.Dispose(); } catch{}
+            Status?.Invoke("Could not start microphone: "+ex.Message);
+            throw;
+        }
     }
     async Task EnsureModelAsync()
     {
@@ -42,11 +70,20 @@ sealed class OfflineSpeech : IDisposable
         string root=Directory.GetDirectories(temp).FirstOrDefault()??throw new Exception("Vosk model archive is empty");
         if(Directory.Exists(modelDir))Directory.Delete(modelDir,true);Directory.Move(root,modelDir);Directory.Delete(temp,true);File.Delete(zip);
     }
-    void OnAudio(object? sender,WaveInEventArgs e)
+    void OnAudio(VoskRecognizer activeRecognizer,WaveInEventArgs e)
     {
-        try{if(recognizer==null)return;if(recognizer.AcceptWaveform(e.Buffer,e.BytesRecorded)){var json=JsonDocument.Parse(recognizer.Result());var text=json.RootElement.GetProperty("text").GetString();if(!string.IsNullOrWhiteSpace(text))Phrase?.Invoke(text.Trim());}}
+        try{lock(gate){if(!ReferenceEquals(recognizer,activeRecognizer))return;}if(activeRecognizer.AcceptWaveform(e.Buffer,e.BytesRecorded)){var json=JsonDocument.Parse(activeRecognizer.Result());var text=json.RootElement.GetProperty("text").GetString();if(!string.IsNullOrWhiteSpace(text))Phrase?.Invoke(text.Trim());}}
         catch(Exception ex){Status?.Invoke("Offline recognition error: "+ex.Message);}
     }
-    public void Stop(){if(input==null)return;var w=input;input=null;w.DataAvailable-=OnAudio;try{w.StopRecording();}catch{}w.Dispose();recognizer?.Dispose();recognizer=null;Status?.Invoke("Offline dictation stopped.");}
-    public void Dispose(){Stop();model?.Dispose();model=null;}
+    public void Stop()
+    {
+        WaveInEvent? w; VoskRecognizer? r;
+        lock(gate){w=input;input=null;r=recognizer;recognizer=null;}
+        if(w==null)return;
+        try{w.StopRecording();}catch{}
+        try{w.Dispose();}catch{}
+        try{r?.Dispose();}catch{}
+        Status?.Invoke("Offline dictation stopped.");
+    }
+    public void Dispose(){Stop();lock(gate){model?.Dispose();model=null;}}
 }
