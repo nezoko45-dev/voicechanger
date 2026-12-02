@@ -52,9 +52,6 @@
       emit("FINAL", { text });
       // The controller stops this audio session for generation/playback and
       // creates a fresh KaldiRecognizer when listening resumes.
-      resetting = true;
-      emit("FINAL", { text });
-    });
     });
     next.on("partialresult", message => {
       if (!active || resetting || next !== recognizer) return;
