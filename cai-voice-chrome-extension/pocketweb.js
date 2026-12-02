@@ -1,6 +1,6 @@
 (() => {
-  if (window.__pocketWebWatchdogInstalled) return;
-  window.__pocketWebWatchdogInstalled = true;
+  if (window.__pocketWebVoiceLoopInstalled) return;
+  window.__pocketWebVoiceLoopInstalled = true;
 
   let recognition = null, listening = false, busy = false, phrasePending = false, restartTimer = 0, flushTimer = 0, restartAttempts = 0;
   let finalBuffer = "", interimBuffer = "", lastFinal = "", lastFinalAt = 0;
