@@ -147,7 +147,7 @@
       say('Playback finished • clearing previous sentence…');
       if(!await clearText())throw Error('Playback finished, but could not return to the text editor. Return to the editor and press Start again.');
       say('Ready for the next sentence.');
-    }catch(e){say('Automation: '+(e?.message||String(e)));if(/not found|could not|did not|timed out/i.test(e?.message||''))listening=false}
+    }catch(e){say('Automation: '+(e?.message||String(e))+' • microphone will resume automatically');}
     finally{busy=false;if(listening)schedule(850);else{startBtn.disabled=false;stopBtn.disabled=true}}
   }
   function schedule(ms){clearTimeout(restartTimer);if(listening&&!busy)restartTimer=setTimeout(startRecognition,ms)}
@@ -172,14 +172,14 @@
         phraseTimer=setTimeout(()=>{if(listening&&recognition===s){say('Sentence captured • processing…');try{s.stop()}catch{}}},1100);
       }
     };
-    s.onerror=ev=>{if(!['no-speech','aborted'].includes(ev.error))say('Chrome microphone: '+ev.error+' • reconnecting…')};
+    s.onerror=ev=>{if(!['no-speech','aborted'].includes(ev.error))say('Chrome microphone: '+ev.error+' • restarting recognition…');};
     s.onend=()=>{
       if(recognition===s)recognition=null;
       clearTimeout(phraseTimer);
       const phrase=transcript.trim();transcript='';
       if(!listening||busy)return;
       if(phrase)runPhrase(phrase);
-      else schedule(Math.min(4500,650*Math.pow(1.5,retryCount++)));
+      else {say('Recognition ended • restarting microphone…');schedule(Math.min(1800,350*Math.pow(1.35,retryCount++)));}
     };
     try{s.start()}catch(e){if(recognition===s)recognition=null;say('Could not start microphone: '+e.message);schedule(1500)}
   }
