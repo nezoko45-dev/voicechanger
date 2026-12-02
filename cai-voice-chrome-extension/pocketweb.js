@@ -53,9 +53,10 @@
         .find(el => visible(el) && /generate\s*speech/i.test((el.innerText || el.getAttribute("aria-label") || "").trim()));
       if (!generate) throw new Error("Generate Speech button not found.");
       if (generate.disabled) throw new Error("Generate Speech is disabled. Check the reference voice and permission checkbox.");
+      const generateBottom = generate.getBoundingClientRect().bottom;
       generate.click();
-      say("Speech generating… waiting for the Result button.");
-      const resultButton = await waitForResultButton(180000);
+      say("Speech generating… waiting for the generated audio play control.");
+      const resultButton = await waitForResultButton(180000, generateBottom);
       if (!resultButton) throw new Error("Speech generation finished or timed out, but the Result button did not appear.");
       resultButton.click();
       say("Result button clicked. Restarting Chrome microphone…");
@@ -95,7 +96,19 @@
     return style.visibility !== "hidden" && style.display !== "none" && Number(style.opacity || 1) > 0;
   }
 
-  function findResultControl() {
+  function findResultControl(minTop = -Infinity) {
+    // PocketWebTools' generated-result play button uses this exact SVG play-triangle path.
+    // Restrict it to controls below Generate Speech so the reference-voice player is not clicked.
+    const playPathPrefix = "M5.25 5.653c0-.856.917-1.398 1.667-.986";
+    const playButton = deepElements(document, "button").find(el =>
+      isVisibleAndEnabled(el) &&
+      el.getBoundingClientRect().top > minTop &&
+      [...el.querySelectorAll("svg path")].some(path =>
+        (path.getAttribute("d") || "").startsWith(playPathPrefix)
+      )
+    );
+    if (playButton) return playButton;
+
     const selector = 'button,a,[role="button"],[role="tab"],input[type="button"],input[type="submit"],[onclick],[tabindex]';
     const candidates = deepElements(document, selector);
     const exact = candidates.find(el =>
@@ -124,11 +137,11 @@
     return null;
   }
 
-  async function waitForResultButton(timeoutMs) {
+  async function waitForResultButton(timeoutMs, minTop = -Infinity) {
     const deadline = Date.now() + timeoutMs;
     let lastDebug = "";
     while (Date.now() < deadline) {
-      const result = findResultControl();
+      const result = findResultControl(minTop);
       if (result) return result;
       const visibleLabels = deepElements(document, 'button,a,[role="button"],[role="tab"]')
         .filter(isVisibleAndEnabled)
