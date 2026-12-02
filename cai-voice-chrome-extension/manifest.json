@@ -1,24 +1,16 @@
 {
   "manifest_version": 3,
-  "name": "PocketWebTools Voice Loop",
-  "version": "1.3.0",
-  "description": "Standalone dictation and Voice Cloning automation. No localhost bridge or native messaging required.",
-  "permissions": [],
-  "host_permissions": [
-    "https://pocketweb.tools/*",
-    "https://*.pocketweb.tools/*"
-  ],
-  "content_scripts": [
-    {
-      "matches": [
-        "https://pocketweb.tools/*",
-        "https://*.pocketweb.tools/*"
-      ],
-      "js": ["pocketweb.js"],
-      "run_at": "document_idle"
-    }
-  ],
-  "action": {
-    "default_title": "PocketWebTools Voice Loop"
-  }
+  "name": "PocketWebTools Chrome Speech",
+  "version": "2.0.0",
+  "description": "Uses Chrome's built-in speech recognition and sends completed sentences to PocketWebVoice.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA2hlcXpq/5VDRQzNAOG4aoB7pIthEqiYDM4eMHHbY9dP3U3ERPh8CmSwuD2ETfkFEpvyg0m6xWGoE9xXzCTYfH3Y0bFg/Rg/Z3bcsg8WRucdVc/3pGErDk0N+5BmSwUUdlTk7YGR9gwnqZ9oxhbCFj+RcfI0XfQx7NMUZBa+4s2tUckrK2ofOuNc8yc3wHcpgF3uNTV9Vi2SC7BBFZDFiJze/kml21rIs9ae/9vInmRelHYL2Y8ZRapM/bPrIScTS1k40Sm0KM7iYv4f8405wWvBgyKDP4XcCn8C6hGXAp/W+4+/lAKAK/Cxv3/vqwI+j/ri254ciANNaak1ZN3K4MQIDAQAB",
+  "permissions": ["nativeMessaging"],
+  "host_permissions": ["https://pocketweb.tools/*", "https://*.pocketweb.tools/*"],
+  "background": { "service_worker": "background.js" },
+  "content_scripts": [{
+    "matches": ["https://pocketweb.tools/*", "https://*.pocketweb.tools/*"],
+    "js": ["pocketweb.js"],
+    "run_at": "document_idle"
+  }],
+  "action": { "default_title": "PocketWebTools Chrome Speech" }
 }
