@@ -49,20 +49,11 @@
       if (!text) return;
       resetting = true;
       emit("FINAL", { text });
-      // Reset Vosk's decoding state for the next sentence while retaining the
-      // already-loaded acoustic model and live microphone/audio pipeline.
-      Promise.resolve().then(async () => {
-        try {
-          const replacement = await makeRecognizer();
-          if (!active) { try { replacement.remove?.(); } catch {} return; }
-          recognizer = replacement;
-          resetting = false;
-          emit("STATUS", { ready: true, message: "Vosk recognizer reset — listening for the next sentence." });
-        } catch (error) {
-          resetting = false;
-          emit("ERROR", { message: error?.message || String(error) });
-        }
-      });
+      // The controller stops this audio session for generation/playback and
+      // creates a fresh KaldiRecognizer when listening resumes.
+      resetting = true;
+      emit("FINAL", { text });
+    });
     });
     next.on("partialresult", message => {
       if (!active || resetting || next !== recognizer) return;
@@ -88,6 +79,7 @@
   async function start() {
     if (active) return;
     active = true;
+    resetting = false;
     try {
       emit("STATUS", { message: "Loading Vosk WASM and the English model (first download is about 40 MB)…" });
       const Vosk = await loadLibrary();
