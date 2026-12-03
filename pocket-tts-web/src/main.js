@@ -109,7 +109,7 @@ async function loadVoskModel() {
 
     // Keep the last four decoder hypotheses. Words shared by the latest
     // three are treated as stable; the newest changing tail remains provisional.
-    partialSnapshots.push(partial.split(/\\s+/));
+    partialSnapshots.push(partial.split(/\s+/));
     if (partialSnapshots.length > 4) partialSnapshots.shift();
     const window = partialSnapshots.slice(-3);
     let stableCount = 0;
@@ -121,15 +121,15 @@ async function loadVoskModel() {
       }
     }
     const stable = window.length >= 2 ? window[0].slice(0, stableCount) : [];
-    const visible = [...pendingSentenceParts, [...stable, ...partial.split(/\\s+/).slice(stableCount)].join(" ")].filter(Boolean).join(" ");
+    const visible = [...pendingSentenceParts, [...stable, ...partial.split(/\s+/).slice(stableCount)].join(" ")].filter(Boolean).join(" ");
     $("transcript").textContent = visible || partial;
     $("textInput").value = visible || partial;
     $("textInput").dispatchEvent(new Event("input", { bubbles: true }));
   });
 
   function appendWithoutOverlap(existing, next) {
-    const a = cleanText(existing).split(/\\s+/).filter(Boolean);
-    const b = cleanText(next).split(/\\s+/).filter(Boolean);
+    const a = cleanText(existing).split(/\s+/).filter(Boolean);
+    const b = cleanText(next).split(/\s+/).filter(Boolean);
     const max = Math.min(a.length, b.length);
     let overlap = 0;
     for (let n = 1; n <= max; n++) {
