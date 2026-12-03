@@ -119,6 +119,57 @@ $("recordVoice").addEventListener("click", async () => {
   }
 });
 
+
+async function refreshOutputDevices() {
+  const select = $("outputDevice");
+  const previous = select.value || "default";
+  if (!navigator.mediaDevices?.enumerateDevices) {
+    setStatus("outputStatus", "This browser does not support audio device selection.");
+    return;
+  }
+  try {
+    const devices = await navigator.mediaDevices.enumerateDevices();
+    const outputs = devices.filter(device => device.kind === "audiooutput");
+    select.innerHTML = "";
+    const defaultOption = document.createElement("option");
+    defaultOption.value = "default";
+    defaultOption.textContent = "Default output device";
+    select.appendChild(defaultOption);
+    outputs.forEach((device, index) => {
+      if (device.deviceId === "default") return;
+      const option = document.createElement("option");
+      option.value = device.deviceId;
+      option.textContent = device.label || "Output device " + (index + 1);
+      select.appendChild(option);
+    });
+    if ([...select.options].some(option => option.value === previous)) select.value = previous;
+    setStatus("outputStatus", outputs.length > 1
+      ? outputs.length + " output devices found. Select one for cloned speech."
+      : "Using the browser's default output. Connect another device and press Refresh to list it.");
+  } catch (error) {
+    setStatus("outputStatus", "Could not list output devices: " + error.message);
+  }
+}
+$("refreshOutputs").addEventListener("click", refreshOutputDevices);
+$("outputDevice").addEventListener("change", async () => {
+  const audio = $("audioPlayer");
+  if (typeof audio.setSinkId !== "function") {
+    setStatus("outputStatus", "Output selection requires a browser that supports setSinkId (Chrome desktop does).");
+    return;
+  }
+  try {
+    await audio.setSinkId($("outputDevice").value);
+    const selected = $("outputDevice").selectedOptions[0]?.textContent || "selected device";
+    setStatus("outputStatus", "Cloned speech will play through: " + selected);
+    log("Audio output changed to: " + selected);
+  } catch (error) {
+    setStatus("outputStatus", "Could not switch output: " + error.message);
+    log("Output device error: " + error.message);
+  }
+});
+navigator.mediaDevices?.addEventListener?.("devicechange", refreshOutputDevices);
+refreshOutputDevices();
+
 async function speak(text) {
   const sentence = cleanText(text);
   if (!sentence || !tts || !voiceRef || isSpeaking) return;
@@ -187,6 +238,7 @@ async function startMicCapture() {
     micStream = await navigator.mediaDevices.getUserMedia({
       audio: { echoCancellation: true, noiseSuppression: true, channelCount: 1 }
     });
+    await refreshOutputDevices();
     audioContext = new AudioContext({ sampleRate: 16000 });
     await audioContext.resume();
     recognizer = new voskModel.KaldiRecognizer();
