@@ -636,10 +636,9 @@ async function speak(text, inputSpeechWindowMs = 0, inputWordTimings = []) {
     const audioDuration = metrics.audioDuration || totalSamples / tts.sampleRate;
     const alignment = alignGeneratedAudioToInputWords(completeSentenceAudio, inputWordTimings, sentence, tts.sampleRate);
     const playbackAudio = alignment.audio;
-    const matchedRate = alignment.alignedWords
-      ? 1
-      : (inputSpeechWindowMs > 0 && Number.isFinite(audioDuration / (inputSpeechWindowMs / 1000))
-        ? audioDuration / (inputSpeechWindowMs / 1000) : 1);
+    // Keep Pocket TTS at its native playback speed and pitch.
+    // Input word timing still controls local alignment and pauses when available.
+    const matchedRate = 1;
     playbackPlayer.stop();
     const outputBuffer = playbackContext.createBuffer(1, playbackAudio.length, tts.sampleRate);
     outputBuffer.copyToChannel(playbackAudio, 0);
@@ -650,7 +649,7 @@ async function speak(text, inputSpeechWindowMs = 0, inputWordTimings = []) {
     setBadge("listenBadge", "Playing complete sentence…", true);
     setStatus("loopStatus", alignment.alignedWords
       ? "Sentence generated. Aligning " + alignment.alignedWords + " word boundaries and original pauses from your microphone…"
-      : "Sentence generated. Matching your measured microphone duration at " + matchedRate.toFixed(3) + "x…");
+      : "Sentence generated. Playing at Pocket TTS's original speed and pitch…");
     await new Promise((resolve, reject) => {
       sentenceSource.onended = resolve;
       try { sentenceSource.start(); } catch (error) { reject(error); }
@@ -661,10 +660,10 @@ async function speak(text, inputSpeechWindowMs = 0, inputWordTimings = []) {
     const rtf = metrics.rtfx ? metrics.rtfx.toFixed(2) : (audioDuration > 0 && synthesisMs > 0 ? (audioDuration / (synthesisMs / 1000)).toFixed(2) : "—");
     const paceLabel = alignment.alignedWords
       ? alignment.alignedWords + " input word boundaries aligned · " + alignment.sourceSpanMs + " ms source span"
-      : (inputSpeechWindowMs > 0 ? matchedRate.toFixed(3) + "x duration match · word timings unavailable" : "normal pace (manual text)");
+      : "original Pocket TTS speed and pitch · word timings unavailable";
     setStatus("latencyStatus", "Pocket TTS synthesis · " + synthesisMs + " ms model time · " + wallMs + " ms total · " + audioDuration.toFixed(1) + "s audio · " + rtf + "x real-time · " + paceLabel);
     setStatus("loopStatus", "Finished playing the complete sentence. Ready for the next phrase.");
-    log("Pocket TTS generated " + sentenceChunks.length + " internal chunks, combined into ONE playback buffer (" + audioDuration.toFixed(1) + "s). Local word alignment: " + alignment.alignedWords + " words; source span " + alignment.sourceSpanMs + " ms; fallback duration factor " + matchedRate.toFixed(3) + "x.");
+    log("Pocket TTS generated " + sentenceChunks.length + " internal chunks, combined into ONE playback buffer (" + audioDuration.toFixed(1) + "s). Local word alignment: " + alignment.alignedWords + " words; source span " + alignment.sourceSpanMs + " ms; playback rate fixed at 1.000x (native speed and pitch).");
   } catch (error) {
     setStatus("loopStatus", "Full-sentence playback failed: " + error.message);
     log("TTS full-sentence error: " + error.name + ": " + error.message);
