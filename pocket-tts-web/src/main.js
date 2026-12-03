@@ -234,7 +234,9 @@ $("startListening").addEventListener("click", async () => {
     // Unlock the TTS AudioContext directly inside the user's click.
     // Later Vosk result events are not browser user gestures, so waiting
     // until speak() to resume can leave playback permanently suspended.
-    await player?.resume();
+    const unlockContext = new (window.AudioContext || window.webkitAudioContext)();
+    await unlockContext.resume();
+    await unlockContext.close();
     wantedListening = true;
     enableControls();
     await startMicCapture();
