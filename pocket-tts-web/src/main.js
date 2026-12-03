@@ -174,7 +174,7 @@ async function loadVoskModel() {
     // Brief pauses between clauses are merged; punctuation closes the sentence sooner.
     if (sentenceFlushTimer) clearTimeout(sentenceFlushTimer);
     const hasSentenceEnd = /[.!?]$/.test(phrase);
-    sentenceFlushTimer = setTimeout(flushRecognizedSentence, hasSentenceEnd ? 260 : 680);
+    sentenceFlushTimer = setTimeout(flushRecognizedSentence, hasSentenceEnd ? 100 : 260);
     setStatus("loopStatus", "Building a complete sentence from Vosk results…");
   });
   progress("Vosk model ready", 100);
@@ -498,7 +498,9 @@ async function speak(text) {
   const shouldResume = wantedListening;
   isSpeaking = true;
   if (liveMicStream) stopLiveMicPlayback();
-  if (shouldResume) await stopMicCapture();
+  // Keep the microphone capture graph alive during TTS playback.
+  // The Vosk callback ignores input while isSpeaking is true, so this avoids
+  // closing and recreating the 16 kHz AudioContext for every reply.
 
   $("speakText").disabled = true;
   $("startListening").disabled = true;
@@ -558,8 +560,11 @@ async function speak(text) {
     isSpeaking = false;
     $("speakText").disabled = false;
     if (shouldResume && wantedListening) {
-      await new Promise(resolve => setTimeout(resolve, 100));
-      await startMicCapture();
+      // Recognition is already running; it resumes accepting audio as soon as
+      // isSpeaking becomes false.
+      setBadge("listenBadge", "Listening · Vosk", true);
+      setStatus("loopStatus", "Ready for your next sentence.");
+      enableControls();
     } else {
       setBadge("listenBadge", "Stopped");
       enableControls();
