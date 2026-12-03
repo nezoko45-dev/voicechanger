@@ -299,37 +299,69 @@ async function cloneReference(file) {
     setStatus("voiceStatus", "Load the engines before cloning a voice.");
     return;
   }
-  setStatus("voiceStatus", "Checking recording…");
+
+  $("cloneVoice").disabled = true;
+  voiceRef = null;
+  setBadge("voiceBadge", "Preparing reference…");
+  setStatus("voiceStatus", "Decoding " + file.name + "…");
   let context = null;
+  let mono = null;
+
   try {
-    const buffer = await file.arrayBuffer();
+    if (!file.size) throw new Error("The selected audio file is empty.");
     const AudioContextClass = window.AudioContext || window.webkitAudioContext;
     if (!AudioContextClass) throw new Error("This browser does not support audio decoding.");
+
     context = new AudioContextClass();
+    const buffer = await file.arrayBuffer();
     const decoded = await context.decodeAudioData(buffer);
     const duration = decoded.duration;
-    if (duration < 3 || duration > 10) throw new Error("Reference audio must be between 3 and 10 seconds. This clip is " + duration.toFixed(1) + " seconds.");
-    const mono = new Float32Array(decoded.length);
-    for (let channel = 0; channel < decoded.numberOfChannels; channel++) {
-      const data = decoded.getChannelData(channel);
-      for (let i = 0; i < data.length; i++) mono[i] += data[i] / decoded.numberOfChannels;
+    if (!Number.isFinite(duration) || duration < 1) {
+      throw new Error("Reference audio must contain at least 1 second of speech.");
     }
-    setStatus("voiceStatus", "Cloning voice from " + file.name + "…");
-    voiceRef = await tts.cloneVoice(mono, { inputSampleRate: decoded.sampleRate, name: "my-reference-voice" });
+
+    // Keep the encoder input bounded to avoid a large temporary allocation.
+    // Pocket TTS accepts any sample rate; a clean 3–10 second clip is ideal.
+    const secondsToUse = Math.min(duration, 10);
+    const samplesToUse = Math.min(decoded.length, Math.floor(secondsToUse * decoded.sampleRate));
+    if (decoded.numberOfChannels === 1) {
+      // Reuse the decoded mono channel instead of allocating another full copy.
+      mono = decoded.getChannelData(0).subarray(0, samplesToUse);
+    } else {
+      mono = new Float32Array(samplesToUse);
+      for (let channel = 0; channel < decoded.numberOfChannels; channel++) {
+        const data = decoded.getChannelData(channel);
+        const gain = 1 / decoded.numberOfChannels;
+        for (let i = 0; i < samplesToUse; i++) mono[i] += data[i] * gain;
+      }
+    }
+
+    // The decoder is no longer needed during the much heavier neural encoder pass.
+    try { await context.close(); } catch {}
+    context = null;
+
+    setBadge("voiceBadge", "Cloning…", true);
+    setStatus("voiceStatus", "Cloning voice from " + file.name + " (" + (samplesToUse / decoded.sampleRate).toFixed(1) + " seconds)…");
+    const sampleRate = decoded.sampleRate;
+    const reference = await tts.cloneVoice(mono, { inputSampleRate: sampleRate, name: "my-reference-voice" });
+    mono = null;
+    voiceRef = reference;
     setBadge("voiceBadge", "Voice cloned", true);
-    setStatus("voiceStatus", "Voice ready from " + file.name + " (" + duration.toFixed(1) + " seconds).");
-    enableControls();
-    log("Voice clone ready: " + file.name);
+    setStatus("voiceStatus", "Voice ready from " + file.name + ". You can now speak or test the cloned voice.");
+    log("Voice clone ready: " + file.name + " (" + (samplesToUse / sampleRate).toFixed(1) + "s at " + sampleRate + " Hz).");
   } catch (error) {
+    mono = null;
     voiceRef = null;
     setBadge("voiceBadge", "Clone failed");
-    setStatus("voiceStatus", "Voice clone failed: " + error.message);
-    log("Voice clone error: " + error.name + ": " + error.message);
-    enableControls();
+    const message = error?.message || String(error) || "Unknown cloning error";
+    setStatus("voiceStatus", "Voice clone failed: " + message);
+    log("Voice clone error: " + (error?.name || "Error") + ": " + message + (error?.stack ? " | " + error.stack.split("\\n").slice(0, 3).join(" | ") : ""));
   } finally {
     if (context && context.state !== "closed") {
       try { await context.close(); } catch {}
     }
+    enableControls();
+    $("cloneVoice").disabled = !tts || !selectedVoiceFile;
   }
 }
 $("voiceFile").addEventListener("change", (event) => {
