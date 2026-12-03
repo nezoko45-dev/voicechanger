@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#111827"><title>Chatterbox Echo Agent</title>
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <main class="shell">
+    <header><div class="eyebrow">LOCAL BROWSER VOICE AGENT</div><h1>Chatterbox <span>Echo</span></h1><p>Vosk listens. Chatterbox speaks. Your audio stays in your browser.</p></header>
+    <section class="panel">
+      <div class="statusline"><span id="dot" class="dot"></span><strong id="status">Ready to initialize</strong></div>
+      <div class="meter"><div id="progress"></div></div>
+      <p id="detail" class="muted">Load the models first. The initial download is large.</p>
+      <button id="load">1. Load voice engine</button>
+      <label class="filelabel">2. Choose a reference voice WAV <input id="voice" type="file" accept="audio/wav,audio/x-wav"></label>
+      <div id="voiceName" class="muted small">A reference WAV is required for Chatterbox speaker conditioning.</div>
+      <div class="actions"><button id="start" disabled>Start listening</button><button id="stop" class="secondary" disabled>Stop</button></div>
+      <div class="transcript"><div class="eyebrow">LATEST RECOGNIZED SENTENCE</div><p id="heard">Waiting for speech…</p></div>
+      <div class="transcript"><div class="eyebrow">AGENT</div><p id="spoken">No playback yet.</p></div>
+    </section>
+    <footer>Chrome / Edge • HTTPS required for microphone • WebGPU required for Chatterbox • Vosk runs in WebAssembly</footer>
+  </main>
+  <script type="module" src="./app.js"></script>
+</body></html>
