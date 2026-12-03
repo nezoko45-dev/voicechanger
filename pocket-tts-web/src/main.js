@@ -441,3 +441,6 @@ window.addEventListener("beforeunload", () => {
   if (lastAudioUrl) URL.revokeObjectURL(lastAudioUrl);
 });
 enableControls();
+
+// Populate device choices on page load; Chrome may reveal friendly labels after permission.
+refreshInputDevices();
