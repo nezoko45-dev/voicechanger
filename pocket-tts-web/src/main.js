@@ -1,4 +1,4 @@
-import { PocketTTS, StreamingPlayer, chunksToWavBlob, resampleLinear } from "pocket-tts-js";
+import { PocketTTS, chunksToWavBlob, resampleLinear } from "pocket-tts-js";
 
 const $ = (id) => document.getElementById(id);
 const log = (message) => { $("log").textContent += "\n" + message; $("log").scrollTop = $("log").scrollHeight; };
@@ -6,7 +6,7 @@ const setStatus = (id, message) => { $(id).textContent = message; };
 const setBadge = (id, message, ready = false) => { $(id).textContent = message; $(id).classList.toggle("ready", ready); };
 
 const VOSK_MODEL_URL = "https://ccoreilly.github.io/vosk-browser/models/vosk-model-small-en-us-0.15.tar.gz";
-let tts = null, voskModel = null, recognizer = null, voiceRef = null, lastAudioUrl = null, streamPlayer = null;
+let tts = null, voskModel = null, recognizer = null, voiceRef = null, lastAudioUrl = null;
 let micStream = null, audioContext = null, sourceNode = null, processorNode = null;
 let wantedListening = false, isSpeaking = false, isRecordingReference = false, referenceRecorder = null;
 let referenceChunks = [];
@@ -188,31 +188,42 @@ async function speak(text) {
   setStatus("loopStatus", "Generating and playing the cloned voice…");
   try {
     const audioChunks = [];
-    if (!streamPlayer) streamPlayer = new StreamingPlayer({ sampleRate: tts.sampleRate, primeSeconds: 0.12 });
-    await streamPlayer.resume();
-    streamPlayer.reset();
-    setStatus("loopStatus", "Generating and streaming cloned speech to your selected output…");
     const metrics = await tts.generate(sentence, {
       voice: voiceRef,
-      onChunk: (audio, meta) => {
-        const copy = audio.slice();
-        audioChunks.push(copy);
-        streamPlayer.play(copy, meta);
-      }
+      onChunk: (audio) => audioChunks.push(audio.slice())
     });
     if (!audioChunks.length) throw new Error("Pocket TTS returned no audio chunks.");
-    streamPlayer.flush();
     const wavBlob = chunksToWavBlob(audioChunks, tts.sampleRate);
     const audioElement = $("audioPlayer");
     if (lastAudioUrl) URL.revokeObjectURL(lastAudioUrl);
     lastAudioUrl = URL.createObjectURL(wavBlob);
+    audioElement.pause();
     audioElement.src = lastAudioUrl;
     audioElement.load();
-    setStatus("loopStatus", "Playing cloned speech (" + metrics.audioDuration.toFixed(1) + "s) through the selected output…");
-    log("Generated " + audioChunks.length + " chunks (" + metrics.audioDuration.toFixed(1) + "s); streamed through Web Audio.");
-    await new Promise(resolve => setTimeout(resolve, Math.ceil(metrics.audioDuration * 1000) + 180));
+    audioElement.volume = 1;
+    audioElement.muted = false;
+    if (audioElement.setSinkId && $("outputDevice").value !== "default") await audioElement.setSinkId($("outputDevice").value);
+    setStatus("loopStatus", "Generated " + metrics.audioDuration.toFixed(1) + "s of speech. Starting Chrome audio playback…");
+    log("Generated " + audioChunks.length + " chunks (" + metrics.audioDuration.toFixed(1) + "s); playing through the native HTML audio player.");
+    try {
+      await audioElement.play();
+    } catch (playError) {
+      audioElement.controls = true;
+      setStatus("loopStatus", "Chrome blocked automatic playback. Press Play in the audio player below. " + playError.message);
+      log("HTML audio play() blocked: " + playError.name + ": " + playError.message);
+      throw playError;
+    }
+    setStatus("loopStatus", "Playing cloned speech through Chrome native audio…");
+    await new Promise((resolve, reject) => {
+      const cleanup = () => { audioElement.removeEventListener("ended", done); audioElement.removeEventListener("error", failed); };
+      const done = () => { cleanup(); resolve(); };
+      const failed = () => { cleanup(); reject(audioElement.error || new Error("HTML audio playback failed.")); };
+      audioElement.addEventListener("ended", done, { once: true });
+      audioElement.addEventListener("error", failed, { once: true });
+      if (audioElement.ended) done();
+    });
     setStatus("loopStatus", "Playback finished.");
-    log("Playback schedule completed: " + sentence);
+    log("Chrome audio playback ended: " + sentence);
   } catch (error) {
     setStatus("loopStatus", "Speech generation failed: " + error.message);
     log("TTS error: " + error.message);
@@ -230,8 +241,6 @@ async function speak(text) {
 }
 $("speakText").addEventListener("click", async () => {
   try {
-    if (!streamPlayer && tts) streamPlayer = new StreamingPlayer({ sampleRate: tts.sampleRate, primeSeconds: 0.12 });
-    if (streamPlayer) { await streamPlayer.resume(); if (typeof streamPlayer.audioContext?.setSinkId === "function") await streamPlayer.audioContext.setSinkId($("outputDevice").value); }
     await speak($("textInput").value);
   } catch (error) { setStatus("loopStatus", "Audio could not start: " + error.message); log("Audio player error: " + error.message); }
 });
@@ -287,12 +296,6 @@ async function stopMicCapture() {
 $("startListening").addEventListener("click", async () => {
   if (!voiceRef || !voskModel) return;
   try {
-    // Unlock the TTS AudioContext directly inside the user's click.
-    // Later Vosk result events are not browser user gestures, so waiting
-    // until speak() to resume can leave playback permanently suspended.
-    if (!streamPlayer) streamPlayer = new StreamingPlayer({ sampleRate: tts.sampleRate, primeSeconds: 0.12 });
-    await streamPlayer.resume();
-    if (typeof streamPlayer.audioContext?.setSinkId === "function") await streamPlayer.audioContext.setSinkId($("outputDevice").value);
     wantedListening = true;
     enableControls();
     await startMicCapture();
@@ -317,7 +320,6 @@ window.addEventListener("beforeunload", () => {
   wantedListening = false;
   if (voskModel) voskModel.terminate();
   if (tts) tts.destroy();
-  if (streamPlayer) streamPlayer.destroy();
   if (lastAudioUrl) URL.revokeObjectURL(lastAudioUrl);
 });
 enableControls();
