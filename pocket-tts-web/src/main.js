@@ -8,7 +8,7 @@ const setBadge = (id, message, ready = false) => { $(id).textContent = message; 
 
 let tts = null, voskModel = null, recognizer = null, recognitionAudioContext = null, recognitionProcessor = null, recognitionSource = null, recognitionMute = null, voiceRef = null, selectedVoiceFile = null, lastAudioUrl = null, micPermissionStream = null, micMonitorContext = null, micMonitorTimer = null, liveMicStream = null, modelObjectUrl = null;
 
-let wantedListening = false, isSpeaking = false, isRecordingReference = false, referenceRecorder = null;
+let wantedListening = false, isSpeaking = false, isRecordingReference = false, referenceRecorder = null, voskLoadPromise = null;
 let playbackContext = null, playbackDestination = null, playbackPlayer = null, playbackReady = false;
 let referenceChunks = [];
 // Rolling multi-hypothesis tracker: stabilize words across successive Vosk partials.
@@ -73,7 +73,7 @@ function progress(label, pct) {
   if (pct != null) $("progressBar").style.width = Math.max(0, Math.min(100, pct)) + "%";
 }
 function enableControls() {
-  const ready = !!tts && !!voskModel;
+  const ready = !!tts && !!voiceRef;
   $("voiceFile").disabled = !ready;
   $("cloneVoice").disabled = !ready || !selectedVoiceFile;
   $("recordVoice").disabled = !ready;
@@ -86,6 +86,11 @@ function cleanText(text) { return String(text || "").trim().replace(/\s+/g, " ")
 
 async function loadVoskModel() {
   if (voskModel) return;
+  if (voskLoadPromise) return voskLoadPromise;
+  voskLoadPromise = loadVoskModelInternal();
+  try { await voskLoadPromise; } finally { voskLoadPromise = null; }
+}
+async function loadVoskModelInternal() {
   if (!window.Vosk?.createModel) throw new Error("Vosk browser engine did not load. Refresh the page and try again.");
   const modelUrl = "https://huggingface.co/pwndl11/vosk-model-small-en-us-0.15/resolve/main/model.tar.gz?download=true";
   const cacheKey = "pocket-echo-vosk-small-en-us-015";
@@ -253,6 +258,7 @@ async function loadVoskModel() {
   progress("Vosk model ready", 100);
 }
 async function loadEngines() {
+  if (tts) { log("Pocket TTS is already loaded; Vosk loads only when Start Listening is pressed."); return; }
   $("loadEngines").disabled = true;
   $("progressBar").style.width = "0%";
   try {
@@ -271,11 +277,10 @@ async function loadEngines() {
         progress(info.status, null);
       }
     });
-    await loadVoskModel();
-    setBadge("engineBadge", "Pocket TTS + Vosk ready", true);
-    setStatus("engineStatus", "Pocket TTS voice cloning and offline Vosk dictation are ready. Add a reference voice to continue.");
-    progress("Both engines ready", 100);
-    log("Pocket TTS loaded for cloned speech. Vosk loaded for local offline speech recognition.");
+    setBadge("engineBadge", "Pocket TTS ready", true);
+    setStatus("engineStatus", "Pocket TTS is ready. Vosk will load only when you press Start Listening, reducing startup memory use.");
+    progress("Pocket TTS ready · Vosk deferred", 100);
+    log("Pocket TTS loaded. Vosk loading deferred until Start Listening to reduce peak memory use.");
   } catch (error) {
     log("Engine load failed: " + error.message);
     setStatus("engineStatus", "Load failed: " + error.message);
@@ -720,7 +725,7 @@ $("speakText").addEventListener("click", async () => {
 async function startMicCapture() {
   if (!wantedListening || isSpeaking || recognitionProcessor) return;
   if (!voskModel || !recognizer) {
-    setStatus("loopStatus", "Vosk is not loaded yet. Press Load engines first.");
+    setStatus("loopStatus", "Vosk is not loaded yet. Start Listening will load it automatically.");
     return;
   }
   try {
@@ -783,6 +788,7 @@ $("startListening").addEventListener("click", async () => {
   $("transcript").textContent = "Requesting microphone…";
   setStatus("loopStatus", "Requesting microphone permission and checking the input device…");
   try {
+    await loadVoskModel();
     await ensureStreamingOutput();
     if (!micPermissionStream || micPermissionStream.getAudioTracks().every(track => track.readyState !== "live")) {
       const selectedMic = $("inputDevice")?.value;
