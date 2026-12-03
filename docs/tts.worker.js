@@ -1,5 +1,39 @@
-import { ChatterboxModel, AutoProcessor, Tensor } from 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.0.0-next.2';
-const MODEL_ID='onnx-community/chatterbox-ONNX';let model=null,processor=null,speaker=null;
-function reportProgress(p={}){const raw=Number(p.progress);const fraction=Number.isFinite(raw)?Math.max(0,Math.min(1,raw>1?raw/100:raw)):null;self.postMessage({type:'progress',progress:fraction,stage:p.status==='progress_total'?'Downloading Chatterbox model':p.status==='done'?'File downloaded; preparing model components':'Downloading Chatterbox file',file:p.file||p.name||''});}
-async function load(data={}){const device=data.device||'webgpu';const dtype=device==='wasm'?{embed_tokens:'fp32',speech_encoder:'fp32',language_model:'q4',conditional_decoder:'fp32'}:{embed_tokens:'fp32',speech_encoder:'fp32',language_model:'q4f16',conditional_decoder:'fp32'};self.postMessage({type:'stage',stage:'Loading text processor…'});processor=await AutoProcessor.from_pretrained(MODEL_ID,{progress_callback:reportProgress});self.postMessage({type:'stage',stage:device==='webgpu'?'Creating WebGPU model sessions…':'Creating CPU/WASM model sessions (fallback)…'});model=await ChatterboxModel.from_pretrained(MODEL_ID,{device,dtype,progress_callback:reportProgress});self.postMessage({type:'stage',stage:device.toUpperCase()+' model sessions created.'});}
-self.onmessage=async e=>{const {id,type,data}=e.data;try{if(type==='load'){await load(data);self.postMessage({id,type:'complete'});}else if(type==='speaker'){if(!model)throw Error('Model not loaded');const pcm=new Float32Array(data.audioData);const tensor=new Tensor('float32',pcm,[1,pcm.length]);speaker=await model.encode_speech(tensor);self.postMessage({id,type:'complete'});}else if(type==='generate'){if(!model||!processor||!speaker)throw Error('Load the model and reference voice first');const inputs=await processor._call(data.text);const waveform=await model.generate({...inputs,...speaker,exaggeration:0.5,max_new_tokens:256});const src=waveform.data;const buffer=src.buffer.slice(src.byteOffset,src.byteOffset+src.byteLength);self.postMessage({id,type:'complete',waveform:buffer},[buffer]);}else throw Error('Unknown request: '+type);}catch(err){self.postMessage({id,type:'error',message:err.message||String(err)});}};
+import { pipeline } from 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.0.0-next.2';
+
+const MODEL_ID = 'onnx-community/KittenTTS-Nano-v0.8-ONNX';
+let tts = null;
+
+function reportProgress(p = {}) {
+  const raw = Number(p.progress);
+  const fraction = Number.isFinite(raw) ? Math.max(0, Math.min(1, raw > 1 ? raw / 100 : raw)) : null;
+  self.postMessage({
+    type: 'progress',
+    progress: fraction,
+    stage: p.status === 'progress' || p.status === 'progress_total' ? 'Downloading Kitten Nano' : p.status === 'done' ? 'File downloaded; preparing Kitten Nano' : 'Loading Kitten Nano',
+    file: p.file || p.name || ''
+  });
+}
+
+self.onmessage = async (e) => {
+  const { id, type, data } = e.data;
+  try {
+    if (type === 'load') {
+      self.postMessage({ type: 'stage', stage: 'Loading Kitten TTS Nano (15M parameters)…' });
+      tts = await pipeline('text-to-speech', MODEL_ID, {
+        progress_callback: reportProgress,
+        device: 'wasm'
+      });
+      self.postMessage({ id, type: 'complete', sampleRate: 24000 });
+    } else if (type === 'generate') {
+      if (!tts) throw new Error('Kitten Nano is not loaded');
+      const result = await tts(data.text);
+      const audio = result.audio instanceof Float32Array ? result.audio : new Float32Array(result.audio);
+      const buffer = audio.buffer.slice(audio.byteOffset, audio.byteOffset + audio.byteLength);
+      self.postMessage({ id, type: 'complete', waveform: buffer, sampleRate: result.sampling_rate || 24000 }, [buffer]);
+    } else {
+      throw new Error('Unknown request: ' + type);
+    }
+  } catch (err) {
+    self.postMessage({ id, type: 'error', message: err.message || String(err), stack: err.stack });
+  }
+};
