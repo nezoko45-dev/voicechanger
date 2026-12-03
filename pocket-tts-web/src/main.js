@@ -1,12 +1,11 @@
-import { PocketTTS, chunksToWavBlob, resampleLinear } from "pocket-tts-js";
+import { PocketTTS, chunksToWavBlob } from "pocket-tts-js";
 
 const $ = (id) => document.getElementById(id);
 const log = (message) => { $("log").textContent += "\n" + message; $("log").scrollTop = $("log").scrollHeight; };
 const setStatus = (id, message) => { $(id).textContent = message; };
 const setBadge = (id, message, ready = false) => { $(id).textContent = message; $(id).classList.toggle("ready", ready); };
 
-const VOSK_MODEL_URL = "https://ccoreilly.github.io/vosk-browser/models/vosk-model-small-en-us-0.15.tar.gz";
-let tts = null, recognizer = null, voiceRef = null, lastAudioUrl = null;
+let tts = null, recognizer = null, voiceRef = null, lastAudioUrl = null, micPermissionStream = null;
 
 let wantedListening = false, isSpeaking = false, isRecordingReference = false, referenceRecorder = null;
 let referenceChunks = [];
@@ -253,8 +252,11 @@ async function startMicCapture() {
     recognizer.interimResults = true;
     recognizer.maxAlternatives = 1;
     recognizer.onstart = () => {
+      const track = micPermissionStream?.getAudioTracks?.()[0];
+      const micName = track?.label ? " (" + track.label + ")" : "";
       setBadge("listenBadge", "Listening", true);
-      setStatus("loopStatus", "Chrome is listening. Speak a sentence…");
+      setStatus("loopStatus", "Microphone is active" + micName + ". Speak a sentence…");
+      log("Recognition started" + micName + ".");
     };
     recognizer.onresult = async (event) => {
       let interim = "";
@@ -286,10 +288,15 @@ async function startMicCapture() {
         setBadge("listenBadge", "Microphone blocked");
         setStatus("loopStatus", "Microphone permission was blocked. Allow microphone access for this GitHub Pages site in Chrome site settings.");
         enableControls();
+      } else if (event.error === "audio-capture") {
+        wantedListening = false;
+        setBadge("listenBadge", "No microphone audio");
+        setStatus("loopStatus", "Chrome cannot capture microphone audio. Check Windows input device and Chrome site microphone settings.");
+        enableControls();
       } else if (event.error === "no-speech") {
-        setStatus("loopStatus", "No speech detected. Still listening…");
+        setStatus("loopStatus", "No speech reached Chrome. Check the selected Windows microphone and its input level. Still listening…");
       } else if (event.error === "network") {
-        setStatus("loopStatus", "Chrome speech service reported a network error. Retrying…");
+        setStatus("loopStatus", "Chrome's online speech recognition service failed (network error). Check connection/VPN/firewall; recognition cannot transcribe until that service responds.");
       }
     };
     recognizer.onend = () => {
@@ -324,19 +331,42 @@ async function stopMicCapture() {
 $("startListening").addEventListener("click", async () => {
   if (!voiceRef) return;
   wantedListening = true;
-  $("transcript").textContent = "Waiting for speech…";
-  enableControls();
-  await startMicCapture();
+  $("startListening").disabled = true;
+  $("transcript").textContent = "Requesting microphone…";
+  setStatus("loopStatus", "Requesting microphone permission and checking the input device…");
+  try {
+    if (!micPermissionStream || micPermissionStream.getAudioTracks().every(track => track.readyState !== "live")) {
+      micPermissionStream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: true }
+      });
+    }
+    const track = micPermissionStream.getAudioTracks()[0];
+    if (!track) throw new Error("No audio input track was returned.");
+    log("Microphone permission granted: " + (track.label || "input device") + "; state=" + track.readyState + ".");
+    $("transcript").textContent = "Microphone ready — waiting for speech…";
+    await startMicCapture();
+  } catch (error) {
+    wantedListening = false;
+    if (micPermissionStream) micPermissionStream.getTracks().forEach(track => track.stop());
+    micPermissionStream = null;
+    setBadge("listenBadge", "Microphone error");
+    setStatus("loopStatus", "Could not open microphone: " + error.name + ": " + error.message + ". Check Chrome site settings → Microphone and Windows Settings → Privacy & security → Microphone.");
+    log("getUserMedia failed: " + error.name + ": " + error.message);
+    enableControls();
+  }
 });
 $("stopListening").addEventListener("click", async () => {
   wantedListening = false;
   await stopMicCapture();
+  if (micPermissionStream) micPermissionStream.getTracks().forEach(track => track.stop());
+  micPermissionStream = null;
   setBadge("listenBadge", "Stopped");
   setStatus("loopStatus", "Listening stopped.");
   enableControls();
 });
 window.addEventListener("beforeunload", () => {
   wantedListening = false;
+  if (micPermissionStream) micPermissionStream.getTracks().forEach(track => track.stop());
   if (tts) tts.destroy();
   if (lastAudioUrl) URL.revokeObjectURL(lastAudioUrl);
 });
