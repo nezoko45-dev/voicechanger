@@ -643,7 +643,9 @@ window.addEventListener("beforeunload", () => {
   if (recognizer) { try { recognizer.remove(); } catch {} }
   if (voskModel) { try { voskModel.terminate(); } catch {} }
   if (modelObjectUrl) URL.revokeObjectURL(modelObjectUrl);
-  if (playbackPlayer) { try { playbackPlayer.destroy(); } catch {} }\n  if (playbackContext && playbackContext.state !== "closed") { try { playbackContext.close(); } catch {} }\n  if (tts) tts.destroy();
+  if (playbackPlayer) { try { playbackPlayer.destroy(); } catch {} }
+  if (playbackContext && playbackContext.state !== "closed") { try { playbackContext.close(); } catch {} }
+  if (tts) tts.destroy();
   if (liveMicStream) liveMicStream.getTracks().forEach(track => track.stop());
   if (lastAudioUrl) URL.revokeObjectURL(lastAudioUrl);
 });
