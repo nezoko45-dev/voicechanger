@@ -54,7 +54,7 @@
         <button id="startListening" class="primary" disabled>Start listening</button>
         <button id="stopListening" class="danger" disabled>Stop</button>
       </div>
-      <div class="mic-input-picker"><label class="field-label" for="inputDevice">MICROPHONE INPUT</label><div class="output-device-row"><select id="inputDevice"><option value="">System default microphone</option></select><button id="refreshInputs" class="secondary" type="button">Refresh</button></div><p id="micInputStatus" class="muted">Choose the input to monitor. IMPORTANT: Chrome speech recognition uses the Windows default recording device, not this dropdown. Set Windows default input to Voicemeeter Output (B1), or Voicemeeter AUX Output (B2) if using B2. In Voicemeeter, enable the matching B1/B2 button on your microphone strip.</p><div class="mic-meter-track"><div id="micLevel"></div></div></div>
+      <div class="mic-input-picker"><label class="field-label" for="inputDevice">MICROPHONE INPUT</label><div class="output-device-row"><select id="inputDevice"><option value="">System default microphone</option></select><button id="refreshInputs" class="secondary" type="button">Refresh</button></div><p id="micInputStatus" class="muted">Vosk listens to the microphone selected here. For Voicemeeter, select Voicemeeter Output (B1) or Voicemeeter AUX Output (B2), and enable the matching bus on your microphone strip.</p><div class="mic-meter-track"><div id="micLevel"></div></div></div>
       <div class="live-transcript"><span class="live-dot"></span><div><small>LIVE TRANSCRIPTION</small><p id="transcript">Waiting for microphone...</p></div></div>
       <div class="audio-output"><label for="audioPlayer">LIVE MIC / TTS AUDIO PLAYER</label><label class="output-device-label" for="outputDevice">AUDIO OUTPUT DEVICE</label><div class="output-device-row"><select id="outputDevice"><option value="default">Default output device</option></select><button id="refreshOutputs" class="secondary" type="button">Refresh</button></div><p id="outputStatus" class="muted">Choose where the cloned voice should play. Device names appear after microphone permission is granted.</p><audio id="audioPlayer" controls preload="metadata"></audio><p class="muted">Use “Play mic live” to send your microphone straight through this player with near-zero processing delay, or use Pocket TTS for generated voice playback.</p></div>
       <p id="loopStatus" class="status-line" role="status">After each finished phrase, playback runs and listening resumes.</p>
@@ -64,7 +64,7 @@
       <summary>Diagnostics</summary>
       <pre id="log" aria-live="polite">Pocket Echo ready.</pre>
     </details>
-    <footer>Runs in Chrome over HTTPS · Pocket TTS model assets load on demand · Dictation requires microphone permission and an active internet connection</footer>
+    <footer>Runs in Chrome over HTTPS · Pocket TTS and Vosk run in the browser · dictation works offline after the Vosk model is cached</footer>
   </main>
   <script type="module" src="./src/main.js"></script>
 </body>
