@@ -1,4 +1,4 @@
-// Load the heavy TTS package only after the user clicks Load engines so the interface remains responsive.\nlet PocketTTS = null, StreamingPlayer = null;
+// Load the heavy TTS package only after the user clicks Load engines so the interface remains responsive.\nlet pocketTTSModule = null;
 
 const $ = (id) => document.getElementById(id);
 const log = (message) => { $("log").textContent += "\n" + message; $("log").scrollTop = $("log").scrollHeight; };
@@ -182,8 +182,10 @@ async function loadEngines() {
   $("progressBar").style.width = "0%";
   try {
     progress("Loading Pocket TTS model…", 0);
-    ({ PocketTTS, StreamingPlayer } = await import("pocket-tts-js"));
-    tts = new PocketTTS({ language: "english_2026-04", quantized: true, voiceCloning: true, cache: true });
+    pocketTTSModule = await import("pocket-tts-js");
+    if (typeof pocketTTSModule.PocketTTS !== "function") throw new Error("Pocket TTS package loaded, but its PocketTTS export is missing.");
+    if (typeof pocketTTSModule.StreamingPlayer !== "function") throw new Error("Pocket TTS package loaded, but its StreamingPlayer export is missing.");
+    tts = new pocketTTSModule.PocketTTS({ language: "english_2026-04", quantized: true, voiceCloning: true, cache: true });
     await tts.load((info) => {
       if (info.type === "progress" && info.total) {
         const pct = info.loaded / info.total * 100;
@@ -440,7 +442,7 @@ async function ensureStreamingOutput() {
   playbackContext = new AudioContextClass({ sampleRate: tts.sampleRate });
   await playbackContext.resume();
   playbackDestination = playbackContext.createMediaStreamDestination();
-  playbackPlayer = new StreamingPlayer({
+  playbackPlayer = new pocketTTSModule.StreamingPlayer({
     sampleRate: tts.sampleRate,
     audioContext: playbackContext,
     primeSeconds: 0.08,
