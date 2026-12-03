@@ -264,12 +264,18 @@ async function startMicCapture() {
         if (event.results[i].isFinal) finalText += (finalText ? " " : "") + part;
         else interim += (interim ? " " : "") + part;
       }
-      if (interim) $("transcript").textContent = interim;
+      // Keep the editable dictation field live, including interim words.
+      if (interim) {
+        $("transcript").textContent = interim;
+        $("textInput").value = interim;
+      }
       if (finalText && wantedListening && !isSpeaking) {
         const phrase = cleanText(finalText);
         $("transcript").textContent = phrase;
+        $("textInput").value = phrase;
+        $("textInput").dispatchEvent(new Event("input", { bubbles: true }));
         log("Chrome recognized: " + phrase);
-        try { recognizer.stop(); } catch {}
+        // speak() pauses recognition itself, then restarts it after playback.
         await speak(phrase);
       }
     };
