@@ -1,4 +1,4 @@
-import { PocketTTS, chunksToWavBlob } from "pocket-tts-js";
+import { PocketTTS, StreamingPlayer } from "pocket-tts-js";
 
 const $ = (id) => document.getElementById(id);
 const log = (message) => { $("log").textContent += "\n" + message; $("log").scrollTop = $("log").scrollHeight; };
@@ -372,61 +372,87 @@ async function speak(text) {
   if (!sentence || !tts || !voiceRef || isSpeaking) return;
   const shouldResume = wantedListening;
   isSpeaking = true;
-  // Switch the shared player cleanly from live microphone passthrough to cloned TTS.
   if (liveMicStream) stopLiveMicPlayback();
   if (shouldResume) await stopMicCapture();
+
   $("speakText").disabled = true;
   $("startListening").disabled = true;
-  setBadge("listenBadge", "Speaking…");
-  setStatus("loopStatus", "Generating and playing the cloned voice…");
+  setBadge("listenBadge", "Streaming voice…", true);
+  setStatus("loopStatus", "Pocket TTS is generating and playing audio chunks as they arrive…");
+
+  let streamContext = null;
+  let streamDestination = null;
+  let streamPlayer = null;
+  const audioElement = $("audioPlayer");
+
   try {
-    const audioChunks = [];
-    const metrics = await tts.generate(sentence, {
-      voice: voiceRef,
-      onChunk: (audio) => audioChunks.push(audio.slice())
+    // Route Pocket TTS's streaming PCM through a MediaStream so the native
+    // HTML audio element can still use setSinkId() for Voicemeeter/output selection.
+    streamContext = new AudioContext({ sampleRate: tts.sampleRate });
+    streamDestination = streamContext.createMediaStreamDestination();
+    streamPlayer = new StreamingPlayer({
+      sampleRate: tts.sampleRate,
+      audioContext: streamContext,
+      primeSeconds: 0.12,
+      leadSeconds: 0.035,
+      onUnderrun: (info) => log("Audio stream underrun #" + info.count + " (" + info.gapSeconds.toFixed(3) + "s).")
     });
-    if (!audioChunks.length) throw new Error("Pocket TTS returned no audio chunks.");
-    const wavBlob = chunksToWavBlob(audioChunks, tts.sampleRate);
-    const audioElement = $("audioPlayer");
+    await streamPlayer.resume();
+
+    // StreamingPlayer routes through its analyser; redirect that output from
+    // speakers to the MediaStreamAudioDestinationNode / HTML audio element.
+    streamPlayer.analyser.disconnect();
+    streamPlayer.analyser.connect(streamDestination);
+
     audioElement.pause();
-    audioElement.srcObject = null;
-    if (lastAudioUrl) URL.revokeObjectURL(lastAudioUrl);
-    lastAudioUrl = URL.createObjectURL(wavBlob);
-    audioElement.pause();
-    audioElement.src = lastAudioUrl;
-    audioElement.load();
+    audioElement.removeAttribute("src");
+    audioElement.srcObject = streamDestination.stream;
+    audioElement.controls = false;
     audioElement.volume = 1;
     audioElement.muted = false;
-    if (audioElement.setSinkId && $("outputDevice").value !== "default") await audioElement.setSinkId($("outputDevice").value);
-    setStatus("loopStatus", "Generated " + metrics.audioDuration.toFixed(1) + "s of speech. Starting Chrome audio playback…");
-    log("Generated " + audioChunks.length + " chunks (" + metrics.audioDuration.toFixed(1) + "s); playing through the native HTML audio player.");
-    try {
-      await audioElement.play();
-    } catch (playError) {
-      audioElement.controls = true;
-      setStatus("loopStatus", "Chrome blocked automatic playback. Press Play in the audio player below. " + playError.message);
-      log("HTML audio play() blocked: " + playError.name + ": " + playError.message);
-      throw playError;
+    if (audioElement.setSinkId && $("outputDevice").value !== "default") {
+      await audioElement.setSinkId($("outputDevice").value);
     }
-    setStatus("loopStatus", "Playing cloned speech through Chrome native audio…");
-    await new Promise((resolve, reject) => {
-      const cleanup = () => { audioElement.removeEventListener("ended", done); audioElement.removeEventListener("error", failed); };
-      const done = () => { cleanup(); resolve(); };
-      const failed = () => { cleanup(); reject(audioElement.error || new Error("HTML audio playback failed.")); };
-      audioElement.addEventListener("ended", done, { once: true });
-      audioElement.addEventListener("error", failed, { once: true });
-      if (audioElement.ended) done();
+    await audioElement.play();
+
+    const startedAt = performance.now();
+    const metrics = await tts.generate(sentence, {
+      voice: voiceRef,
+      onChunk: (audio, meta) => streamPlayer.play(audio, meta)
     });
-    setStatus("loopStatus", "Playback finished.");
-    log("Chrome audio playback ended: " + sentence);
+    streamPlayer.flush();
+
+    // The final PCM may still be queued after generation resolves. Wait for
+    // the scheduled audio clock, not for the MediaStream's ended event.
+    const scheduledEnd = streamPlayer._nextStartTime || streamContext.currentTime;
+    while (streamContext.state === "running" && streamContext.currentTime < scheduledEnd + 0.04) {
+      await new Promise(resolve => setTimeout(resolve, 25));
+    }
+
+    const elapsed = ((performance.now() - startedAt) / 1000).toFixed(2);
+    setStatus("loopStatus", "Finished " + metrics.audioDuration.toFixed(1) + "s of cloned speech. First audio played during generation.");
+    log("Pocket TTS streamed " + metrics.audioDuration.toFixed(1) + "s of audio in " + elapsed + "s.");
   } catch (error) {
-    setStatus("loopStatus", "Speech generation failed: " + error.message);
-    log("TTS error: " + error.message);
+    setStatus("loopStatus", "Streaming speech failed: " + error.message);
+    log("TTS streaming error: " + error.name + ": " + error.message);
+    throw error;
   } finally {
+    audioElement.pause();
+    audioElement.srcObject = null;
+    audioElement.controls = true;
+    if (streamDestination) {
+      streamDestination.stream.getTracks().forEach(track => track.stop());
+    }
+    if (streamPlayer) {
+      try { await streamPlayer.destroy(); } catch {}
+    }
+    if (streamContext && streamContext.state !== "closed") {
+      try { await streamContext.close(); } catch {}
+    }
     isSpeaking = false;
     $("speakText").disabled = false;
     if (shouldResume && wantedListening) {
-      await new Promise(resolve => setTimeout(resolve, 350));
+      await new Promise(resolve => setTimeout(resolve, 180));
       await startMicCapture();
     } else {
       setBadge("listenBadge", "Stopped");
