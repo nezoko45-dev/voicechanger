@@ -13,7 +13,7 @@ permissions:
   id-token: write
 
 concurrency:
-  group: "github-pages"
+  group: github-pages
   cancel-in-progress: true
 
 jobs:
@@ -25,12 +25,33 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Build Pocket Echo
+        working-directory: pocket-tts-web
+        run: |
+          npm install
+          npm run build
+
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5
-      - name: Upload Voice Dictator site
+
+      - name: Stage complete website
+        run: |
+          mkdir -p public
+          rsync -a --exclude='.git' --exclude='node_modules' --exclude='public' --exclude='pocket-tts-web/dist' ./ public/
+          mkdir -p public/pocket-tts-web
+          cp -R pocket-tts-web/dist/. public/pocket-tts-web/
+
+      - name: Upload website
         uses: actions/upload-pages-artifact@v3
         with:
-          path: .
+          path: public
+
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
