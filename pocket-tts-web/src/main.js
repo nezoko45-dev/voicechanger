@@ -468,8 +468,8 @@ async function ensureStreamingOutput() {
   playbackPlayer = new pocketTTSModule.StreamingPlayer({
     sampleRate: tts.sampleRate,
     audioContext: playbackContext,
-    primeSeconds: 0.08,
-    leadSeconds: 0.025,
+    primeSeconds: 0.45,
+    leadSeconds: 0.06,
     onUnderrun: (info) => {
       log("Audio stream underrun #" + info.count + " (" + info.gapSeconds.toFixed(3) + "s).");
       setStatus("latencyStatus", "Audio underrun detected · " + info.count + ". Increasing buffer may help.");
