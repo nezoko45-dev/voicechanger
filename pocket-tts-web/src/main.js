@@ -544,7 +544,8 @@ $("startListening").addEventListener("click", async () => {
   $("transcript").textContent = "Requesting microphone…";
   setStatus("loopStatus", "Requesting microphone permission and checking the input device…");
   try {
-    await ensureStreamingOutput();\n    if (!micPermissionStream || micPermissionStream.getAudioTracks().every(track => track.readyState !== "live")) {
+    await ensureStreamingOutput();
+    if (!micPermissionStream || micPermissionStream.getAudioTracks().every(track => track.readyState !== "live")) {
       const selectedMic = $("inputDevice")?.value;
       const audioConstraints = { echoCancellation: false, noiseSuppression: false, autoGainControl: true };
       if (selectedMic) audioConstraints.deviceId = { exact: selectedMic };
