@@ -1,4 +1,4 @@
-import { PocketTTS, StreamingPlayer } from "pocket-tts-js";
+// Load the heavy TTS package only after the user clicks Load engines. This keeps\n// the rest of the interface responsive if the TTS chunk fails to download.\nlet PocketTTS = null, StreamingPlayer = null;
 
 const $ = (id) => document.getElementById(id);
 const log = (message) => { $("log").textContent += "\n" + message; $("log").scrollTop = $("log").scrollHeight; };
