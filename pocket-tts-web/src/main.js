@@ -502,50 +502,57 @@ async function speak(text) {
 
   $("speakText").disabled = true;
   $("startListening").disabled = true;
-  setBadge("listenBadge", "Streaming voice…", true);
-  setStatus("loopStatus", "Pocket TTS is generating and streaming audio…");
+  setBadge("listenBadge", "Generating full sentence…", true);
+  setStatus("loopStatus", "Pocket TTS is generating the complete sentence before playback…");
 
   const audioElement = $("audioPlayer");
   const startedAt = performance.now();
-  let firstChunkAt = null;
   let metrics = null;
+  const sentenceChunks = [];
 
   try {
     await ensureStreamingOutput();
-    // Reuse the same AudioContext, MediaStream and player across utterances.
-    // Reset only the scheduling queue so each phrase starts with a fresh buffer.
-    playbackPlayer.reset();
-    if (audioElement.paused) await audioElement.play();
-
+    // Collect every generated chunk. Nothing is played until generation is complete.
     metrics = await tts.generate(sentence, {
       voice: voiceRef,
-      onChunk: (audio, meta) => {
-        if (firstChunkAt === null) {
-          firstChunkAt = performance.now();
-          const firstMs = Math.round(firstChunkAt - startedAt);
-          setStatus("latencyStatus", "First audio chunk · " + firstMs + " ms");
-        }
-        playbackPlayer.play(audio, meta);
+      onChunk: (audio) => {
+        if (audio && audio.length) sentenceChunks.push(new Float32Array(audio));
       }
     });
+
+    if (!sentenceChunks.length) throw new Error("Pocket TTS finished without producing audio.");
+
+    const totalSamples = sentenceChunks.reduce((sum, chunk) => sum + chunk.length, 0);
+    const completeSentenceAudio = new Float32Array(totalSamples);
+    let offset = 0;
+    for (const chunk of sentenceChunks) {
+      completeSentenceAudio.set(chunk, offset);
+      offset += chunk.length;
+    }
+
+    // One complete sentence = one playback buffer.
+    playbackPlayer.reset();
+    if (audioElement.paused) await audioElement.play();
+    playbackPlayer.play(completeSentenceAudio, { isLast: true });
     playbackPlayer.flush();
 
-    // Wait until queued audio has played before restarting recognition.
+    setBadge("listenBadge", "Playing complete sentence…", true);
+    setStatus("loopStatus", "Sentence generated. Playing the complete audio now…");
+
     const scheduledEnd = playbackPlayer._nextStartTime || playbackContext.currentTime;
-    while (playbackContext.state === "running" && playbackContext.currentTime < scheduledEnd + 0.035) {
-      await new Promise(resolve => setTimeout(resolve, 20));
+    while (playbackContext.state === "running" && playbackContext.currentTime < scheduledEnd + 0.04) {
+      await new Promise(resolve => setTimeout(resolve, 25));
     }
 
     const elapsedMs = Math.round(performance.now() - startedAt);
-    const firstMs = firstChunkAt === null ? null : Math.round(firstChunkAt - startedAt);
-    const rtf = metrics.audioDuration > 0 ? (elapsedMs / 1000 / metrics.audioDuration).toFixed(2) : "—";
-    const latencyText = firstMs === null ? "No audio chunks received" : "First audio " + firstMs + " ms · total " + elapsedMs + " ms · " + metrics.audioDuration.toFixed(1) + "s speech · real-time factor " + rtf + "x";
-    setStatus("latencyStatus", latencyText);
-    setStatus("loopStatus", "Finished speaking. Persistent audio engine is ready for the next phrase.");
-    log("Pocket TTS: first chunk " + (firstMs === null ? "not received" : firstMs + " ms") + "; generated " + metrics.audioDuration.toFixed(1) + "s speech in " + elapsedMs + " ms (RTF " + rtf + "x).");
+    const audioDuration = metrics.audioDuration || totalSamples / tts.sampleRate;
+    const rtf = audioDuration > 0 ? (elapsedMs / 1000 / audioDuration).toFixed(2) : "—";
+    setStatus("latencyStatus", "Full sentence ready · " + elapsedMs + " ms generation · " + audioDuration.toFixed(1) + "s audio · RTF " + rtf + "x");
+    setStatus("loopStatus", "Finished playing the complete sentence. Ready for the next phrase.");
+    log("Pocket TTS generated " + sentenceChunks.length + " internal chunks, combined into ONE playback buffer (" + audioDuration.toFixed(1) + "s).");
   } catch (error) {
-    setStatus("loopStatus", "Streaming speech failed: " + error.message);
-    log("TTS streaming error: " + error.name + ": " + error.message);
+    setStatus("loopStatus", "Full-sentence playback failed: " + error.message);
+    log("TTS full-sentence error: " + error.name + ": " + error.message);
     throw error;
   } finally {
     isSpeaking = false;
