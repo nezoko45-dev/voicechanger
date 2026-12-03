@@ -1,4 +1,4 @@
-import { PocketTTS, StreamingPlayer } from "pocket-tts-js";
+import { PocketTTS, chunksToWavBlob } from "pocket-tts-js";
 
 const $ = (id) => document.getElementById(id);
 const log = (message) => { $("log").textContent += "\n" + message; $("log").scrollTop = $("log").scrollHeight; };
@@ -6,7 +6,7 @@ const setStatus = (id, message) => { $(id).textContent = message; };
 const setBadge = (id, message, ready = false) => { $(id).textContent = message; $(id).classList.toggle("ready", ready); };
 
 const VOSK_MODEL_URL = "https://ccoreilly.github.io/vosk-browser/models/vosk-model-small-en-us-0.15.tar.gz";
-let tts = null, player = null, voskModel = null, recognizer = null, voiceRef = null;
+let tts = null, voskModel = null, recognizer = null, voiceRef = null, lastAudioUrl = null;
 let micStream = null, audioContext = null, sourceNode = null, processorNode = null;
 let wantedListening = false, isSpeaking = false, isRecordingReference = false, referenceRecorder = null;
 let referenceChunks = [];
@@ -41,7 +41,6 @@ async function loadEngines() {
         progress(info.status, null);
       }
     });
-    player = new StreamingPlayer({ sampleRate: tts.sampleRate });
     setStatus("engineStatus", "Pocket TTS ready. Loading Vosk speech recognition…");
     setBadge("engineBadge", "TTS ready · Vosk loading");
     progress("Loading Vosk English model (~40 MB)…", null);
@@ -131,21 +130,41 @@ async function speak(text) {
   setBadge("listenBadge", "Speaking…");
   setStatus("loopStatus", "Generating and playing the cloned voice…");
   try {
-    await player.resume();
-    player.reset();
-    const synthStartedAt = performance.now();
+    const audioChunks = [];
+    setStatus("loopStatus", "Generating cloned speech…");
     const metrics = await tts.generate(sentence, {
       voice: voiceRef,
-      onChunk: (audio, meta) => player.play(audio, meta)
+      onChunk: (audio) => audioChunks.push(audio.slice())
     });
-    player.flush();
-    // Wait until the scheduled audio has finished before reopening the microphone.
-    const remainingPlaybackMs = Math.max(0, metrics.audioDuration * 1000 - (performance.now() - synthStartedAt));
-    if (remainingPlaybackMs) await new Promise(resolve => setTimeout(resolve, remainingPlaybackMs + 180));
-    setStatus("loopStatus", "Playback finished.");
-    log("Spoke: " + sentence);
+    if (!audioChunks.length) throw new Error("Pocket TTS returned no audio chunks.");
+    const wavBlob = chunksToWavBlob(audioChunks, tts.sampleRate);
+    const audioElement = $("audioPlayer");
+    if (lastAudioUrl) URL.revokeObjectURL(lastAudioUrl);
+    lastAudioUrl = URL.createObjectURL(wavBlob);
+    audioElement.src = lastAudioUrl;
+    audioElement.load();
+    setStatus("loopStatus", "Speech ready (" + metrics.audioDuration.toFixed(1) + "s). Playing…");
+    log("Generated " + audioChunks.length + " audio chunks; WAV player loaded (" + metrics.audioDuration.toFixed(1) + "s).");
+    try {
+      await audioElement.play();
+      await new Promise((resolve, reject) => {
+        if (audioElement.ended) return resolve();
+        const onEnded = () => { cleanup(); resolve(); };
+        const onError = () => { cleanup(); reject(new Error("Audio player could not decode or play the generated WAV.")); };
+        const cleanup = () => {
+          audioElement.removeEventListener("ended", onEnded);
+          audioElement.removeEventListener("error", onError);
+        };
+        audioElement.addEventListener("ended", onEnded, { once: true });
+        audioElement.addEventListener("error", onError, { once: true });
+      });
+      setStatus("loopStatus", "Playback finished.");
+      log("Played: " + sentence);
+    } catch (playError) {
+      setStatus("loopStatus", "Audio is ready in the player below. Press its Play button. " + playError.message);
+      log("Autoplay blocked; use the audio player's Play button: " + playError.message);
+    }
   } catch (error) {
-    player.stop();
     setStatus("loopStatus", "Speech generation failed: " + error.message);
     log("TTS error: " + error.message);
   } finally {
@@ -240,6 +259,6 @@ window.addEventListener("beforeunload", () => {
   wantedListening = false;
   if (voskModel) voskModel.terminate();
   if (tts) tts.destroy();
-  if (player) player.destroy();
+  if (lastAudioUrl) URL.revokeObjectURL(lastAudioUrl);
 });
 enableControls();
