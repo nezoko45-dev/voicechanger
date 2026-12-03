@@ -5,7 +5,7 @@ const log = (message) => { $("log").textContent += "\n" + message; $("log").scro
 const setStatus = (id, message) => { $(id).textContent = message; };
 const setBadge = (id, message, ready = false) => { $(id).textContent = message; $(id).classList.toggle("ready", ready); };
 
-let tts = null, recognizer = null, voiceRef = null, lastAudioUrl = null, micPermissionStream = null;
+let tts = null, recognizer = null, voiceRef = null, lastAudioUrl = null, micPermissionStream = null, micMonitorContext = null, micMonitorTimer = null;
 
 let wantedListening = false, isSpeaking = false, isRecordingReference = false, referenceRecorder = null;
 let referenceChunks = [];
@@ -113,6 +113,67 @@ $("recordVoice").addEventListener("click", async () => {
   }
 });
 
+
+
+async function refreshInputDevices() {
+  const select = $("inputDevice");
+  if (!select || !navigator.mediaDevices?.enumerateDevices) return;
+  const previous = select.value;
+  try {
+    const devices = (await navigator.mediaDevices.enumerateDevices()).filter(device => device.kind === "audioinput");
+    select.innerHTML = "";
+    devices.forEach((device, index) => {
+      const option = document.createElement("option");
+      option.value = device.deviceId;
+      option.textContent = device.label || "Microphone " + (index + 1);
+      select.appendChild(option);
+    });
+    if ([...select.options].some(option => option.value === previous)) select.value = previous;
+    setStatus("micInputStatus", devices.length ? devices.length + " microphone input(s) found." : "No microphone inputs found.");
+  } catch (error) { setStatus("micInputStatus", "Could not list microphones: " + error.message); }
+}
+function stopMicMonitor() {
+  if (micMonitorTimer) clearInterval(micMonitorTimer);
+  micMonitorTimer = null;
+  if (micMonitorContext) micMonitorContext.close().catch(() => {});
+  micMonitorContext = null;
+  if ($("micLevel")) $("micLevel").style.width = "0%";
+}
+async function startMicMonitor(stream) {
+  stopMicMonitor();
+  const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+  if (!AudioContextClass) return;
+  micMonitorContext = new AudioContextClass();
+  await micMonitorContext.resume();
+  const source = micMonitorContext.createMediaStreamSource(stream);
+  const analyser = micMonitorContext.createAnalyser();
+  analyser.fftSize = 1024;
+  source.connect(analyser);
+  const samples = new Uint8Array(analyser.fftSize);
+  let lastSignal = Date.now(), warned = false;
+  micMonitorTimer = setInterval(() => {
+    analyser.getByteTimeDomainData(samples);
+    let sum = 0;
+    for (const sample of samples) { const v = (sample - 128) / 128; sum += v * v; }
+    const rms = Math.sqrt(sum / samples.length);
+    const pct = Math.min(100, Math.round(rms * 500));
+    $("micLevel").style.width = pct + "%";
+    if (rms > 0.012) {
+      lastSignal = Date.now(); warned = false;
+      setStatus("micInputStatus", "Microphone signal detected · input level " + pct + "%.");
+    } else if (Date.now() - lastSignal > 3500 && !warned && wantedListening) {
+      warned = true;
+      setStatus("micInputStatus", "Microphone is connected, but no sound is reaching it. Check the selected input and Windows input volume.");
+      log("Microphone signal is near zero.");
+    }
+  }, 150);
+}
+$("refreshInputs")?.addEventListener("click", refreshInputDevices);
+$("inputDevice")?.addEventListener("change", () => {
+  if (wantedListening) {
+    setStatus("loopStatus", "Input changed. Press Stop, then Start Listening to reconnect.");
+  }
+});
 
 async function refreshOutputDevices() {
   const select = $("outputDevice");
@@ -296,7 +357,10 @@ async function startMicCapture() {
       } else if (event.error === "no-speech") {
         setStatus("loopStatus", "No speech reached Chrome. Check the selected Windows microphone and its input level. Still listening…");
       } else if (event.error === "network") {
-        setStatus("loopStatus", "Chrome's online speech recognition service failed (network error). Check connection/VPN/firewall; recognition cannot transcribe until that service responds.");
+        wantedListening = false;
+        setBadge("listenBadge", "Speech service offline");
+        setStatus("loopStatus", "Chrome's online speech recognition service returned a network error. The mic may be working, but Chrome cannot transcribe until its speech service is reachable. Check internet, VPN, firewall, or browser restrictions.");
+        enableControls();
       }
     };
     recognizer.onend = () => {
@@ -336,9 +400,12 @@ $("startListening").addEventListener("click", async () => {
   setStatus("loopStatus", "Requesting microphone permission and checking the input device…");
   try {
     if (!micPermissionStream || micPermissionStream.getAudioTracks().every(track => track.readyState !== "live")) {
-      micPermissionStream = await navigator.mediaDevices.getUserMedia({
-        audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: true }
-      });
+      const selectedMic = $("inputDevice")?.value;
+      const audioConstraints = { echoCancellation: false, noiseSuppression: false, autoGainControl: true };
+      if (selectedMic) audioConstraints.deviceId = { exact: selectedMic };
+      micPermissionStream = await navigator.mediaDevices.getUserMedia({ audio: audioConstraints });
+      await refreshInputDevices();
+      await startMicMonitor(micPermissionStream);
     }
     const track = micPermissionStream.getAudioTracks()[0];
     if (!track) throw new Error("No audio input track was returned.");
@@ -360,6 +427,7 @@ $("stopListening").addEventListener("click", async () => {
   await stopMicCapture();
   if (micPermissionStream) micPermissionStream.getTracks().forEach(track => track.stop());
   micPermissionStream = null;
+  stopMicMonitor();
   setBadge("listenBadge", "Stopped");
   setStatus("loopStatus", "Listening stopped.");
   enableControls();
@@ -367,6 +435,7 @@ $("stopListening").addEventListener("click", async () => {
 window.addEventListener("beforeunload", () => {
   wantedListening = false;
   if (micPermissionStream) micPermissionStream.getTracks().forEach(track => track.stop());
+  stopMicMonitor();
   if (tts) tts.destroy();
   if (lastAudioUrl) URL.revokeObjectURL(lastAudioUrl);
 });
