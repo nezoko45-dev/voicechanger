@@ -1,4 +1,4 @@
-import { PocketTTS, StreamingPlayer, chunksToWavBlob } from "pocket-tts-js";
+import { PocketTTS, StreamingPlayer } from "pocket-tts-js";
 
 const $ = (id) => document.getElementById(id);
 const log = (message) => { $("log").textContent += "\n" + message; $("log").scrollTop = $("log").scrollHeight; };
@@ -133,11 +133,15 @@ async function speak(text) {
   try {
     await player.resume();
     player.reset();
-    await tts.generate(sentence, {
+    const synthStartedAt = performance.now();
+    const metrics = await tts.generate(sentence, {
       voice: voiceRef,
       onChunk: (audio, meta) => player.play(audio, meta)
     });
     player.flush();
+    // Wait until the scheduled audio has finished before reopening the microphone.
+    const remainingPlaybackMs = Math.max(0, metrics.audioDuration * 1000 - (performance.now() - synthStartedAt));
+    if (remainingPlaybackMs) await new Promise(resolve => setTimeout(resolve, remainingPlaybackMs + 180));
     setStatus("loopStatus", "Playback finished.");
     log("Spoke: " + sentence);
   } catch (error) {
