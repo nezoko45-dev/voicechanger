@@ -211,9 +211,22 @@ async function stopMicCapture() {
 }
 $("startListening").addEventListener("click", async () => {
   if (!voiceRef || !voskModel) return;
-  wantedListening = true;
-  enableControls();
-  await startMicCapture();
+  try {
+    // Unlock the TTS AudioContext directly inside the user's click.
+    // Later Vosk result events are not browser user gestures, so waiting
+    // until speak() to resume can leave playback permanently suspended.
+    await player?.resume();
+    wantedListening = true;
+    enableControls();
+    await startMicCapture();
+  } catch (error) {
+    wantedListening = false;
+    await stopMicCapture();
+    setBadge("listenBadge", "Audio error");
+    setStatus("loopStatus", "Could not start audio playback: " + error.message);
+    log("Audio start error: " + error.message);
+    enableControls();
+  }
 });
 $("stopListening").addEventListener("click", async () => {
   wantedListening = false;
