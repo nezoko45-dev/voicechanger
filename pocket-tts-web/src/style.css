@@ -3,3 +3,7 @@
 .audio-output{margin-top:18px;padding:15px;background:#0e1420;border:1px solid #283246;border-radius:12px}.audio-output label{display:block;font-size:9px;letter-spacing:1.5px;color:#858da5;font-weight:800;margin-bottom:10px}.audio-output audio{display:block;width:100%;height:42px}.audio-output .muted{margin:8px 0 0;font-size:11px}
 
 .output-device-label{display:block;font-size:9px;letter-spacing:1.5px;color:#858da5;font-weight:800;margin:0 0 9px}.output-device-row{display:flex;gap:8px;margin-bottom:8px}.output-device-row select{flex:1;min-width:0;background:#171f30;border:1px solid #3b4560;border-radius:10px;color:#e8eaff;padding:11px;font:inherit;font-size:12px}.output-device-row button{padding:10px 13px}.audio-output audio{margin-top:12px}
+
+.mic-input-picker{margin:14px 0;padding:12px;border:1px solid var(--line,#303747);border-radius:12px}
+.mic-meter-track{height:7px;margin-top:10px;border-radius:99px;background:#222a38;overflow:hidden}
+#micLevel{height:100%;width:0%;background:linear-gradient(90deg,#55d6be,#8bdc75);transition:width .12s}
