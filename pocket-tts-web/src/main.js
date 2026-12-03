@@ -29,7 +29,7 @@ function cleanText(text) { return String(text || "").trim().replace(/\s+/g, " ")
 async function loadVoskModel() {
   if (voskModel) return;
   if (!window.Vosk?.createModel) throw new Error("Vosk browser engine did not load. Refresh the page and try again.");
-  const modelUrl = "https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.tar.gz";
+  const modelUrl = "https://huggingface.co/pwndl11/vosk-model-small-en-us-0.15/resolve/main/model.tar.gz?download=true";
   const cacheKey = "pocket-echo-vosk-small-en-us-015";
   let modelBlob = null;
   try {
@@ -50,8 +50,13 @@ async function loadVoskModel() {
   if (!modelBlob) {
     progress("Downloading Vosk English model…", 0);
     setStatus("engineStatus", "Downloading Vosk small English model. First download is about 40 MB; keep this tab open.");
-    const response = await fetch(modelUrl, { cache: "force-cache" });
-    if (!response.ok || !response.body) throw new Error("Vosk model download failed (HTTP " + response.status + ").");
+    let response;
+    try {
+      response = await fetch(modelUrl, { cache: "force-cache", mode: "cors" });
+    } catch (networkError) {
+      throw new Error("Could not reach the Vosk model mirror. " + networkError.message + " Check the connection or try again; the model is hosted on Hugging Face now.");
+    }
+    if (!response.ok || !response.body) throw new Error("Vosk model mirror returned HTTP " + response.status + ".");
     const total = Number(response.headers.get("content-length")) || 0;
     const reader = response.body.getReader();
     const chunks = [];
