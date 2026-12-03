@@ -18,7 +18,7 @@
 
     <section class="hero">
       <div class="hero-copy">
-        <p class="eyebrow">POCKET TTS + VOSK</p>
+        <p class="eyebrow">POCKET TTS + CHROME SPEECH</p>
         <h2>Your voice.<br><span>Your words. Echoed back.</span></h2>
         <p>Clone a voice from a short recording, then let Pocket Echo listen, recognize each finished sentence, and speak it back automatically.</p>
       </div>
@@ -27,7 +27,7 @@
 
     <section class="panel">
       <div class="section-heading"><div><p class="eyebrow">01 / ENGINE SETUP</p><h3>Load the engines</h3></div><span id="engineBadge" class="badge">Not loaded</span></div>
-      <p class="muted">The first load downloads the quantized Pocket TTS model and the small English Vosk model. Your browser caches the TTS files for later visits.</p>
+      <p class="muted">The first load downloads the quantized Pocket TTS model. Dictation uses Chrome's built-in speech recognition; no separate speech model download is needed.</p>
       <button id="loadEngines" class="primary">Load engines</button>
       <div class="progress-wrap"><div class="progress-track"><div id="progressBar"></div></div><div class="progress-meta"><span id="progressLabel">Waiting to start</span><span id="progressPct">0%</span></div></div>
       <p id="engineStatus" class="status-line" role="status">Ready when you are.</p>
@@ -61,7 +61,7 @@
       <summary>Diagnostics</summary>
       <pre id="log" aria-live="polite">Pocket Echo ready.</pre>
     </details>
-    <footer>Runs in Chrome over HTTPS · Pocket TTS model assets load on demand · First model download may take a few minutes</footer>
+    <footer>Runs in Chrome over HTTPS · Pocket TTS model assets load on demand · Dictation requires microphone permission and an active internet connection</footer>
   </main>
   <script type="module" src="./src/main.js"></script>
 </body>
