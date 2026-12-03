@@ -13,6 +13,7 @@ let playbackContext = null, playbackDestination = null, playbackPlayer = null, p
 let referenceChunks = [];
 // Rolling multi-hypothesis tracker: stabilize words across successive Vosk partials.
 let partialSnapshots = [], pendingSentenceParts = [], sentenceFlushTimer = null;
+let utteranceStartedAt = 0, lastSpeechAt = 0;
 
 function progress(label, pct) {
   $("progressLabel").textContent = label;
@@ -144,6 +145,9 @@ async function loadVoskModel() {
     if (sentenceFlushTimer) clearTimeout(sentenceFlushTimer);
     sentenceFlushTimer = null;
     const sentence = cleanText(pendingSentenceParts.join(" "));
+    const speechWindowMs = utteranceStartedAt && lastSpeechAt ? Math.max(250, lastSpeechAt - utteranceStartedAt + 256) : 0;
+    utteranceStartedAt = 0;
+    lastSpeechAt = 0;
     pendingSentenceParts = [];
     partialSnapshots = [];
     if (!sentence || !wantedListening || isSpeaking) return;
@@ -153,7 +157,7 @@ async function loadVoskModel() {
     log("Vosk assembled sentence: " + sentence);
     if (voiceRef) {
       setStatus("loopStatus", "Sentence assembled from stable Vosk results. Generating Pocket TTS…");
-      try { await speak(sentence); }
+      try { await speak(sentence, speechWindowMs); }
       catch (error) { log("Sentence playback failed: " + error.message); }
     } else {
       setStatus("loopStatus", "Vosk assembled a complete phrase. Add a reference voice for automatic playback.");
@@ -494,7 +498,24 @@ async function ensureStreamingOutput() {
   log("Persistent low-latency audio output initialized; it will be reused between phrases.");
 }
 
-async function speak(text) {
+function makeSentenceWav(audio, sampleRate) {
+  const buffer = new ArrayBuffer(44 + audio.length * 2);
+  const view = new DataView(buffer);
+  const write = (offset, value) => { for (let i = 0; i < value.length; i++) view.setUint8(offset + i, value.charCodeAt(i)); };
+  write(0, "RIFF"); view.setUint32(4, 36 + audio.length * 2, true);
+  write(8, "WAVE"); write(12, "fmt "); view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true); view.setUint16(22, 1, true);
+  view.setUint32(24, sampleRate, true); view.setUint32(28, sampleRate * 2, true);
+  view.setUint16(32, 2, true); view.setUint16(34, 16, true);
+  write(36, "data"); view.setUint32(40, audio.length * 2, true);
+  for (let i = 0, offset = 44; i < audio.length; i++, offset += 2) {
+    const sample = Math.max(-1, Math.min(1, audio[i]));
+    view.setInt16(offset, sample < 0 ? sample * 0x8000 : sample * 0x7fff, true);
+  }
+  return new Blob([buffer], { type: "audio/wav" });
+}
+
+async function speak(text, inputSpeechWindowMs = 0) {
   const sentence = cleanText(text);
   if (!sentence || !tts || !voiceRef || isSpeaking) return;
   const shouldResume = wantedListening;
@@ -534,27 +555,39 @@ async function speak(text) {
       offset += chunk.length;
     }
 
-    // One complete sentence = one playback buffer.
-    playbackPlayer.reset();
-    if (audioElement.paused) await audioElement.play();
-    playbackPlayer.play(completeSentenceAudio, { isLast: true });
-    playbackPlayer.flush();
-
+    const audioDuration = metrics.audioDuration || totalSamples / tts.sampleRate;
+    const rawRate = inputSpeechWindowMs > 0 ? audioDuration / (inputSpeechWindowMs / 1000) : 1;
+    const matchedRate = Math.max(0.85, Math.min(1.25, rawRate));
+    const wavUrl = URL.createObjectURL(makeSentenceWav(completeSentenceAudio, tts.sampleRate));
+    playbackPlayer.stop();
+    audioElement.pause();
+    audioElement.srcObject = null;
+    audioElement.src = wavUrl;
+    audioElement.playbackRate = matchedRate;
+    if ("preservesPitch" in audioElement) audioElement.preservesPitch = true;
+    if ("mozPreservesPitch" in audioElement) audioElement.mozPreservesPitch = true;
     setBadge("listenBadge", "Playing complete sentence…", true);
-    setStatus("loopStatus", "Sentence generated. Playing the complete audio now…");
-
-    const scheduledEnd = playbackPlayer._nextStartTime || playbackContext.currentTime;
-    while (playbackContext.state === "running" && playbackContext.currentTime < scheduledEnd + 0.04) {
-      await new Promise(resolve => setTimeout(resolve, 25));
-    }
+    setStatus("loopStatus", "Sentence generated. Matching your speaking pace at " + matchedRate.toFixed(2) + "x…");
+    await audioElement.play();
+    await new Promise((resolve, reject) => {
+      audioElement.addEventListener("ended", resolve, { once: true });
+      audioElement.addEventListener("error", () => reject(new Error("Generated sentence audio could not be played.")), { once: true });
+    });
+    URL.revokeObjectURL(wavUrl);
+    audioElement.pause();
+    audioElement.removeAttribute("src");
+    audioElement.load();
+    audioElement.srcObject = playbackDestination.stream;
+    audioElement.playbackRate = 1;
+    await audioElement.play();
 
     const wallMs = Math.round(performance.now() - startedAt);
     const synthesisMs = Math.round((metrics.genTime || 0) * 1000);
-    const audioDuration = metrics.audioDuration || totalSamples / tts.sampleRate;
     const rtf = metrics.rtfx ? metrics.rtfx.toFixed(2) : (audioDuration > 0 && synthesisMs > 0 ? (audioDuration / (synthesisMs / 1000)).toFixed(2) : "—");
-    setStatus("latencyStatus", "Pocket TTS synthesis · " + synthesisMs + " ms model time · " + wallMs + " ms total · " + audioDuration.toFixed(1) + "s audio · " + rtf + "x real-time");
+    const paceLabel = inputSpeechWindowMs > 0 ? matchedRate.toFixed(2) + "x pace match" : "normal pace (manual text)";
+    setStatus("latencyStatus", "Pocket TTS synthesis · " + synthesisMs + " ms model time · " + wallMs + " ms total · " + audioDuration.toFixed(1) + "s audio · " + rtf + "x real-time · " + paceLabel);
     setStatus("loopStatus", "Finished playing the complete sentence. Ready for the next phrase.");
-    log("Pocket TTS generated " + sentenceChunks.length + " internal chunks, combined into ONE playback buffer (" + audioDuration.toFixed(1) + "s).");
+    log("Pocket TTS generated " + sentenceChunks.length + " internal chunks, combined into ONE playback buffer (" + audioDuration.toFixed(1) + "s); pace factor " + matchedRate.toFixed(2) + "x.");
   } catch (error) {
     setStatus("loopStatus", "Full-sentence playback failed: " + error.message);
     log("TTS full-sentence error: " + error.name + ": " + error.message);
@@ -598,6 +631,14 @@ async function startMicCapture() {
     recognitionMute.gain.value = 0;
     recognitionProcessor.onaudioprocess = (event) => {
       if (!wantedListening || isSpeaking || !recognizer) return;
+      const input = event.inputBuffer.getChannelData(0);
+      let energy = 0;
+      for (let i = 0; i < input.length; i++) energy += input[i] * input[i];
+      if (Math.sqrt(energy / input.length) > 0.008) {
+        const now = performance.now();
+        if (!utteranceStartedAt) utteranceStartedAt = now;
+        lastSpeechAt = now;
+      }
       try { recognizer.acceptWaveform(event.inputBuffer); }
       catch (error) { log("Vosk audio processing error: " + error.message); }
     };
