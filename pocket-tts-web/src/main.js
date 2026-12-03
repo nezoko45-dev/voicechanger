@@ -73,13 +73,14 @@ function progress(label, pct) {
   if (pct != null) $("progressBar").style.width = Math.max(0, Math.min(100, pct)) + "%";
 }
 function enableControls() {
-  const ready = !!tts && !!voiceRef;
-  $("voiceFile").disabled = !ready;
-  $("cloneVoice").disabled = !ready || !selectedVoiceFile;
-  $("recordVoice").disabled = !ready;
-  $("textInput").disabled = !ready || !voiceRef;
-  $("speakText").disabled = !ready || !voiceRef;
-  $("startListening").disabled = !ready || wantedListening;
+  const enginesReady = !!tts;
+  const voiceReady = enginesReady && !!voiceRef;
+  $("voiceFile").disabled = !enginesReady;
+  $("cloneVoice").disabled = !enginesReady || !selectedVoiceFile;
+  $("recordVoice").disabled = !enginesReady;
+  $("textInput").disabled = !voiceReady;
+  $("speakText").disabled = !voiceReady;
+  $("startListening").disabled = !voiceReady || wantedListening;
   $("stopListening").disabled = !wantedListening;
 }
 function cleanText(text) { return String(text || "").trim().replace(/\s+/g, " "); }
