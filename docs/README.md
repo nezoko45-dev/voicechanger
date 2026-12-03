@@ -15,7 +15,7 @@ In GitHub: Settings → Pages → Build and deployment → Deploy from a branch 
 
 ## Important
 - Chatterbox ONNX model: `onnx-community/chatterbox-ONNX`; WebGPU is required by this build.
-- Vosk uses `vosk-browser` WebAssembly and the public English small model archive.
+- Vosk uses `vosk-browser` WebAssembly and the small US-English `vosk-model-small-en-us-0.15` archive (about 39.3 MB compressed / 40 MB advertised). The archive is cached by the browser after its first download.
 - The initial Chatterbox model download is large and requires free storage and memory. Browser caching may retain model files.
 - Microphone access requires HTTPS or localhost.
 - A compatible WebGPU adapter is required. Some Intel integrated graphics/drivers may expose WebGPU but still fail model initialization or run slowly.
