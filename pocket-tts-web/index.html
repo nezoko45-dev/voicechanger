@@ -21,7 +21,7 @@
       <div class="hero-copy">
         <p class="eyebrow">POCKET TTS + LOCAL VOSK SPEECH</p>
         <h2>Your voice.<br><span>Your words. Echoed back.</span></h2>
-        <p>Clone a voice from a short recording, then let Pocket Echo listen, recognize each finished sentence, and speak it back automatically.</p>
+        <p>Clone a voice from a short recording, then let Pocket Echo listen, recognize each finished phrase, and stream it back through a persistent low-latency audio engine.</p>
       </div>
       <div class="orb" aria-hidden="true"><span></span><i></i></div>
     </section>
@@ -58,6 +58,7 @@
       <div class="live-transcript"><span class="live-dot"></span><div><small>LIVE TRANSCRIPTION</small><p id="transcript">Waiting for microphone...</p></div></div>
       <div class="audio-output"><label for="audioPlayer">LIVE MIC / TTS AUDIO PLAYER</label><label class="output-device-label" for="outputDevice">AUDIO OUTPUT DEVICE</label><div class="output-device-row"><select id="outputDevice"><option value="default">Default output device</option></select><button id="refreshOutputs" class="secondary" type="button">Refresh</button></div><p id="outputStatus" class="muted">Choose where the cloned voice should play. Device names appear after microphone permission is granted.</p><audio id="audioPlayer" controls preload="metadata"></audio><p class="muted">Use “Play mic live” to send your microphone straight through this player with near-zero processing delay, or use Pocket TTS for generated voice playback.</p></div>
       <p id="loopStatus" class="status-line" role="status">After each finished phrase, playback runs and listening resumes.</p>
+      <p id="latencyStatus" class="status-line" role="status">Latency measurements will appear after the first generated phrase.</p>
     </section>
 
     <details class="panel details">
