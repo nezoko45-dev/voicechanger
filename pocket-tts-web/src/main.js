@@ -145,7 +145,7 @@ async function loadVoskModel() {
     if (sentenceFlushTimer) clearTimeout(sentenceFlushTimer);
     sentenceFlushTimer = null;
     const sentence = cleanText(pendingSentenceParts.join(" "));
-    const speechWindowMs = utteranceStartedAt && lastSpeechAt ? Math.max(250, lastSpeechAt - utteranceStartedAt + 256) : 0;
+    const speechWindowMs = utteranceStartedAt && lastSpeechAt ? Math.max(1, lastSpeechAt - utteranceStartedAt) : 0;
     utteranceStartedAt = 0;
     lastSpeechAt = 0;
     pendingSentenceParts = [];
@@ -556,38 +556,30 @@ async function speak(text, inputSpeechWindowMs = 0) {
     }
 
     const audioDuration = metrics.audioDuration || totalSamples / tts.sampleRate;
-    const rawRate = inputSpeechWindowMs > 0 ? audioDuration / (inputSpeechWindowMs / 1000) : 1;
-    const matchedRate = Math.max(0.85, Math.min(1.25, rawRate));
-    const wavUrl = URL.createObjectURL(makeSentenceWav(completeSentenceAudio, tts.sampleRate));
+    // No arbitrary speed clamp: use the measured mic-utterance duration directly.
+    const matchedRate = inputSpeechWindowMs > 0 && Number.isFinite(audioDuration / (inputSpeechWindowMs / 1000))
+      ? audioDuration / (inputSpeechWindowMs / 1000) : 1;
     playbackPlayer.stop();
-    audioElement.pause();
-    audioElement.srcObject = null;
-    audioElement.src = wavUrl;
-    audioElement.playbackRate = matchedRate;
-    if ("preservesPitch" in audioElement) audioElement.preservesPitch = true;
-    if ("mozPreservesPitch" in audioElement) audioElement.mozPreservesPitch = true;
+    const outputBuffer = playbackContext.createBuffer(1, completeSentenceAudio.length, tts.sampleRate);
+    outputBuffer.copyToChannel(completeSentenceAudio, 0);
+    const sentenceSource = playbackContext.createBufferSource();
+    sentenceSource.buffer = outputBuffer;
+    sentenceSource.playbackRate.setValueAtTime(matchedRate, playbackContext.currentTime);
+    sentenceSource.connect(playbackDestination);
     setBadge("listenBadge", "Playing complete sentence…", true);
-    setStatus("loopStatus", "Sentence generated. Matching your speaking pace at " + matchedRate.toFixed(2) + "x…");
-    await audioElement.play();
+    setStatus("loopStatus", "Sentence generated. Matching your actual speaking pace at " + matchedRate.toFixed(3) + "x (uncapped)…");
     await new Promise((resolve, reject) => {
-      audioElement.addEventListener("ended", resolve, { once: true });
-      audioElement.addEventListener("error", () => reject(new Error("Generated sentence audio could not be played.")), { once: true });
+      sentenceSource.onended = resolve;
+      try { sentenceSource.start(); } catch (error) { reject(error); }
     });
-    URL.revokeObjectURL(wavUrl);
-    audioElement.pause();
-    audioElement.removeAttribute("src");
-    audioElement.load();
-    audioElement.srcObject = playbackDestination.stream;
-    audioElement.playbackRate = 1;
-    await audioElement.play();
 
     const wallMs = Math.round(performance.now() - startedAt);
     const synthesisMs = Math.round((metrics.genTime || 0) * 1000);
     const rtf = metrics.rtfx ? metrics.rtfx.toFixed(2) : (audioDuration > 0 && synthesisMs > 0 ? (audioDuration / (synthesisMs / 1000)).toFixed(2) : "—");
-    const paceLabel = inputSpeechWindowMs > 0 ? matchedRate.toFixed(2) + "x pace match" : "normal pace (manual text)";
+    const paceLabel = inputSpeechWindowMs > 0 ? matchedRate.toFixed(3) + "x uncapped pace match" : "normal pace (manual text)";
     setStatus("latencyStatus", "Pocket TTS synthesis · " + synthesisMs + " ms model time · " + wallMs + " ms total · " + audioDuration.toFixed(1) + "s audio · " + rtf + "x real-time · " + paceLabel);
     setStatus("loopStatus", "Finished playing the complete sentence. Ready for the next phrase.");
-    log("Pocket TTS generated " + sentenceChunks.length + " internal chunks, combined into ONE playback buffer (" + audioDuration.toFixed(1) + "s); pace factor " + matchedRate.toFixed(2) + "x.");
+    log("Pocket TTS generated " + sentenceChunks.length + " internal chunks, combined into ONE playback buffer (" + audioDuration.toFixed(1) + "s); uncapped pace factor " + matchedRate.toFixed(3) + "x.");
   } catch (error) {
     setStatus("loopStatus", "Full-sentence playback failed: " + error.message);
     log("TTS full-sentence error: " + error.name + ": " + error.message);
