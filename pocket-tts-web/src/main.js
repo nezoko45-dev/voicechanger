@@ -174,7 +174,7 @@ async function loadVoskModel() {
     // Brief pauses between clauses are merged; punctuation closes the sentence sooner.
     if (sentenceFlushTimer) clearTimeout(sentenceFlushTimer);
     const hasSentenceEnd = /[.!?]$/.test(phrase);
-    sentenceFlushTimer = setTimeout(flushRecognizedSentence, hasSentenceEnd ? 100 : 260);
+    sentenceFlushTimer = setTimeout(flushRecognizedSentence, 9);
     setStatus("loopStatus", "Building a complete sentence from Vosk results…");
   });
   progress("Vosk model ready", 100);
