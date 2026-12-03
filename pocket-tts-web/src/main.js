@@ -260,9 +260,9 @@ async function loadEngines() {
     pocketTTSModule = await import("pocket-tts-js");
     if (typeof pocketTTSModule.PocketTTS !== "function") throw new Error("Pocket TTS package loaded, but its PocketTTS export is missing.");
     if (typeof pocketTTSModule.StreamingPlayer !== "function") throw new Error("Pocket TTS package loaded, but its StreamingPlayer export is missing.");
-    const threadLimit = Math.min(navigator.hardwareConcurrency || 2, 2);
+    const threadLimit = 1;
     tts = new pocketTTSModule.PocketTTS({ language: "english_2026-04", quantized: true, voiceCloning: true, cache: true, maxThreads: threadLimit });
-    log("TTS acceleration: INT8 quantization + WASM SIMD + Web Worker; hardware threads available: " + (navigator.hardwareConcurrency || "unknown") + "; max threads: " + threadLimit + "; cross-origin isolated: " + (window.crossOriginIsolated === true ? "yes (multithreading enabled)" : "NO (WASM falls back to one thread)"));
+    log("Memory-safe TTS: INT8 quantization + WASM SIMD + Web Worker; hardware threads available: " + (navigator.hardwareConcurrency || "unknown") + "; max threads: " + threadLimit + "; cross-origin isolated: " + (window.crossOriginIsolated === true ? "yes (multithreading enabled)" : "NO (WASM falls back to one thread)"));
     await tts.load((info) => {
       if (info.type === "progress" && info.total) {
         const pct = info.loaded / info.total * 100;
