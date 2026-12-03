@@ -1,4 +1,5 @@
-// Load the heavy TTS package only after the user clicks Load engines so the interface remains responsive.\nlet pocketTTSModule = null;
+// Load the heavy TTS package only after the user clicks Load engines so the interface remains responsive.
+let pocketTTSModule = null;
 
 const $ = (id) => document.getElementById(id);
 const log = (message) => { $("log").textContent += "\n" + message; $("log").scrollTop = $("log").scrollHeight; };
