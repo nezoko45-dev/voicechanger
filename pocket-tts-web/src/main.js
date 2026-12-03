@@ -152,14 +152,20 @@ async function refreshOutputDevices() {
 }
 $("refreshOutputs").addEventListener("click", refreshOutputDevices);
 $("outputDevice").addEventListener("change", async () => {
-  const audio = $("audioPlayer");
-  if (typeof audio.setSinkId !== "function") {
-    setStatus("outputStatus", "Output selection requires a browser that supports setSinkId (Chrome desktop does).");
-    return;
-  }
+  const deviceId = $("outputDevice").value;
+  const selected = $("outputDevice").selectedOptions[0]?.textContent || "selected device";
   try {
-    await audio.setSinkId($("outputDevice").value);
-    const selected = $("outputDevice").selectedOptions[0]?.textContent || "selected device";
+    let routed = false;
+    if (streamPlayer?.audioContext && typeof streamPlayer.audioContext.setSinkId === "function") {
+      await streamPlayer.audioContext.setSinkId(deviceId);
+      routed = true;
+    }
+    const audio = $("audioPlayer");
+    if (typeof audio.setSinkId === "function") {
+      await audio.setSinkId(deviceId);
+      routed = true;
+    }
+    if (!routed) throw new Error("This Chrome version does not support choosing an audio output.");
     setStatus("outputStatus", "Cloned speech will play through: " + selected);
     log("Audio output changed to: " + selected);
   } catch (error) {
