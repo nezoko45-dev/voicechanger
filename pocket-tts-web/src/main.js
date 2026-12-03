@@ -187,7 +187,9 @@ async function loadEngines() {
     pocketTTSModule = await import("pocket-tts-js");
     if (typeof pocketTTSModule.PocketTTS !== "function") throw new Error("Pocket TTS package loaded, but its PocketTTS export is missing.");
     if (typeof pocketTTSModule.StreamingPlayer !== "function") throw new Error("Pocket TTS package loaded, but its StreamingPlayer export is missing.");
-    tts = new pocketTTSModule.PocketTTS({ language: "english_2026-04", quantized: true, voiceCloning: true, cache: true });
+    const threadLimit = Math.min(navigator.hardwareConcurrency || 4, 8);
+    tts = new pocketTTSModule.PocketTTS({ language: "english_2026-04", quantized: true, voiceCloning: true, cache: true, maxThreads: threadLimit });
+    log("TTS acceleration: INT8 quantization + WASM SIMD + Web Worker; hardware threads available: " + (navigator.hardwareConcurrency || "unknown") + "; max threads: " + threadLimit + "; cross-origin isolated: " + (window.crossOriginIsolated === true ? "yes (multithreading enabled)" : "NO (WASM falls back to one thread)"));
     await tts.load((info) => {
       if (info.type === "progress" && info.total) {
         const pct = info.loaded / info.total * 100;
@@ -546,10 +548,11 @@ async function speak(text) {
       await new Promise(resolve => setTimeout(resolve, 25));
     }
 
-    const elapsedMs = Math.round(performance.now() - startedAt);
+    const wallMs = Math.round(performance.now() - startedAt);
+    const synthesisMs = Math.round((metrics.genTime || 0) * 1000);
     const audioDuration = metrics.audioDuration || totalSamples / tts.sampleRate;
-    const rtf = audioDuration > 0 ? (elapsedMs / 1000 / audioDuration).toFixed(2) : "—";
-    setStatus("latencyStatus", "Full sentence ready · " + elapsedMs + " ms generation · " + audioDuration.toFixed(1) + "s audio · RTF " + rtf + "x");
+    const rtf = metrics.rtfx ? metrics.rtfx.toFixed(2) : (audioDuration > 0 && synthesisMs > 0 ? (audioDuration / (synthesisMs / 1000)).toFixed(2) : "—");
+    setStatus("latencyStatus", "Pocket TTS synthesis · " + synthesisMs + " ms model time · " + wallMs + " ms total · " + audioDuration.toFixed(1) + "s audio · " + rtf + "x real-time");
     setStatus("loopStatus", "Finished playing the complete sentence. Ready for the next phrase.");
     log("Pocket TTS generated " + sentenceChunks.length + " internal chunks, combined into ONE playback buffer (" + audioDuration.toFixed(1) + "s).");
   } catch (error) {
