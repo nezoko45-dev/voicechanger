@@ -1,9 +1,6 @@
-name: Deploy GitHub Pages
+name: Deploy GitHub Pages (manual)
 
 on:
-  push:
-    branches:
-      - main
   workflow_dispatch:
 
 permissions:
@@ -30,7 +27,7 @@ jobs:
         with:
           node-version: 22
 
-      - name: Build Pocket Echo web app
+      - name: Build Pocket Echo
         working-directory: pocket-tts-web
         run: |
           npm install
@@ -38,17 +35,15 @@ jobs:
 
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5
-        with:
-          enablement: true
 
-      - name: Stage website files
+      - name: Stage complete website
         run: |
           mkdir -p public
           rsync -a --exclude='.git' --exclude='node_modules' --exclude='public' --exclude='pocket-tts-web/dist' ./ public/
           mkdir -p public/pocket-tts-web
           cp -R pocket-tts-web/dist/. public/pocket-tts-web/
 
-      - name: Upload website files
+      - name: Upload website
         uses: actions/upload-pages-artifact@v3
         with:
           path: public
