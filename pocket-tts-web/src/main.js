@@ -10,6 +10,8 @@ let tts = null, voskModel = null, recognizer = null, recognitionAudioContext = n
 let wantedListening = false, isSpeaking = false, isRecordingReference = false, referenceRecorder = null;
 let playbackContext = null, playbackDestination = null, playbackPlayer = null, playbackReady = false;
 let referenceChunks = [];
+// Rolling multi-hypothesis tracker: stabilize words across successive Vosk partials.
+let partialSnapshots = [], pendingSentenceParts = [], sentenceFlushTimer = null;
 
 function progress(label, pct) {
   $("progressLabel").textContent = label;
@@ -104,23 +106,74 @@ async function loadVoskModel() {
   recognizer.on("partialresult", (message) => {
     const partial = cleanText(message.result?.partial);
     if (!partial || !wantedListening || isSpeaking) return;
-    $("transcript").textContent = partial;
-    $("textInput").value = partial;
+
+    // Keep the last four decoder hypotheses. Words shared by the latest
+    // three are treated as stable; the newest changing tail remains provisional.
+    partialSnapshots.push(partial.split(/\\s+/));
+    if (partialSnapshots.length > 4) partialSnapshots.shift();
+    const window = partialSnapshots.slice(-3);
+    let stableCount = 0;
+    if (window.length >= 2) {
+      const limit = Math.min(...window.map(words => words.length));
+      while (stableCount < limit &&
+        window.every(words => words[stableCount]?.toLowerCase() === window[0][stableCount]?.toLowerCase())) {
+        stableCount++;
+      }
+    }
+    const stable = window.length >= 2 ? window[0].slice(0, stableCount) : [];
+    const visible = [...pendingSentenceParts, [...stable, ...partial.split(/\\s+/).slice(stableCount)].join(" ")].filter(Boolean).join(" ");
+    $("transcript").textContent = visible || partial;
+    $("textInput").value = visible || partial;
     $("textInput").dispatchEvent(new Event("input", { bubbles: true }));
   });
-  recognizer.on("result", async (message) => {
+
+  function appendWithoutOverlap(existing, next) {
+    const a = cleanText(existing).split(/\\s+/).filter(Boolean);
+    const b = cleanText(next).split(/\\s+/).filter(Boolean);
+    const max = Math.min(a.length, b.length);
+    let overlap = 0;
+    for (let n = 1; n <= max; n++) {
+      if (a.slice(-n).join(" ").toLowerCase() === b.slice(0, n).join(" ").toLowerCase()) overlap = n;
+    }
+    return [...a, ...b.slice(overlap)].join(" ");
+  }
+
+  async function flushRecognizedSentence() {
+    if (sentenceFlushTimer) clearTimeout(sentenceFlushTimer);
+    sentenceFlushTimer = null;
+    const sentence = cleanText(pendingSentenceParts.join(" "));
+    pendingSentenceParts = [];
+    partialSnapshots = [];
+    if (!sentence || !wantedListening || isSpeaking) return;
+    $("transcript").textContent = sentence;
+    $("textInput").value = sentence;
+    $("textInput").dispatchEvent(new Event("input", { bubbles: true }));
+    log("Vosk assembled sentence: " + sentence);
+    if (voiceRef) {
+      setStatus("loopStatus", "Sentence assembled from stable Vosk results. Generating Pocket TTS…");
+      try { await speak(sentence); }
+      catch (error) { log("Sentence playback failed: " + error.message); }
+    } else {
+      setStatus("loopStatus", "Vosk assembled a complete phrase. Add a reference voice for automatic playback.");
+    }
+  }
+
+  recognizer.on("result", (message) => {
     const phrase = cleanText(message.result?.text);
     if (!phrase || !wantedListening || isSpeaking) return;
-    $("transcript").textContent = phrase;
-    $("textInput").value = phrase;
+    partialSnapshots = [];
+    pendingSentenceParts = [appendWithoutOverlap(pendingSentenceParts.join(" "), phrase)];
+    const assembled = cleanText(pendingSentenceParts.join(" "));
+    $("transcript").textContent = assembled;
+    $("textInput").value = assembled;
     $("textInput").dispatchEvent(new Event("input", { bubbles: true }));
-    log("Vosk recognized: " + phrase);
-    if (voiceRef) {
-      setStatus("loopStatus", "Vosk recognized your sentence. Generating your cloned Pocket TTS voice…");
-      await speak(phrase);
-    } else {
-      setStatus("loopStatus", "Vosk transcribed your speech. Add a reference voice to enable automatic cloned playback.");
-    }
+    log("Vosk final segment: " + phrase);
+
+    // Brief pauses between clauses are merged; punctuation closes the sentence sooner.
+    if (sentenceFlushTimer) clearTimeout(sentenceFlushTimer);
+    const hasSentenceEnd = /[.!?]$/.test(phrase);
+    sentenceFlushTimer = setTimeout(flushRecognizedSentence, hasSentenceEnd ? 260 : 680);
+    setStatus("loopStatus", "Building a complete sentence from Vosk results…");
   });
   progress("Vosk model ready", 100);
 }
@@ -571,6 +624,9 @@ $("startListening").addEventListener("click", async () => {
 });
 $("stopListening").addEventListener("click", async () => {
   wantedListening = false;
+  if (sentenceFlushTimer) clearTimeout(sentenceFlushTimer);
+  sentenceFlushTimer = null;
+  pendingSentenceParts = []; partialSnapshots = [];
   await stopMicCapture();
   if (micPermissionStream) micPermissionStream.getTracks().forEach(track => track.stop());
   micPermissionStream = null;
