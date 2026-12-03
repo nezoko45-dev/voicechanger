@@ -323,24 +323,33 @@ async function startMicCapture() {
     recognizer.onresult = async (event) => {
       let interim = "";
       let finalText = "";
+      // Read only newly delivered results so phrases are not repeated.
       for (let i = event.resultIndex; i < event.results.length; i++) {
         const part = cleanText(event.results[i][0]?.transcript);
         if (event.results[i].isFinal) finalText += (finalText ? " " : "") + part;
         else interim += (interim ? " " : "") + part;
       }
-      // Keep the editable dictation field live, including interim words.
-      if (interim) {
-        $("transcript").textContent = interim;
-        $("textInput").value = interim;
+
+      // Show recognized words immediately in the same field used by Pocket TTS.
+      if (interim || finalText) {
+        const visibleText = cleanText([finalText, interim].filter(Boolean).join(" "));
+        $("transcript").textContent = visibleText;
+        $("textInput").value = visibleText;
+        $("textInput").dispatchEvent(new Event("input", { bubbles: true }));
       }
+
       if (finalText && wantedListening && !isSpeaking) {
         const phrase = cleanText(finalText);
         $("transcript").textContent = phrase;
         $("textInput").value = phrase;
         $("textInput").dispatchEvent(new Event("input", { bubbles: true }));
-        log("Chrome recognized: " + phrase);
-        // Dictation works without a cloned voice. If a reference is loaded, echo the phrase.
-        if (voiceRef) await speak(phrase);
+        log("Automatically sent recognized speech to Pocket TTS: " + phrase);
+        if (voiceRef) {
+          setStatus("loopStatus", "Recognized speech automatically sent to Pocket TTS. Generating your cloned voice…");
+          await speak(phrase);
+        } else {
+          setStatus("loopStatus", "Speech was automatically transcribed into the TTS field. Add a reference voice once to enable automatic spoken replies.");
+        }
       }
     };
     recognizer.onerror = (event) => {
