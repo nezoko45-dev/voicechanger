@@ -21,7 +21,7 @@ function enableControls() {
   $("recordVoice").disabled = !ready;
   $("textInput").disabled = !ready || !voiceRef;
   $("speakText").disabled = !ready || !voiceRef;
-  $("startListening").disabled = !ready || !voiceRef || wantedListening;
+  $("startListening").disabled = !ready || wantedListening;
   $("stopListening").disabled = !wantedListening;
 }
 function cleanText(text) { return String(text || "").trim().replace(/\s+/g, " "); }
@@ -54,6 +54,7 @@ async function loadEngines() {
   } finally {
     $("loadEngines").disabled = false;
     enableControls();
+refreshInputDevices();
   }
 }
 $("loadEngines").addEventListener("click", loadEngines);
@@ -156,9 +157,9 @@ async function startMicMonitor(stream) {
     let sum = 0;
     for (const sample of samples) { const v = (sample - 128) / 128; sum += v * v; }
     const rms = Math.sqrt(sum / samples.length);
-    const pct = Math.min(100, Math.round(rms * 500));
+    const pct = Math.min(100, Math.round(rms * 1000));
     $("micLevel").style.width = pct + "%";
-    if (rms > 0.012) {
+    if (rms > 0.004) {
       lastSignal = Date.now(); warned = false;
       setStatus("micInputStatus", "Microphone signal detected · input level " + pct + "%.");
     } else if (Date.now() - lastSignal > 3500 && !warned && wantedListening) {
@@ -338,8 +339,8 @@ async function startMicCapture() {
         $("textInput").value = phrase;
         $("textInput").dispatchEvent(new Event("input", { bubbles: true }));
         log("Chrome recognized: " + phrase);
-        // speak() pauses recognition itself, then restarts it after playback.
-        await speak(phrase);
+        // Dictation works without a cloned voice. If a reference is loaded, echo the phrase.
+        if (voiceRef) await speak(phrase);
       }
     };
     recognizer.onerror = (event) => {
@@ -393,7 +394,6 @@ async function stopMicCapture() {
   }
 }
 $("startListening").addEventListener("click", async () => {
-  if (!voiceRef) return;
   wantedListening = true;
   $("startListening").disabled = true;
   $("transcript").textContent = "Requesting microphone…";
@@ -411,6 +411,7 @@ $("startListening").addEventListener("click", async () => {
     if (!track) throw new Error("No audio input track was returned.");
     log("Microphone permission granted: " + (track.label || "input device") + "; state=" + track.readyState + ".");
     $("transcript").textContent = "Microphone ready — waiting for speech…";
+    setStatus("micInputStatus", "Meter is monitoring " + (track.label || "the selected input") + ". IMPORTANT: Chrome dictation listens to the Windows default recording device. Set Windows default input to Voicemeeter Output (B1), or Voicemeeter AUX Output (B2) if using B2.");
     await startMicCapture();
   } catch (error) {
     wantedListening = false;
