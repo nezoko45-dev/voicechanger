@@ -17,54 +17,42 @@ let utteranceStartedAt = 0, lastSpeechAt = 0;
 
 // Map generated speech onto Vosk's measured word boundaries. The TTS sentence is
 // still generated and played as ONE buffer; only its internal timing is reshaped.
+// Preserve Pocket TTS pitch: keep every generated sample at its original
+// sample rate and only reproduce the microphone's inter-word pauses.
 function alignGeneratedAudioToInputWords(audio, words, sentence, sampleRate) {
   const usable = (words || []).filter(w => Number.isFinite(w.start) && Number.isFinite(w.end) && w.end > w.start && w.word);
   const tokens = cleanText(sentence).split(/\s+/).filter(Boolean);
   if (usable.length < 2 || tokens.length !== usable.length || !audio?.length) {
     return { audio, alignedWords: 0, sourceSpanMs: 0 };
   }
-
   const firstStart = usable[0].start;
-  const target = usable.map((w) => ({
-    start: Math.max(0, w.start - firstStart),
-    end: Math.max(0, w.end - firstStart)
-  }));
+  const target = usable.map(w => ({ start: Math.max(0, w.start - firstStart), end: Math.max(0, w.end - firstStart) }));
   const sourceSpan = target[target.length - 1].end;
   if (!(sourceSpan > 0)) return { audio, alignedWords: 0, sourceSpanMs: 0 };
 
   const weights = tokens.map(t => Math.max(1, (t.match(/[aeiouy]+/gi) || []).length * 1.7 + t.replace(/[^a-z]/gi, "").length * 0.35));
   const totalWeight = weights.reduce((a, b) => a + b, 0);
   const sourceSamplesPerWeight = audio.length / totalWeight;
-  const outputLength = Math.max(1, Math.round(target[target.length - 1].end * sampleRate) +
-    Math.max(0, audio.length - Math.round(sourceSamplesPerWeight * totalWeight)));
-  // Allocate one destination buffer instead of one array per word plus a second
-  // concatenated buffer. This substantially lowers peak memory on long phrases.
-  const aligned = new Float32Array(outputLength);
+  const ranges = [];
   let sourceCursor = 0;
-  let outputCursor = 0;
-
-  for (let i = 0; i < target.length; i++) {
-    const sourceStart = Math.min(audio.length - 1, Math.round(sourceCursor));
-    const sourceEnd = Math.min(audio.length, Math.max(sourceStart + 1, Math.round(sourceCursor + weights[i] * sourceSamplesPerWeight)));
-    const desiredStart = Math.max(outputCursor, Math.round(target[i].start * sampleRate));
-    const desiredEnd = Math.max(desiredStart + 1, Math.round(target[i].end * sampleRate));
-    const desiredLength = Math.min(outputLength, desiredEnd) - desiredStart;
-    if (desiredLength <= 0) break;
-
-    const sourceLength = sourceEnd - sourceStart;
-    for (let n = 0; n < desiredLength; n++) {
-      const position = desiredLength <= 1 ? 0 : n * (sourceLength - 1) / (desiredLength - 1);
-      const left = Math.floor(position);
-      const right = Math.min(sourceLength - 1, left + 1);
-      const mix = position - left;
-      aligned[desiredStart + n] = audio[sourceStart + left] * (1 - mix) + audio[sourceStart + right] * mix;
-    }
-    outputCursor = desiredEnd;
+  let insertedSilence = 0;
+  for (let i = 0; i < weights.length; i++) {
+    const sourceStart = Math.min(audio.length, Math.round(sourceCursor));
+    const sourceEnd = i === weights.length - 1 ? audio.length :
+      Math.min(audio.length, Math.max(sourceStart, Math.round(sourceCursor + weights[i] * sourceSamplesPerWeight)));
+    ranges.push([sourceStart, sourceEnd]);
     sourceCursor = sourceEnd;
+    if (i < target.length - 1) insertedSilence += Math.round(Math.max(0, target[i + 1].start - target[i].end) * sampleRate);
   }
-
-  const tailLength = Math.min(audio.length - sourceCursor, outputLength - outputCursor);
-  if (tailLength > 0) aligned.set(audio.subarray(sourceCursor, sourceCursor + tailLength), outputCursor);
+  const aligned = new Float32Array(audio.length + insertedSilence);
+  let outputCursor = 0;
+  for (let i = 0; i < ranges.length; i++) {
+    const [a, b] = ranges[i];
+    const segment = audio.subarray(a, b);
+    aligned.set(segment, outputCursor);
+    outputCursor += segment.length;
+    if (i < target.length - 1) outputCursor += Math.round(Math.max(0, target[i + 1].start - target[i].end) * sampleRate);
+  }
   return { audio: aligned, alignedWords: target.length, sourceSpanMs: Math.round(sourceSpan * 1000) };
 }
 function progress(label, pct) {
@@ -668,9 +656,7 @@ async function speak(text, inputSpeechWindowMs = 0, inputWordTimings = []) {
     const alignment = alignGeneratedAudioToInputWords(completeSentenceAudio, inputWordTimings, sentence, tts.sampleRate);
     let playbackAudio = alignment.audio;
     if (playbackAudio !== completeSentenceAudio) completeSentenceAudio = null;
-    // Keep Pocket TTS at its native playback speed and pitch.
-    // Input word timing still controls local alignment and pauses when available.
-    const matchedRate = 1;
+    // No pitch or speed matching: samples remain at Pocket TTS's native rate.
     playbackPlayer.stop();
     const outputBuffer = playbackContext.createBuffer(1, playbackAudio.length, tts.sampleRate);
     outputBuffer.copyToChannel(playbackAudio, 0);
@@ -678,12 +664,11 @@ async function speak(text, inputSpeechWindowMs = 0, inputWordTimings = []) {
     completeSentenceAudio = null;
     const sentenceSource = playbackContext.createBufferSource();
     sentenceSource.buffer = outputBuffer;
-    sentenceSource.playbackRate.setValueAtTime(matchedRate, playbackContext.currentTime);
     sentenceSource.connect(playbackDestination);
     setBadge("listenBadge", "Playing complete sentence…", true);
     setStatus("loopStatus", alignment.alignedWords
-      ? "Sentence generated. Aligning " + alignment.alignedWords + " word boundaries and original pauses from your microphone…"
-      : "Sentence generated. Playing at Pocket TTS's original speed and pitch…");
+      ? "Sentence generated. Preserving Pocket TTS pitch and matching microphone pauses across " + alignment.alignedWords + " words…"
+      : "Sentence generated. Playing with original Pocket TTS pitch and timing…");
     await new Promise((resolve, reject) => {
       sentenceSource.onended = resolve;
       try { sentenceSource.start(); } catch (error) { reject(error); }
@@ -694,10 +679,10 @@ async function speak(text, inputSpeechWindowMs = 0, inputWordTimings = []) {
     const rtf = metrics.rtfx ? metrics.rtfx.toFixed(2) : (audioDuration > 0 && synthesisMs > 0 ? (audioDuration / (synthesisMs / 1000)).toFixed(2) : "—");
     const paceLabel = alignment.alignedWords
       ? alignment.alignedWords + " input word boundaries aligned · " + alignment.sourceSpanMs + " ms source span"
-      : "original Pocket TTS speed and pitch · word timings unavailable";
+      : "original Pocket TTS pitch and timing · word timings unavailable";
     setStatus("latencyStatus", "Pocket TTS synthesis · " + synthesisMs + " ms model time · " + wallMs + " ms total · " + audioDuration.toFixed(1) + "s audio · " + rtf + "x real-time · " + paceLabel);
     setStatus("loopStatus", "Finished playing the complete sentence. Ready for the next phrase.");
-    log("Pocket TTS generated audio combined into ONE playback buffer (" + audioDuration.toFixed(1) + "s). Local word alignment: " + alignment.alignedWords + " words; source span " + alignment.sourceSpanMs + " ms; playback rate fixed at 1.000x (native speed and pitch).");
+    log("Pocket TTS generated audio combined into ONE playback buffer (" + audioDuration.toFixed(1) + "s). Pause alignment: " + alignment.alignedWords + " words; source span " + alignment.sourceSpanMs + " ms; pitch and playback speed unchanged.");
   } catch (error) {
     setStatus("loopStatus", "Full-sentence playback failed: " + error.message);
     log("TTS full-sentence error: " + error.name + ": " + error.message);
