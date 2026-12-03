@@ -182,6 +182,7 @@ async function loadEngines() {
   $("progressBar").style.width = "0%";
   try {
     progress("Loading Pocket TTS model…", 0);
+    ({ PocketTTS, StreamingPlayer } = await import("pocket-tts-js"));
     tts = new PocketTTS({ language: "english_2026-04", quantized: true, voiceCloning: true, cache: true });
     await tts.load((info) => {
       if (info.type === "progress" && info.total) {
