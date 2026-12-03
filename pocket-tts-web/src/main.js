@@ -1,4 +1,4 @@
-// Load the heavy TTS package only after the user clicks Load engines. This keeps\n// the rest of the interface responsive if the TTS chunk fails to download.\nlet PocketTTS = null, StreamingPlayer = null;
+// Load the heavy TTS package only after the user clicks Load engines so the interface remains responsive.\nlet PocketTTS = null, StreamingPlayer = null;
 
 const $ = (id) => document.getElementById(id);
 const log = (message) => { $("log").textContent += "\n" + message; $("log").scrollTop = $("log").scrollHeight; };
