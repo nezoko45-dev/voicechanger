@@ -5,7 +5,7 @@ const log = (message) => { $("log").textContent += "\n" + message; $("log").scro
 const setStatus = (id, message) => { $(id).textContent = message; };
 const setBadge = (id, message, ready = false) => { $(id).textContent = message; $(id).classList.toggle("ready", ready); };
 
-let tts = null, recognizer = null, voiceRef = null, lastAudioUrl = null, micPermissionStream = null, micMonitorContext = null, micMonitorTimer = null;
+let tts = null, recognizer = null, voiceRef = null, lastAudioUrl = null, micPermissionStream = null, micMonitorContext = null, micMonitorTimer = null, liveMicStream = null;
 
 let wantedListening = false, isSpeaking = false, isRecordingReference = false, referenceRecorder = null;
 let referenceChunks = [];
@@ -206,6 +206,53 @@ async function refreshOutputDevices() {
     setStatus("outputStatus", "Could not list output devices: " + error.message);
   }
 }
+
+async function startLiveMicPlayback() {
+  const audio = $("audioPlayer");
+  try {
+    const selectedMic = $("inputDevice")?.value;
+    const audioConstraints = { echoCancellation: false, noiseSuppression: false, autoGainControl: false };
+    if (selectedMic) audioConstraints.deviceId = { exact: selectedMic };
+    liveMicStream = await navigator.mediaDevices.getUserMedia({ audio: audioConstraints });
+    if (audio.setSinkId && $("outputDevice").value !== "default") {
+      await audio.setSinkId($("outputDevice").value);
+    }
+    audio.pause();
+    audio.removeAttribute("src");
+    audio.srcObject = liveMicStream;
+    audio.controls = false;
+    audio.volume = 1;
+    audio.muted = false;
+    await audio.play();
+    $("liveMicPlayback").textContent = "Stop live mic playback";
+    setStatus("loopStatus", "LIVE MIC AUDIO: your microphone is being sent directly to the audio player/output. No TTS generation.");
+    setStatus("outputStatus", "Live microphone audio is routed through the selected output device.");
+    log("Live microphone stream connected directly to the HTML audio player.");
+  } catch (error) {
+    if (liveMicStream) liveMicStream.getTracks().forEach(track => track.stop());
+    liveMicStream = null;
+    audio.srcObject = null;
+    $("liveMicPlayback").textContent = "Play mic live";
+    setStatus("loopStatus", "Could not start live microphone playback: " + error.message);
+    log("Live mic playback error: " + error.name + ": " + error.message);
+  }
+}
+function stopLiveMicPlayback() {
+  const audio = $("audioPlayer");
+  audio.pause();
+  audio.srcObject = null;
+  if (liveMicStream) liveMicStream.getTracks().forEach(track => track.stop());
+  liveMicStream = null;
+  $("liveMicPlayback").textContent = "Play mic live";
+  audio.controls = true;
+  setStatus("loopStatus", "Live microphone playback stopped.");
+  log("Live microphone playback stopped.");
+}
+$("liveMicPlayback")?.addEventListener("click", () => {
+  if (liveMicStream) stopLiveMicPlayback();
+  else startLiveMicPlayback();
+});
+
 $("refreshOutputs").addEventListener("click", refreshOutputDevices);
 $("outputDevice").addEventListener("change", async () => {
   const deviceId = $("outputDevice").value;
@@ -447,6 +494,7 @@ window.addEventListener("beforeunload", () => {
   if (micPermissionStream) micPermissionStream.getTracks().forEach(track => track.stop());
   stopMicMonitor();
   if (tts) tts.destroy();
+  if (liveMicStream) liveMicStream.getTracks().forEach(track => track.stop());
   if (lastAudioUrl) URL.revokeObjectURL(lastAudioUrl);
 });
 enableControls();
