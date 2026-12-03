@@ -280,6 +280,8 @@ async function speak(text) {
   if (!sentence || !tts || !voiceRef || isSpeaking) return;
   const shouldResume = wantedListening;
   isSpeaking = true;
+  // Switch the shared player cleanly from live microphone passthrough to cloned TTS.
+  if (liveMicStream) stopLiveMicPlayback();
   if (shouldResume) await stopMicCapture();
   $("speakText").disabled = true;
   $("startListening").disabled = true;
@@ -294,6 +296,8 @@ async function speak(text) {
     if (!audioChunks.length) throw new Error("Pocket TTS returned no audio chunks.");
     const wavBlob = chunksToWavBlob(audioChunks, tts.sampleRate);
     const audioElement = $("audioPlayer");
+    audioElement.pause();
+    audioElement.srcObject = null;
     if (lastAudioUrl) URL.revokeObjectURL(lastAudioUrl);
     lastAudioUrl = URL.createObjectURL(wavBlob);
     audioElement.pause();
