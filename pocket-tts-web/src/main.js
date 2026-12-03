@@ -6,7 +6,7 @@ const log = (message) => { $("log").textContent += "\n" + message; $("log").scro
 const setStatus = (id, message) => { $(id).textContent = message; };
 const setBadge = (id, message, ready = false) => { $(id).textContent = message; $(id).classList.toggle("ready", ready); };
 
-let tts = null, voskModel = null, recognizer = null, recognitionAudioContext = null, recognitionProcessor = null, recognitionSource = null, recognitionMute = null, voiceRef = null, lastAudioUrl = null, micPermissionStream = null, micMonitorContext = null, micMonitorTimer = null, liveMicStream = null, modelObjectUrl = null;
+let tts = null, voskModel = null, recognizer = null, recognitionAudioContext = null, recognitionProcessor = null, recognitionSource = null, recognitionMute = null, voiceRef = null, selectedVoiceFile = null, lastAudioUrl = null, micPermissionStream = null, micMonitorContext = null, micMonitorTimer = null, liveMicStream = null, modelObjectUrl = null;
 
 let wantedListening = false, isSpeaking = false, isRecordingReference = false, referenceRecorder = null;
 let playbackContext = null, playbackDestination = null, playbackPlayer = null, playbackReady = false;
@@ -22,6 +22,7 @@ function progress(label, pct) {
 function enableControls() {
   const ready = !!tts && !!voskModel;
   $("voiceFile").disabled = !ready;
+  $("cloneVoice").disabled = !ready || !selectedVoiceFile;
   $("recordVoice").disabled = !ready;
   $("textInput").disabled = !ready || !voiceRef;
   $("speakText").disabled = !ready || !voiceRef;
@@ -215,11 +216,21 @@ async function loadEngines() {
 $("loadEngines").addEventListener("click", loadEngines);
 
 async function cloneReference(file) {
-  if (!file || !tts) return;
+  if (!file) {
+    setStatus("voiceStatus", "Choose an audio recording first.");
+    return;
+  }
+  if (!tts) {
+    setStatus("voiceStatus", "Load the engines before cloning a voice.");
+    return;
+  }
   setStatus("voiceStatus", "Checking recording…");
+  let context = null;
   try {
     const buffer = await file.arrayBuffer();
-    const context = new AudioContext();
+    const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+    if (!AudioContextClass) throw new Error("This browser does not support audio decoding.");
+    context = new AudioContextClass();
     const decoded = await context.decodeAudioData(buffer);
     const duration = decoded.duration;
     if (duration < 3 || duration > 10) throw new Error("Reference audio must be between 3 and 10 seconds. This clip is " + duration.toFixed(1) + " seconds.");
@@ -230,17 +241,28 @@ async function cloneReference(file) {
     }
     setStatus("voiceStatus", "Cloning voice from " + file.name + "…");
     voiceRef = await tts.cloneVoice(mono, { inputSampleRate: decoded.sampleRate, name: "my-reference-voice" });
-    await context.close();
     setBadge("voiceBadge", "Voice cloned", true);
     setStatus("voiceStatus", "Voice ready from " + file.name + " (" + duration.toFixed(1) + " seconds).");
     enableControls();
     log("Voice clone ready: " + file.name);
   } catch (error) {
+    voiceRef = null;
+    setBadge("voiceBadge", "Clone failed");
     setStatus("voiceStatus", "Voice clone failed: " + error.message);
-    log("Voice clone error: " + error.message);
+    log("Voice clone error: " + error.name + ": " + error.message);
+    enableControls();
+  } finally {
+    if (context && context.state !== "closed") {
+      try { await context.close(); } catch {}
+    }
   }
 }
-$("voiceFile").addEventListener("change", (event) => cloneReference(event.target.files[0]));
+$("voiceFile").addEventListener("change", (event) => {
+  selectedVoiceFile = event.target.files?.[0] || null;
+  $("cloneVoice").disabled = !tts || !selectedVoiceFile;
+  if (selectedVoiceFile) setStatus("voiceStatus", "Selected " + selectedVoiceFile.name + ". Press Clone voice to create the voice reference.");
+});
+$("cloneVoice").addEventListener("click", () => cloneReference(selectedVoiceFile));
 
 $("recordVoice").addEventListener("click", async () => {
   if (isRecordingReference) return;
