@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#10131c">
+  <title>Pocket Echo — Voice Clone Agent</title>
+  <link rel="stylesheet" href="./src/style.css">
+  <script src="./coi-serviceworker.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/vosk-browser@0.0.8/dist/vosk.js"></script>
+</head>
+<body>
+  <main class="shell">
+    <header class="top">
+      <div class="brand-mark">PE</div>
+      <div><p class="eyebrow">LOCAL BROWSER VOICE AGENT</p><h1>Pocket Echo</h1></div>
+      <span class="privacy">Audio stays on this device</span>
+    </header>
+
+    <section class="hero">
+      <div class="hero-copy">
+        <p class="eyebrow">POCKET TTS + VOSK</p>
+        <h2>Your voice.<br><span>Your words. Echoed back.</span></h2>
+        <p>Clone a voice from a short recording, then let Pocket Echo listen, recognize each finished sentence, and speak it back automatically.</p>
+      </div>
+      <div class="orb" aria-hidden="true"><span></span><i></i></div>
+    </section>
+
+    <section class="panel">
+      <div class="section-heading"><div><p class="eyebrow">01 / ENGINE SETUP</p><h3>Load the engines</h3></div><span id="engineBadge" class="badge">Not loaded</span></div>
+      <p class="muted">The first load downloads the quantized Pocket TTS model and the small English Vosk model. Your browser caches the TTS files for later visits.</p>
+      <button id="loadEngines" class="primary">Load engines</button>
+      <div class="progress-wrap"><div class="progress-track"><div id="progressBar"></div></div><div class="progress-meta"><span id="progressLabel">Waiting to start</span><span id="progressPct">0%</span></div></div>
+      <p id="engineStatus" class="status-line" role="status">Ready when you are.</p>
+    </section>
+
+    <section class="panel">
+      <div class="section-heading"><div><p class="eyebrow">02 / VOICE IDENTITY</p><h3>Choose your reference voice</h3></div><span id="voiceBadge" class="badge">No voice</span></div>
+      <p class="muted">Upload a clean 3–10 second recording, or record one here. Use a voice you own or have permission to clone.</p>
+      <div class="voice-actions">
+        <label class="file-button">Choose audio file<input id="voiceFile" type="file" accept="audio/*" disabled></label>
+        <button id="recordVoice" class="secondary" disabled>Record 5 seconds</button>
+      </div>
+      <p id="voiceStatus" class="status-line">Load the engines before adding a voice.</p>
+    </section>
+
+    <section class="panel">
+      <div class="section-heading"><div><p class="eyebrow">03 / SPEECH LOOP</p><h3>Start the echo</h3></div><span id="listenBadge" class="badge">Stopped</span></div>
+      <label class="field-label" for="textInput">Or type a sentence to test the cloned voice</label>
+      <textarea id="textInput" rows="3" placeholder="Type something to hear your cloned voice..." disabled></textarea>
+      <div class="button-row">
+        <button id="speakText" class="secondary" disabled>Speak typed text</button>
+        <button id="startListening" class="primary" disabled>Start listening</button>
+        <button id="stopListening" class="danger" disabled>Stop</button>
+      </div>
+      <div class="live-transcript"><span class="live-dot"></span><div><small>LIVE TRANSCRIPTION</small><p id="transcript">Waiting for microphone...</p></div></div>
+      <p id="loopStatus" class="status-line" role="status">After each finished phrase, playback runs and listening resumes.</p>
+    </section>
+
+    <details class="panel details">
+      <summary>Diagnostics</summary>
+      <pre id="log" aria-live="polite">Pocket Echo ready.</pre>
+    </details>
+    <footer>Runs in Chrome over HTTPS · Pocket TTS model assets load on demand · First model download may take a few minutes</footer>
+  </main>
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>
