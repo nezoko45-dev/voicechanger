@@ -243,7 +243,7 @@ async function loadEngines() {
     });
     setBadge("engineBadge", "Pocket TTS ready", true);
     setStatus("engineStatus", "Pocket TTS is ready. Chrome Speech Recognition will start when you press Start Listening.");
-    progress("Pocket TTS ready · Vosk deferred", 100);
+    progress("Pocket TTS ready · Chrome recognition ready", 100);
     log("Pocket TTS loaded. Chrome Speech Recognition will start when you press Start Listening.");
     try {
       const savedVoice = await getSavedReferenceVoice();
