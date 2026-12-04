@@ -1,4 +1,4 @@
-let ttsModule=null,tts=null,voiceRef=null,voskModel=null,recognizer=null,mediaStream=null,audioContext=null,sourceNode=null,recognizerNode=null,silentGain=null,listening=false,speaking=false,playerUrl=null,modelLoadPromise=null;
+let ttsModule=null,tts=null,voiceRef=null,voskModel=null,recognizer=null,browserRecognition=null,recognitionMode=null,mediaStream=null,audioContext=null,sourceNode=null,recognizerNode=null,silentGain=null,listening=false,speaking=false,browserPaused=false,playerUrl=null,modelLoadPromise=null;
 const $=id=>document.getElementById(id);
 const log=message=>{$("log").textContent+="\n"+message;$("log").scrollTop=$("log").scrollHeight};
 const status=(id,message)=>$(id).textContent=message;
@@ -7,8 +7,8 @@ const clean=value=>String(value||"").trim().replace(/\s+/g," ");
 function updateButtons(){
   $("voiceFile").disabled=!tts;
   $("cloneVoice").disabled=!tts||!$("voiceFile").files?.[0];
-  $("loadVosk").disabled=!!modelLoadPromise||!!voskModel;
-  $("startMic").disabled=!voskModel||listening;
+  $("loadVosk").disabled=!!modelLoadPromise||!!voskModel||!!browserRecognition;
+  $("startMic").disabled=!(voskModel||browserRecognition)||listening;
   $("stopMic").disabled=!listening;
   $("speakText").disabled=!tts||!voiceRef||speaking;
 }
@@ -71,6 +71,38 @@ async function cloneWav(){
   }finally{if(context)try{await context.close()}catch{}updateButtons();}
 }
 $("cloneVoice").addEventListener("click",cloneWav);
+function enableChromeDictation(){
+  const SpeechRecognition=window.SpeechRecognition||window.webkitSpeechRecognition;
+  if(!SpeechRecognition)throw new Error("Vosk is unavailable here and this browser does not support Chrome Speech Recognition. Open this page in Google Chrome.");
+  browserRecognition=new SpeechRecognition();
+  browserRecognition.lang="en-US";
+  browserRecognition.continuous=true;
+  browserRecognition.interimResults=true;
+  browserRecognition.onresult=event=>{
+    let interim="";
+    for(let i=event.resultIndex;i<event.results.length;i++){
+      const result=event.results[i],text=clean(result[0]?.transcript||"");
+      if(result.isFinal&&text)onVoskFinal(text);
+      else interim+=text+" ";
+    }
+    $("liveInterim").textContent=clean(interim)?("Hearing: "+clean(interim)):"";
+  };
+  browserRecognition.onerror=event=>{
+    if(event.error!=="no-speech"&&event.error!=="aborted"){
+      status("loopStatus","Chrome dictation error: "+event.error);
+      log("Chrome Speech Recognition error: "+event.error);
+    }
+  };
+  browserRecognition.onend=()=>{
+    if(listening&&!speaking&&!browserPaused){
+      try{browserRecognition.start()}catch(error){log("Dictation restart: "+error.message)}
+    }
+  };
+  recognitionMode="chrome";
+  badge("voskBadge","Chrome ready",true);
+  status("voskStatus","Vosk is only available in the Windows app here. Chrome Speech Recognition is ready for browser dictation.");
+  log("Using Chrome Speech Recognition for this browser session.");
+}
 async function loadVosk(){
   if(voskModel)return;
   if(modelLoadPromise)return modelLoadPromise;
@@ -79,10 +111,17 @@ async function loadVosk(){
     status("voskStatus","Checking the local Vosk model. First setup downloads about 40 MB…");
     try{
       const response=await fetch("/api/ensure-vosk-model",{method:"POST"});
-      if(!response.ok)throw new Error(await response.text()||("Model setup failed: "+response.status));
+      if(!response.ok){
+        enableChromeDictation();
+        return;
+      }
       status("voskStatus","Model files ready. Starting Vosk WebAssembly worker…");
-      if(!window.Vosk||typeof window.Vosk.createModel!=="function")throw new Error("Vosk browser runtime was not found. Check the app installation.");
+      if(!window.Vosk||typeof window.Vosk.createModel!=="function"){
+        enableChromeDictation();
+        return;
+      }
       voskModel=await window.Vosk.createModel("/models/model.tar.gz");
+      recognitionMode="vosk";
       recognizer=new voskModel.KaldiRecognizer();
       recognizer.on("result",message=>onVoskFinal(message?.result?.text||""));
       recognizer.on("partialresult",message=>{
@@ -116,6 +155,21 @@ async function onVoskFinal(rawText){
   }
 }
 async function startListening(){
+  if(browserRecognition){
+    try{
+      listening=true;browserPaused=false;
+      browserRecognition.start();
+      badge("micBadge","Listening",true);
+      status("loopStatus","Chrome Speech Recognition is listening. Speak naturally.");
+      log("Chrome browser microphone dictation started.");
+      updateButtons();
+    }catch(error){
+      listening=false;badge("micBadge","Start failed");
+      status("loopStatus","Could not start Chrome dictation: "+error.message);
+      updateButtons();
+    }
+    return;
+  }
   if(!voskModel||!recognizer)return;
   try{
     mediaStream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,channelCount:1},video:false});
@@ -142,10 +196,20 @@ async function startListening(){
     log("Microphone start error: "+(error.stack||error));
   }
 }
-function pauseAudioInput(){try{sourceNode?.disconnect()}catch{}}
-function resumeAudioInput(){if(listening&&!speaking&&sourceNode&&recognizerNode)try{sourceNode.connect(recognizerNode)}catch{}}
+function pauseAudioInput(){
+  if(browserRecognition){browserPaused=true;try{browserRecognition.stop()}catch{}return;}
+  try{sourceNode?.disconnect()}catch{}
+}
+function resumeAudioInput(){
+  if(browserRecognition){
+    if(listening){browserPaused=false;try{browserRecognition.start()}catch{}}
+    return;
+  }
+  if(listening&&!speaking&&sourceNode&&recognizerNode)try{sourceNode.connect(recognizerNode)}catch{}
+}
 async function stopListening(){
-  listening=false;
+  listening=false;browserPaused=true;
+  if(browserRecognition)try{browserRecognition.stop()}catch{}
   try{sourceNode?.disconnect()}catch{}
   try{recognizerNode?.disconnect()}catch{}
   try{silentGain?.disconnect()}catch{}
