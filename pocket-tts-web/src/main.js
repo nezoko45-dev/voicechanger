@@ -9,6 +9,7 @@ const setBadge = (id, message, ready = false) => { $(id).textContent = message; 
 let tts = null, voskModel = null, recognizer = null, recognitionAudioContext = null, recognitionProcessor = null, recognitionSource = null, recognitionMute = null, voiceRef = null, selectedVoiceFile = null, lastAudioUrl = null, micPermissionStream = null, micMonitorContext = null, micMonitorTimer = null, liveMicStream = null, modelObjectUrl = null;
 
 let wantedListening = false, isSpeaking = false, isRecordingReference = false, referenceRecorder = null, voskLoadPromise = null;
+let voskTabLockHeld = false, releaseVoskTabLock = null;
 let playbackContext = null, playbackDestination = null, playbackPlayer = null, playbackReady = false;
 let referenceChunks = [];
 // Rolling multi-hypothesis tracker: stabilize words across successive Vosk partials.
@@ -108,6 +109,34 @@ async function getSavedReferenceVoice() {
       tx.oncomplete = () => {};
     });
   } finally { db.close(); }
+}
+
+// Keep one tab responsible for the Vosk worker/model. Two tabs loading the
+// same large model at once can compete for memory and leave the loader hanging.
+async function acquireVoskTabLock() {
+  if (voskTabLockHeld) return;
+  if (!navigator.locks?.request) {
+    log("Web Locks API unavailable; keep only one Pocket Echo tab open while using Vosk.");
+    return;
+  }
+  let resolveAcquired;
+  const acquired = new Promise(resolve => { resolveAcquired = resolve; });
+  navigator.locks.request("pocket-echo-vosk-single-tab", { mode: "exclusive", ifAvailable: true }, async lock => {
+    if (!lock) {
+      resolveAcquired(false);
+      return;
+    }
+    voskTabLockHeld = true;
+    resolveAcquired(true);
+    await new Promise(resolve => { releaseVoskTabLock = resolve; });
+    voskTabLockHeld = false;
+    releaseVoskTabLock = null;
+  }).catch(error => {
+    log("Vosk tab lock error: " + error.message);
+    resolveAcquired(false);
+  });
+  const ok = await acquired;
+  if (!ok) throw new Error("Another Pocket Echo tab is already using Vosk. Close the other Pocket Echo tab, then reload this page and press Start Listening again.");
 }
 
 async function loadVoskModel() {
@@ -841,6 +870,14 @@ async function stopMicCapture() {
   }
 }
 $("startListening").addEventListener("click", async () => {
+  try { await acquireVoskTabLock(); } catch (error) {
+    wantedListening = false;
+    setBadge("listenBadge", "Vosk already active in another tab");
+    setStatus("loopStatus", error.message);
+    $("transcript").textContent = error.message;
+    enableControls();
+    return;
+  }
   if (wantedListening) return;
   wantedListening = true;
   $("startListening").disabled = true;
@@ -915,6 +952,7 @@ $("stopListening").addEventListener("click", async () => {
   enableControls();
 });
 window.addEventListener("beforeunload", () => {
+  if (releaseVoskTabLock) releaseVoskTabLock();
   wantedListening = false;
   if (micPermissionStream) micPermissionStream.getTracks().forEach(track => track.stop());
   stopMicMonitor();
