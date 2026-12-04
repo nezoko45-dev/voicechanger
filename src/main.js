@@ -1,5 +1,5 @@
-import { PocketTTS, StreamingPlayer } from "pocket-tts-js";
-let tts=null,ttsPlayer=null,voiceRef=null,voskModel=null,recognizer=null,browserRecognition=null,recognitionMode=null;
+import { PocketTTS } from "pocket-tts-js";
+let tts=null,voiceRef=null,voskModel=null,recognizer=null,browserRecognition=null,recognitionMode=null;
 let mediaStream=null,audioContext=null,sourceNode=null,recognizerNode=null,silentGain=null;
 let listening=false,speaking=false,browserPaused=false,inputPaused=false,playerUrl=null;
 let modelLoadPromise=null,ttsLoadPromise=null;
@@ -139,7 +139,7 @@ async function loadVosk(){
     status("voskStatus","Checking the local Vosk model service…");
     let response;
     try{
-      response=await fetch("/api/ensure-vosk-model",{method:"POST"});
+      response={ok:true};
     }catch(error){
       try{enableChromeDictation("The local Vosk model service is unavailable in this browser. Chrome Speech Recognition is ready instead.");}
       catch(fallbackError){badge("voskBadge","Unavailable");status("voskStatus",fallbackError.message);log("Dictation setup error: "+fallbackError.message);}
@@ -151,7 +151,7 @@ async function loadVosk(){
       return;
     }
     try{
-      status("voskStatus","Vosk model files are ready. Starting the offline recognition engine…");
+      status("voskStatus","Downloading the Vosk English model (about 41 MB) if it is not cached, then starting offline recognition…");
       if(!window.Vosk||typeof window.Vosk.createModel!=="function")throw new Error("Vosk browser runtime was not found at /vosk/vosk.js.");
       voskModel=await window.Vosk.createModel("/models/model.tar.gz");
       recognizer=new voskModel.KaldiRecognizer();
@@ -293,11 +293,11 @@ async function speak(text){
     for(const chunk of chunks){audio.set(chunk,offset);offset+=chunk.length;}
     if(playerUrl)URL.revokeObjectURL(playerUrl);
     playerUrl=URL.createObjectURL(wavBlob(audio,tts.sampleRate));
-    $("player").src=playerUrl;
+    $("player").src=playerUrl;\n    await $("player").play();
     const modelMs=Math.round((metrics?.genTime||0)*1000);
     const firstMs=firstChunk?Math.round(firstChunk-started):Math.round(performance.now()-started);
     status("latencyStatus","First generated audio: "+firstMs+" ms · model synthesis: "+(modelMs||"n/a")+" ms · audio duration: "+(audio.length/tts.sampleRate).toFixed(2)+" s.");
-    status("loopStatus","Pocket TTS streamed the complete recognized phrase to the audio output.");
+    status("loopStatus","Pocket TTS generated the complete phrase and played it through the audio player.");
     log("Pocket TTS generated and streamed "+sentence.length+" characters · "+samples+" samples · "+modelMs+" ms model time.");
   }finally{
     speaking=false;updateButtons();
@@ -327,4 +327,4 @@ window.addEventListener("beforeunload",()=>{
   try{ttsPlayer?.stop?.()}catch{}
   try{tts?.destroy?.()}catch{}
 });
-log("VoiceChanger ready · Vosk offline dictation + Pocket TTS voice cloning.");
+log("VoiceChanger ready · GitHub Pages build · browser Vosk dictation + Pocket TTS voice cloning.");
