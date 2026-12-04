@@ -7,7 +7,6 @@
   <title>Pocket Echo — Voice Clone Agent</title>
   <link rel="stylesheet" href="./src/style.css">
   <script src="./coi-serviceworker.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/vosk-browser@0.0.8/dist/vosk.js"></script>
 </head>
 <body>
   <main class="shell">
@@ -19,7 +18,7 @@
 
     <section class="hero">
       <div class="hero-copy">
-        <p class="eyebrow">POCKET TTS + LOCAL VOSK SPEECH</p>
+        <p class="eyebrow">POCKET TTS + CHROME SPEECH RECOGNITION</p>
         <h2>Your voice.<br><span>Your words. Echoed back.</span></h2>
         <p>Clone a voice from a short recording, then let Pocket Echo listen, recognize each finished phrase, and stream it back through a persistent low-latency audio engine.</p>
       </div>
@@ -28,7 +27,7 @@
 
     <section class="panel">
       <div class="section-heading"><div><p class="eyebrow">01 / ENGINE SETUP</p><h3>Load the engines</h3></div><span id="engineBadge" class="badge">Not loaded</span></div>
-      <p class="muted">Load Pocket TTS for voice cloning and download the small English Vosk model (about 40 MB) for local, offline dictation. The Vosk model is cached on this device after the first download.</p>
+      <p class="muted">Load Pocket TTS for voice cloning. Chrome handles speech recognition directly; it may require an internet connection and does not download a local speech model.</p>
       <button id="loadEngines" class="primary">Load engines</button>
       <div class="progress-wrap"><div class="progress-track"><div id="progressBar"></div></div><div class="progress-meta"><span id="progressLabel">Waiting to start</span><span id="progressPct">0%</span></div></div>
       <p id="engineStatus" class="status-line" role="status">Ready when you are.</p>
@@ -68,8 +67,8 @@
       <summary>Diagnostics</summary>
       <pre id="log" aria-live="polite">Pocket Echo ready.</pre>
     </details>
-    <footer>Runs in Chrome over HTTPS · Pocket TTS and Vosk run in the browser · dictation works offline after the Vosk model is cached</footer>
+    <footer>Runs in Chrome over HTTPS · Pocket TTS runs locally · Chrome Speech Recognition may use Google speech services online</footer>
   </main>
-  <script type="module" src="./src/main.js?v=vosk-error-reporting-2"></script>
+  <script type="module" src="./src/main.js?v=chrome-speech-recognition-1"></script>
 </body>
 </html>
