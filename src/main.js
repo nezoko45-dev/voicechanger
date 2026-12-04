@@ -153,8 +153,8 @@ async function loadVosk(){
     try{
       status("voskStatus","Downloading the Vosk English model (about 41 MB) if it is not cached, then starting offline recognition…");
       if(!window.Vosk||typeof window.Vosk.createModel!=="function")throw new Error("Vosk browser runtime was not found at /vosk/vosk.js.");
-      voskModel=await window.Vosk.createModel("/models/model.tar.gz");
-      recognizer=new voskModel.KaldiRecognizer();
+      voskModel=await window.Vosk.createModel("https://fiddle-app.github.io/voice-models/vosk-model-small-en-us-0.15.tar.gz");
+      recognizer=new voskModel.KaldiRecognizer(16000);
       recognizer.on("result",message=>handleRecognizedPhrase(message?.result?.text||""));
       recognizer.on("partialresult",message=>{
         const partial=clean(message?.result?.partial||"");
@@ -162,7 +162,7 @@ async function loadVosk(){
       });
       recognitionMode="vosk";
       badge("voskBadge","Vosk ready",true);
-      status("voskStatus","Vosk is loaded. Microphone recognition runs locally on this device.");
+      status("voskStatus","Vosk is loaded. Speech recognition runs locally in this browser.");
       log("Vosk model loaded successfully · WebAssembly recognizer ready.");
     }catch(error){
       voskModel?.terminate?.();voskModel=null;recognizer=null;
@@ -194,7 +194,6 @@ async function handleRecognizedPhrase(rawText){
 
 async function startListening(){
   if(listening)return;
-  if(ttsPlayer){try{await ttsPlayer.resume()}catch(error){log("Audio output unlock failed: "+error.message)}}
   if(browserRecognition){
     try{
       listening=true;browserPaused=false;
@@ -324,7 +323,6 @@ window.addEventListener("beforeunload",()=>{
   try{audioContext?.close()}catch{}
   try{voskModel?.terminate?.()}catch{}
   if(playerUrl)URL.revokeObjectURL(playerUrl);
-  try{ttsPlayer?.stop?.()}catch{}
   try{tts?.destroy?.()}catch{}
 });
 log("VoiceChanger ready · GitHub Pages build · browser Vosk dictation + Pocket TTS voice cloning.");
