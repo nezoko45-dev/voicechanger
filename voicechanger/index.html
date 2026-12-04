@@ -52,8 +52,7 @@
         <button id="liveMicPlayback" class="secondary" type="button">Play mic live</button>
         <button id="speakText" class="secondary" disabled>Speak typed text</button>
         <button id="benchmarkTTS" class="secondary" disabled>Benchmark TTS</button>
-        <button id="startDictation" class="primary" type="button">Start dictation</button>
-        <button id="startListening" class="secondary" disabled>Start echo</button>
+        <button id="startListening" class="primary" disabled>Start Chrome + Pocket TTS</button>
         <button id="stopListening" class="danger" disabled>Stop</button>
       </div>
       <div class="mic-input-picker"><label class="field-label" for="inputDevice">METER / DIRECT-MONITOR INPUT</label><div class="output-device-row"><select id="inputDevice"><option value="">System default microphone</option></select><button id="refreshInputs" class="secondary" type="button">Refresh</button></div><p id="micInputStatus" class="muted">This selector controls the input meter and direct microphone monitor only. Chrome speech recognition uses the default microphone selected in Chrome/Windows settings. For Voicemeeter, set the desired virtual input as your Windows default microphone.</p><div class="mic-meter-track"><div id="micLevel"></div></div></div>
@@ -70,6 +69,6 @@
     </details>
     <footer>Pocket TTS voice cloning and synthesis run in this browser · Chrome Speech Recognition may use an online speech service</footer>
   </main>
-  <script type="module" src="./src/main.js?v=voicechanger-2"></script>
+  <script type="module" src="./src/main.js?v=voicechanger-3"></script>
 </body>
 </html>
