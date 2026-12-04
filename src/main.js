@@ -72,51 +72,89 @@ async function cloneWav(){
 $("cloneVoice").addEventListener("click",cloneWav);
 function getRecognition(){
   const Recognition=window.SpeechRecognition||window.webkitSpeechRecognition;
-  if(!Recognition)throw new Error("Chrome Speech Recognition is unavailable. Open this page in Google Chrome.");
+  if(!Recognition)throw new Error("SpeechRecognition API is not available in this Chrome session. Check chrome://settings/content/microphone and use the HTTPS GitHub Pages address.");
   if(!recognition){
-    recognition=new Recognition();recognition.lang="en-US";recognition.continuous=true;recognition.interimResults=true;recognition.maxAlternatives=1;
-    recognition.onstart=()=>{badge("micBadge","Listening",true);status("loopStatus","Listening with Chrome. Speak naturally; finalized phrases are sent to Pocket TTS.");};
+    recognition=new Recognition();
+    recognition.lang="en-US";
+    recognition.continuous=true;
+    recognition.interimResults=true;
+    recognition.maxAlternatives=1;
+    recognition.onstart=()=>{
+      badge("micBadge","Listening",true);
+      status("loopStatus","Chrome speech recognition is active. Speak now; live partial words appear below.");
+      log("SpeechRecognition onstart fired.");
+    };
+    recognition.onaudiostart=()=>log("Chrome audio capture started.");
+    recognition.onsoundstart=()=>log("Microphone sound detected by Chrome.");
+    recognition.onspeechstart=()=>log("Speech detected by Chrome.");
     recognition.onresult=async event=>{
       if(!listening||speaking)return;
-      let interim="",finals=[];
+      let interim="";
+      const finals=[];
       for(let i=event.resultIndex;i<event.results.length;i++){
         const phrase=clean(event.results[i][0]?.transcript);
         if(!phrase)continue;
         if(event.results[i].isFinal)finals.push(phrase);else interim=phrase;
       }
-      if(interim)$("transcript").dataset.interim=interim;
+      $("liveInterim").textContent=interim?("Hearing: "+interim):"";
       for(const phrase of finals){
-        const previous=$("transcript").value;
-        const combined=clean(previous+" "+phrase);
-        $("transcript").value=combined;
-        log("Recognized: "+phrase);
-        if(tts&&voiceRef){try{try{recognition.stop()}catch{}await speak(phrase)}catch(error){log("Speech output error: "+error.message);}}
-        else{status("loopStatus","Dictation is working. Load Pocket TTS and clone a WAV to enable cloned-voice playback.");}
+        $("liveInterim").textContent="";
+        $("transcript").value=clean($("transcript").value+" "+phrase);
+        log("Recognized final: "+phrase);
+        if(tts&&voiceRef){
+          try{recognition.stop();await speak(phrase);}
+          catch(error){log("Speech output error: "+error.message);}
+        }else{
+          status("loopStatus","Dictation received. Load Pocket TTS and clone a WAV when you want cloned-voice playback.");
+        }
       }
     };
     recognition.onerror=event=>{
       log("Chrome Speech Recognition error: "+event.error);
-      if(["not-allowed","service-not-allowed","audio-capture","network"].includes(event.error)){
-        listening=false;badge("micBadge","Recognition error");status("loopStatus","Chrome recognition error: "+event.error+". Check microphone permission and network access.");updateButtons();
-      }else if(event.error==="no-speech")status("loopStatus","No speech detected in this recognition session. Chrome will restart automatically.");
+      const messages={
+        "no-speech":"Chrome started listening but did not detect speech. Check the selected input microphone and speak for 2–3 seconds.",
+        "audio-capture":"Chrome cannot access an audio input. Check Windows microphone privacy and Chrome's selected microphone.",
+        "not-allowed":"Microphone permission was denied. Allow microphone access for this site in Chrome's address-bar site settings.",
+        "service-not-allowed":"Chrome's speech service is blocked for this page or browser profile.",
+        "network":"Chrome's online speech-recognition service could not connect. This is not a microphone-permission error.",
+        "language-not-supported":"Chrome does not support the selected recognition language."
+      };
+      status("loopStatus",messages[event.error]||("Speech recognition error: "+event.error));
+      if(["not-allowed","service-not-allowed","audio-capture","network","language-not-supported"].includes(event.error)){
+        listening=false;badge("micBadge","Recognition error");updateButtons();
+      }
     };
     recognition.onend=()=>{
-      if(listening&&!speaking)setTimeout(()=>{if(listening&&!speaking)try{recognition.start()}catch(error){log("Recognition restart: "+error.message)}},120);
-      else if(!listening)badge("micBadge","Stopped");
+      $("liveInterim").textContent="";
+      log("SpeechRecognition onend fired.");
+      if(listening&&!speaking){
+        badge("micBadge","Reconnecting…");
+        setTimeout(()=>{
+          if(!listening||speaking)return;
+          try{recognition.start();log("Recognition restart requested.");}
+          catch(error){log("Recognition restart failed: "+error.message);status("loopStatus","Could not restart Chrome recognition: "+error.message);}
+        },350);
+      }else if(!listening)badge("micBadge","Stopped");
     };
   }
   return recognition;
 }
-async function startListening(){
+function startListening(){
   try{
-    const rec=getRecognition();listening=true;updateButtons();
-    badge("micBadge","Starting…");status("loopStatus","Requesting microphone access…");
-    // Request permission once so Chrome's microphone access is established before recognition starts.
-    const stream=await navigator.mediaDevices.getUserMedia({audio:true});
-    stream.getTracks().forEach(track=>track.stop());
-    rec.start();log("Chrome Speech Recognition started.");
+    const rec=getRecognition();
+    if(listening)return;
+    listening=true;updateButtons();
+    badge("micBadge","Starting…");
+    status("loopStatus","Starting Chrome speech recognition. Accept the microphone prompt if Chrome shows one.");
+    // Start directly inside the click handler; do not await getUserMedia first,
+    // which can lose the browser's transient user activation.
+    rec.start();
+    log("SpeechRecognition.start() called directly from the microphone button.");
   }catch(error){
-    listening=false;badge("micBadge","Stopped");status("loopStatus","Could not start microphone: "+error.message);log("Microphone start error: "+error.message);updateButtons();
+    listening=false;badge("micBadge","Start failed");
+    status("loopStatus","Could not start Chrome speech recognition: "+error.message);
+    log("Recognition start error: "+(error.stack||error));
+    updateButtons();
   }
 }
 function stopListening(){
