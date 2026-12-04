@@ -9,7 +9,7 @@ const tar = require("tar");
 
 let server;
 const mime = { ".html":"text/html", ".js":"text/javascript", ".css":"text/css", ".wasm":"application/wasm", ".json":"application/json", ".svg":"image/svg+xml", ".png":"image/png" };
-const modelDir = () => path.join(app.getPath("userData"), "vosk-model");
+const modelDir = () => path.join(app.getPath("userData"), "model");
 const modelArchive = () => path.join(app.getPath("userData"), "vosk-model.tar.gz");
 const modelZip = () => path.join(app.getPath("userData"), "vosk-model.zip");
 const modelUrl = "https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip";
@@ -43,7 +43,7 @@ async function ensureModel() {
   if (!extracted) throw new Error("Downloaded Vosk archive has no model folder.");
   await fsp.rm(modelDir(), { recursive: true, force: true });
   await fsp.cp(path.join(extractRoot, extracted.name), modelDir(), { recursive: true });
-  await tar.c({ gzip: true, file: modelArchive(), cwd: app.getPath("userData") }, ["vosk-model"]);
+  await tar.c({ gzip: true, file: modelArchive(), cwd: app.getPath("userData") }, ["model"]);
   await fsp.rm(extractRoot, { recursive: true, force: true });
   await fsp.rm(zipPath, { force: true });
 }
