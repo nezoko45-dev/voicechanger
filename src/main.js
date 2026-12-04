@@ -2,7 +2,7 @@ import { PocketTTS } from "pocket-tts-js";
 let tts=null,voiceRef=null,voskModel=null,recognizer=null,browserRecognition=null,recognitionMode=null;
 let mediaStream=null,audioContext=null,sourceNode=null,recognizerNode=null,silentGain=null;
 let listening=false,speaking=false,browserPaused=false,inputPaused=false,playerUrl=null;
-let modelLoadPromise=null,ttsLoadPromise=null;
+let modelLoadPromise=null,ttsLoadPromise=null,lastSpeechTiming=null;
 const $=id=>document.getElementById(id);
 const log=message=>{$("log").textContent+="\n"+message;$("log").scrollTop=$("log").scrollHeight};
 const status=(id,message)=>$(id).textContent=message;
@@ -141,7 +141,8 @@ async function loadVosk(){
       status("voskStatus","Downloading the English Vosk model (about 41 MB) if needed…");
       voskModel=await window.Vosk.createModel("https://fiddle-app.github.io/voice-models/vosk-model-small-en-us-0.15.tar.gz");
       recognizer=new voskModel.KaldiRecognizer(16000);
-      recognizer.on("result",message=>handleRecognizedPhrase(message?.result?.text||""));
+      recognizer.setWords?.(true);
+      recognizer.on("result",message=>handleRecognizedPhrase(message?.result?.text||"",message?.result?.result||[]));
       recognizer.on("partialresult",message=>{
         const partial=clean(message?.result?.partial||"");
         $("liveInterim").textContent=partial?("Hearing: "+partial):"";
@@ -161,10 +162,11 @@ async function loadVosk(){
 }
 $("loadVosk").addEventListener("click",loadVosk);
 
-async function handleRecognizedPhrase(rawText){
+async function handleRecognizedPhrase(rawText,wordTimings=[]){
   const phrase=clean(rawText);
   if(!phrase)return;
   $("liveInterim").textContent="";
+  lastSpeechTiming=buildSpeechTiming(wordTimings);
   $("transcript").value=clean($("transcript").value+" "+phrase);
   updateButtons();
   log((recognitionMode==="vosk"?"Vosk":"Chrome")+" recognized: "+phrase);
@@ -252,6 +254,62 @@ async function stopListening(){
 $("startMic").addEventListener("click",startListening);
 $("stopMic").addEventListener("click",stopListening);
 
+function buildSpeechTiming(words){
+  if(!Array.isArray(words)||words.length===0)return null;
+  const valid=words.filter(word=>Number.isFinite(word?.start)&&Number.isFinite(word?.end)&&word.end>word.start);
+  if(!valid.length)return null;
+  const first=valid[0],last=valid[valid.length-1];
+  const duration=last.end-first.start;
+  if(!Number.isFinite(duration)||duration<0.25||duration>30)return null;
+  const gaps=[];
+  for(let i=1;i<valid.length;i++){
+    const gap=valid[i].start-valid[i-1].end;
+    if(gap>0.12)gaps.push(gap);
+  }
+  return {duration,gaps,wordCount:valid.length};
+}
+
+function stretchAudioWsola(input,targetLength,sampleRate){
+  if(!input?.length||!targetLength||Math.abs(targetLength-input.length)<sampleRate*0.025)return input;
+  const factor=targetLength/input.length;
+  if(factor<0.62||factor>1.55)return input;
+  const windowSize=Math.max(256,Math.round(sampleRate*0.04));
+  const overlap=Math.floor(windowSize/2);
+  const hop=windowSize-overlap;
+  const search=Math.max(16,Math.round(sampleRate*0.008));
+  const output=new Float32Array(targetLength);
+  const firstCount=Math.min(windowSize,input.length,targetLength);
+  output.set(input.subarray(0,firstCount));
+  let outPos=hop;
+  let expectedSource=hop/factor;
+  while(outPos<targetLength){
+    const maxSource=Math.max(0,input.length-windowSize);
+    const center=Math.max(0,Math.min(maxSource,Math.round(expectedSource)));
+    const from=Math.max(0,center-search),to=Math.min(maxSource,center+search);
+    let best=center,bestScore=-Infinity;
+    for(let candidate=from;candidate<=to;candidate+=8){
+      let dot=0,a2=0,b2=0;
+      const count=Math.min(overlap,targetLength-outPos,input.length-candidate);
+      for(let i=0;i<count;i++){
+        const a=output[outPos+i],b=input[candidate+i];
+        dot+=a*b;a2+=a*a;b2+=b*b;
+      }
+      const score=dot/Math.sqrt((a2+1e-9)*(b2+1e-9));
+      if(score>bestScore){bestScore=score;best=candidate;}
+    }
+    const available=Math.min(windowSize,targetLength-outPos,input.length-best);
+    const fadeCount=Math.min(overlap,available);
+    for(let i=0;i<fadeCount;i++){
+      const mix=(i+1)/(fadeCount+1);
+      output[outPos+i]=output[outPos+i]*(1-mix)+input[best+i]*mix;
+    }
+    for(let i=fadeCount;i<available;i++)output[outPos+i]=input[best+i];
+    outPos+=hop;
+    expectedSource+=hop/factor;
+  }
+  return output;
+}
+
 async function speak(text){
   const sentence=clean(text);
   if(!sentence||!tts||!voiceRef||speaking)return;
@@ -259,6 +317,7 @@ async function speak(text){
   if(shouldResume)pauseAudioInput();
   speaking=true;updateButtons();badge("micBadge","Generating voice",true);
   const started=performance.now(),chunks=[];
+  const timing=lastSpeechTiming;lastSpeechTiming=null;
   let firstChunk=0;
   try{
     const metrics=await tts.generate(sentence,{voice:voiceRef,onChunk:audio=>{
@@ -269,15 +328,26 @@ async function speak(text){
     const samples=chunks.reduce((total,chunk)=>total+chunk.length,0);
     if(!samples)throw new Error("Pocket TTS returned no audio chunks.");
     if(!Number.isFinite(tts.sampleRate)||tts.sampleRate<=0)throw new Error("Pocket TTS did not report a valid audio sample rate.");
-    const audio=new Float32Array(samples);let offset=0;
+    let audio=new Float32Array(samples);let offset=0;
     for(const chunk of chunks){audio.set(chunk,offset);offset+=chunk.length;}
+    let timingNote="";
+    if(timing){
+      const targetSamples=Math.round(timing.duration*tts.sampleRate);
+      const originalDuration=audio.length/tts.sampleRate;
+      const ratio=timing.duration/originalDuration;
+      const adjusted=stretchAudioWsola(audio,targetSamples,tts.sampleRate);
+      if(adjusted!==audio){audio=adjusted;timingNote=" · timing matched to Vosk audio: "+timing.duration.toFixed(2)+" s ("+(ratio>=1?"slower ":"faster ")+Math.round(Math.abs(1-ratio)*100)+"%, pitch preserved)";}
+      else timingNote=" · Vosk speech duration "+timing.duration.toFixed(2)+" s; timing adjustment skipped to protect audio quality";
+    }else{
+      timingNote=recognitionMode==="chrome"?" · Chrome dictation does not expose word timestamps; original timing unavailable":" · no Vosk word timestamps available";
+    }
     if(playerUrl)URL.revokeObjectURL(playerUrl);
     playerUrl=URL.createObjectURL(wavBlob(audio,tts.sampleRate));
     $("player").src=playerUrl;
     await $("player").play();
     const modelMs=Math.round((metrics?.genTime||0)*1000);
     const firstMs=firstChunk?Math.round(firstChunk-started):Math.round(performance.now()-started);
-    status("latencyStatus","First audio generated: "+firstMs+" ms · model synthesis: "+(modelMs||"n/a")+" ms · phrase duration: "+(audio.length/tts.sampleRate).toFixed(2)+" s.");
+    status("latencyStatus","First audio generated: "+firstMs+" ms · model synthesis: "+(modelMs||"n/a")+" ms · phrase duration: "+(audio.length/tts.sampleRate).toFixed(2)+" s"+timingNote+".");
     status("loopStatus","Complete phrase generated and playing through the audio player.");
     log("Pocket TTS generated complete phrase · "+samples+" samples · "+modelMs+" ms model time.");
   }finally{
@@ -298,7 +368,7 @@ function wavBlob(samples,sampleRate){
 $("speakText").addEventListener("click",()=>speak($("transcript").value).catch(error=>{
   status("loopStatus","Pocket TTS failed: "+error.message);log("Speech output error: "+(error.stack||error));
 }));
-$("clearText").addEventListener("click",()=>{$("transcript").value="";updateButtons()});
+$("clearText").addEventListener("click",()=>{$("transcript").value="";lastSpeechTiming=null;updateButtons()});
 window.addEventListener("beforeunload",()=>{
   listening=false;try{browserRecognition?.abort()}catch{}
   try{mediaStream?.getTracks().forEach(track=>track.stop())}catch{}
