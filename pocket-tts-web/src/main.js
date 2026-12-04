@@ -870,14 +870,6 @@ async function stopMicCapture() {
   }
 }
 $("startListening").addEventListener("click", async () => {
-  try { await acquireVoskTabLock(); } catch (error) {
-    wantedListening = false;
-    setBadge("listenBadge", "Vosk already active in another tab");
-    setStatus("loopStatus", error.message);
-    $("transcript").textContent = error.message;
-    enableControls();
-    return;
-  }
   if (wantedListening) return;
   wantedListening = true;
   $("startListening").disabled = true;
@@ -911,6 +903,7 @@ $("startListening").addEventListener("click", async () => {
     const track = micPermissionStream.getAudioTracks()[0];
     if (!track || track.readyState !== "live") throw new Error("Chrome returned no live microphone track.");
     log("Microphone opened: " + (track.label || "input device") + ".");
+    await acquireVoskTabLock();
     $("transcript").textContent = "Microphone connected — loading Vosk…";
     setStatus("loopStatus", "Microphone connected. Loading speech recognition model now…");
     setBadge("listenBadge", "Microphone connected", true);
