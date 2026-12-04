@@ -763,7 +763,7 @@ $("speakText").addEventListener("click", async () => {
   } catch (error) { setStatus("loopStatus", "Audio could not start: " + error.message); log("Audio player error: " + error.message); }
 });
 
-async function startMicCapture() {
+async async function startMicCapture() {
   if (!wantedListening || isSpeaking || recognitionProcessor) return;
   if (!voskModel || !recognizer) {
     setStatus("loopStatus", "Vosk is not loaded yet. Start Listening will load it automatically.");
@@ -809,7 +809,7 @@ async function startMicCapture() {
     enableControls();
   }
 }
-async function stopMicCapture() {
+async async function stopMicCapture() {
   if (recognitionProcessor) {
     recognitionProcessor.onaudioprocess = null;
     try { recognitionProcessor.disconnect(); } catch {}
