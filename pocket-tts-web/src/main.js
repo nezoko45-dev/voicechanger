@@ -11,50 +11,7 @@ let tts = null, chromeRecognition = null, voiceRef = null, selectedVoiceFile = n
 let wantedListening = false, isSpeaking = false, isRecordingReference = false, referenceRecorder = null, recognitionRunning = false, recognitionPausedForSpeech = false;
 let playbackContext = null, playbackDestination = null, playbackPlayer = null, playbackReady = false;
 let referenceChunks = [];
-// Rolling multi-hypothesis tracker: stabilize words across successive Vosk partials.
-let partialSnapshots = [], pendingSentenceParts = [], pendingWordTimings = [], sentenceFlushTimer = null;
-let utteranceStartedAt = 0, lastSpeechAt = 0;
-
-// Map generated speech onto Vosk's measured word boundaries. The TTS sentence is
-// still generated and played as ONE buffer; only its internal timing is reshaped.
-// Preserve Pocket TTS pitch: keep every generated sample at its original
-// sample rate and only reproduce the microphone's inter-word pauses.
-function alignGeneratedAudioToInputWords(audio, words, sentence, sampleRate) {
-  const usable = (words || []).filter(w => Number.isFinite(w.start) && Number.isFinite(w.end) && w.end > w.start && w.word);
-  const tokens = cleanText(sentence).split(/\s+/).filter(Boolean);
-  if (usable.length < 2 || tokens.length !== usable.length || !audio?.length) {
-    return { audio, alignedWords: 0, sourceSpanMs: 0 };
-  }
-  const firstStart = usable[0].start;
-  const target = usable.map(w => ({ start: Math.max(0, w.start - firstStart), end: Math.max(0, w.end - firstStart) }));
-  const sourceSpan = target[target.length - 1].end;
-  if (!(sourceSpan > 0)) return { audio, alignedWords: 0, sourceSpanMs: 0 };
-
-  const weights = tokens.map(t => Math.max(1, (t.match(/[aeiouy]+/gi) || []).length * 1.7 + t.replace(/[^a-z]/gi, "").length * 0.35));
-  const totalWeight = weights.reduce((a, b) => a + b, 0);
-  const sourceSamplesPerWeight = audio.length / totalWeight;
-  const ranges = [];
-  let sourceCursor = 0;
-  let insertedSilence = 0;
-  for (let i = 0; i < weights.length; i++) {
-    const sourceStart = Math.min(audio.length, Math.round(sourceCursor));
-    const sourceEnd = i === weights.length - 1 ? audio.length :
-      Math.min(audio.length, Math.max(sourceStart, Math.round(sourceCursor + weights[i] * sourceSamplesPerWeight)));
-    ranges.push([sourceStart, sourceEnd]);
-    sourceCursor = sourceEnd;
-    if (i < target.length - 1) insertedSilence += Math.round(Math.max(0, target[i + 1].start - target[i].end) * sampleRate);
-  }
-  const aligned = new Float32Array(audio.length + insertedSilence);
-  let outputCursor = 0;
-  for (let i = 0; i < ranges.length; i++) {
-    const [a, b] = ranges[i];
-    const segment = audio.subarray(a, b);
-    aligned.set(segment, outputCursor);
-    outputCursor += segment.length;
-    if (i < target.length - 1) outputCursor += Math.round(Math.max(0, target[i + 1].start - target[i].end) * sampleRate);
-  }
-  return { audio: aligned, alignedWords: target.length, sourceSpanMs: Math.round(sourceSpan * 1000) };
-}
+// Chrome Speech Recognition supplies text only; there are no local word timestamps.
 function progress(label, pct) {
   $("progressLabel").textContent = label;
   $("progressPct").textContent = pct == null ? "…" : Math.round(pct) + "%";
@@ -160,17 +117,21 @@ function getChromeSpeechRecognition() {
     chromeRecognition.onerror = (event) => {
       const code = event.error || "unknown";
       log("Chrome Speech Recognition error: " + code + (event.message ? " · " + event.message : ""));
-      if (code === "not-allowed" || code === "service-not-allowed" || code === "audio-capture") {
+      if (["not-allowed", "service-not-allowed", "audio-capture", "network"].includes(code)) {
         wantedListening = false;
         recognitionRunning = false;
-        setBadge("listenBadge", "Recognition error");
-        setStatus("loopStatus", "Chrome Speech Recognition could not access its speech service or microphone: " + code + ". Check Chrome site microphone permission and internet access.");
-        enableControls();
-      } else if (code === "network") {
-        wantedListening = false;
-        recognitionRunning = false;
-        setBadge("listenBadge", "Network error");
-        setStatus("loopStatus", "Chrome's speech recognition service reported a network error. Check internet access, then press Start Listening again.");
+        recognitionPausedForSpeech = false;
+        if (sentenceFlushTimer) clearTimeout(sentenceFlushTimer);
+        sentenceFlushTimer = null;
+        pendingSentenceParts = [];
+        if (micPermissionStream) micPermissionStream.getTracks().forEach(track => track.stop());
+        micPermissionStream = null;
+        stopMicMonitor();
+        setBadge("listenBadge", code === "network" ? "Network error" : "Recognition error");
+        const reason = code === "network"
+          ? "Chrome's speech service reported a network error. Check internet access, then press Start Listening again."
+          : "Chrome Speech Recognition could not access its speech service or microphone (" + code + "). Check Chrome site microphone permission and internet access.";
+        setStatus("loopStatus", reason);
         enableControls();
       }
     };
@@ -202,7 +163,6 @@ async function flushRecognizedSentence() {
   sentenceFlushTimer = null;
   const sentence = cleanText(pendingSentenceParts.join(" "));
   pendingSentenceParts = [];
-  partialSnapshots = [];
   if (!sentence || !wantedListening || isSpeaking) {
     recognitionPausedForSpeech = false;
     if (wantedListening) startMicCapture();
@@ -402,7 +362,9 @@ async function refreshInputDevices() {
       select.appendChild(option);
     });
     if ([...select.options].some(option => option.value === previous)) select.value = previous;
-    setStatus("micInputStatus", devices.length ? devices.length + " microphone input(s) found." : "No microphone inputs found.");
+    setStatus("micInputStatus", devices.length
+      ? devices.length + " microphone input(s) found. This selector controls the level meter and direct mic monitor; Chrome recognition uses your Chrome/Windows default input."
+      : "No microphone inputs found. Chrome recognition uses your Chrome/Windows default input.");
   } catch (error) { setStatus("micInputStatus", "Could not list microphones: " + error.message); }
 }
 function stopMicMonitor() {
@@ -548,9 +510,22 @@ navigator.mediaDevices?.addEventListener?.("devicechange", refreshOutputDevices)
 refreshOutputDevices();
 
 async function ensureStreamingOutput() {
+  const audioElement = $("audioPlayer");
   if (playbackReady && playbackContext && playbackContext.state !== "closed") {
     if (playbackContext.state === "suspended") await playbackContext.resume();
-    if ($("audioPlayer").paused) await $("audioPlayer").play();
+    // Restore the TTS stream if the user previously switched the same player
+    // to direct microphone monitoring.
+    if (audioElement.srcObject !== playbackDestination.stream) {
+      audioElement.pause();
+      audioElement.removeAttribute("src");
+      audioElement.srcObject = playbackDestination.stream;
+    }
+    audioElement.controls = true;
+    audioElement.muted = false;
+    if (audioElement.setSinkId && $("outputDevice").value !== "default") {
+      await audioElement.setSinkId($("outputDevice").value);
+    }
+    if (audioElement.paused) await audioElement.play();
     return;
   }
 
@@ -611,6 +586,10 @@ async function speak(text, inputSpeechWindowMs = 0, inputWordTimings = []) {
   if (!sentence || !tts || !voiceRef || isSpeaking) return;
   const shouldResume = wantedListening;
   isSpeaking = true;
+  if (shouldResume && chromeRecognition && recognitionRunning) {
+    recognitionPausedForSpeech = true;
+    try { chromeRecognition.stop(); } catch {}
+  }
   if (liveMicStream) stopLiveMicPlayback();
 
   $("speakText").disabled = true;
@@ -649,8 +628,8 @@ async function speak(text, inputSpeechWindowMs = 0, inputWordTimings = []) {
     if (!chunkCount) throw new Error("Pocket TTS finished without producing audio chunks.");
     playbackPlayer.flush();
 
-    // Keep Vosk's speaking guard active until the final scheduled chunk has
-    // played, so microphone leakage from the speakers is not transcribed.
+    // Keep recognition paused until the final scheduled chunk has played,
+    // so microphone leakage from the speakers is not transcribed.
     const scheduledEnd = Number(playbackPlayer._nextStartTime) || playbackContext.currentTime;
     const remainingMs = Math.max(0, (scheduledEnd - playbackContext.currentTime) * 1000);
     if (remainingMs > 0) await new Promise(resolve => setTimeout(resolve, remainingMs + 20));
@@ -671,9 +650,16 @@ async function speak(text, inputSpeechWindowMs = 0, inputWordTimings = []) {
     isSpeaking = false;
     $("speakText").disabled = false;
     if (shouldResume && wantedListening) {
+      recognitionPausedForSpeech = false;
       setBadge("listenBadge", "Listening · Chrome", true);
       setStatus("loopStatus", "Ready for your next sentence.");
       enableControls();
+      startMicCapture().catch(error => {
+        wantedListening = false;
+        setBadge("listenBadge", "Recognition error");
+        setStatus("loopStatus", "Could not resume Chrome Speech Recognition: " + error.message);
+        enableControls();
+      });
     } else {
       setBadge("listenBadge", "Stopped");
       enableControls();
@@ -755,6 +741,12 @@ async function benchmarkPocketTTS() {
     if (wantedListening) {
       setBadge("listenBadge", "Listening · Chrome", true);
       setStatus("loopStatus", "Benchmark and playback finished. Ready for your next phrase.");
+      startMicCapture().catch(error => {
+        wantedListening = false;
+        setBadge("listenBadge", "Recognition error");
+        setStatus("loopStatus", "Could not resume Chrome Speech Recognition: " + error.message);
+        enableControls();
+      });
     } else {
       setBadge("listenBadge", "Stopped");
     }
@@ -809,7 +801,9 @@ $("startListening").addEventListener("click", async () => {
     }
 
     // Request permission and keep the input meter alive. The Web Speech API
-    // itself uses Chrome's configured microphone device.
+    // itself uses Chrome's configured default microphone; the selector below
+    // only selects the meter/direct-monitor input because Web Speech has no
+    // API for passing it a custom MediaStream.
     if (!micPermissionStream || micPermissionStream.getAudioTracks().every(track => track.readyState !== "live")) {
       const selectedMic = $("inputDevice")?.value;
       const baseConstraints = { echoCancellation: false, noiseSuppression: false, autoGainControl: false };
@@ -833,7 +827,7 @@ $("startListening").addEventListener("click", async () => {
     refreshInputDevices().catch(error => log("Device list refresh skipped: " + error.message));
     $("transcript").textContent = "Microphone ready — starting Chrome Speech Recognition…";
     setStatus("loopStatus", "Starting Chrome's built-in speech recognition. An internet connection may be required.");
-    setStatus("micInputStatus", "Microphone permission is active. Chrome Speech Recognition uses the microphone selected in Chrome/Windows settings.");
+    setStatus("micInputStatus", "Meter input: " + (track.label || "selected device") + ". Speech recognition input: Chrome/Windows default microphone.");
     await startMicCapture();
   } catch (error) {
     wantedListening = false;
@@ -852,7 +846,7 @@ $("stopListening").addEventListener("click", async () => {
   wantedListening = false;
   if (sentenceFlushTimer) clearTimeout(sentenceFlushTimer);
   sentenceFlushTimer = null;
-  pendingSentenceParts = []; pendingWordTimings = []; partialSnapshots = [];
+  pendingSentenceParts = [];
   await stopMicCapture();
   if (micPermissionStream) micPermissionStream.getTracks().forEach(track => track.stop());
   micPermissionStream = null;
