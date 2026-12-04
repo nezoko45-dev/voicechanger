@@ -1,7 +1,7 @@
 name: Deploy VoiceChanger to GitHub Pages
 on:
   push:
-    branches: [fresh-pocket-tts-voicechanger]
+    branches: [fresh-pocket-tts-voicechanger, voicechanger-staged-rebuild]
   workflow_dispatch:
 permissions:
   contents: read
