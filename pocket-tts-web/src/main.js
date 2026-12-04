@@ -73,6 +73,42 @@ function enableControls() {
 }
 function cleanText(text) { return String(text || "").trim().replace(/\s+/g, " "); }
 
+const SAVED_VOICE_KEY = "pocket-echo-saved-reference-voice";
+function openPocketEchoCache() {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open("pocket-echo-model-cache", 1);
+    request.onupgradeneeded = () => {
+      if (!request.result.objectStoreNames.contains("models")) request.result.createObjectStore("models");
+    };
+    request.onerror = () => reject(request.error);
+    request.onsuccess = () => resolve(request.result);
+  });
+}
+async function saveReferenceVoice(file) {
+  const db = await openPocketEchoCache();
+  try {
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction("models", "readwrite");
+      tx.objectStore("models").put({ blob: file, name: file.name, type: file.type }, SAVED_VOICE_KEY);
+      tx.oncomplete = resolve;
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error);
+    });
+  } finally { db.close(); }
+}
+async function getSavedReferenceVoice() {
+  const db = await openPocketEchoCache();
+  try {
+    return await new Promise((resolve, reject) => {
+      const tx = db.transaction("models", "readonly");
+      const request = tx.objectStore("models").get(SAVED_VOICE_KEY);
+      request.onsuccess = () => resolve(request.result || null);
+      request.onerror = () => reject(request.error);
+      tx.oncomplete = () => {};
+    });
+  } finally { db.close(); }
+}
+
 async function loadVoskModel() {
   if (voskModel) return;
   if (voskLoadPromise) return voskLoadPromise;
@@ -270,6 +306,16 @@ async function loadEngines() {
     setStatus("engineStatus", "Pocket TTS is ready. Vosk will load only when you press Start Listening, reducing startup memory use.");
     progress("Pocket TTS ready · Vosk deferred", 100);
     log("Pocket TTS loaded. Vosk loading deferred until Start Listening to reduce peak memory use.");
+    try {
+      const savedVoice = await getSavedReferenceVoice();
+      if (savedVoice?.blob instanceof Blob && savedVoice.blob.size > 1000) {
+        selectedVoiceFile = new File([savedVoice.blob], savedVoice.name || "saved-reference-voice", { type: savedVoice.type || savedVoice.blob.type || "audio/webm" });
+        log("Restoring saved reference recording from this device; rebuilding its in-memory voice state.");
+        await cloneReference(selectedVoiceFile, false);
+      }
+    } catch (restoreError) {
+      log("Saved voice restore skipped: " + restoreError.message);
+    }
   } catch (error) {
     log("Engine load failed: " + error.message);
     setStatus("engineStatus", "Load failed: " + error.message);
@@ -284,7 +330,7 @@ async function loadEngines() {
 }
 $("loadEngines").addEventListener("click", loadEngines);
 
-async function cloneReference(file) {
+async function cloneReference(file, persistReference = true) {
   if (!file) {
     setStatus("voiceStatus", "Choose an audio recording first.");
     return;
@@ -315,8 +361,9 @@ async function cloneReference(file) {
     }
 
     // Keep the encoder input bounded to avoid a large temporary allocation.
-    // Pocket TTS accepts any sample rate; a clean 3–10 second clip is ideal.
-    const secondsToUse = Math.min(duration, 10);
+    // A clean 3–5 second clip is enough for a useful voice reference and
+    // reduces the encoder work compared with processing the full 10 seconds.
+    const secondsToUse = Math.min(duration, 5);
     const samplesToUse = Math.min(decoded.length, Math.floor(secondsToUse * decoded.sampleRate));
     if (decoded.numberOfChannels === 1) {
       // Reuse the decoded mono channel instead of allocating another full copy.
@@ -340,6 +387,14 @@ async function cloneReference(file) {
     const reference = await tts.cloneVoice(mono, { inputSampleRate: sampleRate, name: "my-reference-voice" });
     mono = null;
     voiceRef = reference;
+    if (persistReference) {
+      try {
+        await saveReferenceVoice(file);
+        log("Reference recording saved locally. It will be restored automatically after the next engine load.");
+      } catch (cacheError) {
+        log("Voice works for this session, but its local save failed: " + cacheError.message);
+      }
+    }
     setBadge("voiceBadge", "Voice cloned", true);
     setStatus("voiceStatus", "Voice ready from " + file.name + ". You can now speak or test the cloned voice.");
     log("Voice clone ready: " + file.name + " (" + (samplesToUse / sampleRate).toFixed(1) + "s at " + sampleRate + " Hz).");
