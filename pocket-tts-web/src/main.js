@@ -545,7 +545,6 @@ async function ensureStreamingOutput() {
 
   const AudioContextClass = window.AudioContext || window.webkitAudioContext;
   if (!AudioContextClass) throw new Error("Web Audio is not supported in this browser.");
-  const audioElement = $("audioPlayer");
   playbackContext = new AudioContextClass({ sampleRate: tts.sampleRate });
   await playbackContext.resume();
   playbackDestination = playbackContext.createMediaStreamDestination();
