@@ -163,22 +163,39 @@ async function loadVoskModelInternal() {
     model = new window.Vosk.Model(modelUrl);
     const loadedModel = await new Promise((resolve, reject) => {
       let settled = false;
+      const worker = model.worker;
       const finish = (error, value) => {
         if (settled) return;
         settled = true;
         clearTimeout(timeoutId);
+        if (worker) {
+          worker.removeEventListener?.("error", onWorkerError);
+          worker.removeEventListener?.("messageerror", onWorkerMessageError);
+        }
         if (error) reject(error);
         else resolve(value);
       };
+      const onWorkerError = event => {
+        const detail = event?.message || event?.error?.message || "The Vosk Web Worker could not start.";
+        finish(new Error("Vosk worker startup failed: " + detail));
+      };
+      const onWorkerMessageError = () => finish(new Error("Vosk worker sent a message that Chrome could not deserialize."));
+      // vosk-browser forwards worker messages through Model events, but worker
+      // startup/runtime errors are native Worker events and are not forwarded.
+      // Listen to both channels so a failed worker cannot leave the UI waiting.
+      worker?.addEventListener?.("error", onWorkerError);
+      worker?.addEventListener?.("messageerror", onWorkerMessageError);
       model.on("load", message => {
         if (message?.result) finish(null, model);
-        else finish(new Error("Vosk worker reported that model loading failed."));
+        else finish(new Error("Vosk worker reported that model loading failed. Check the model archive and browser console."));
       });
       model.on("error", message => {
         const detail = message?.error || message?.message || "Unknown Vosk worker error";
         finish(new Error("Vosk worker error: " + detail));
       });
-      timeoutId = setTimeout(() => finish(new Error("Vosk initialization timed out after 120 seconds. The worker did not send a load or error event.")), 120000);
+      // The worker may finish before the event handlers are attached.
+      if (model.ready === true) finish(null, model);
+      timeoutId = setTimeout(() => finish(new Error("Vosk initialization timed out after 120 seconds. Check the Vosk worker, model download, and browser console.")), 120000);
     });
 
     voskModel = loadedModel;
