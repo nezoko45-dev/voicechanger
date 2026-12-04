@@ -160,7 +160,8 @@ async function loadVoskModelInternal() {
   let model = null;
   let timeoutId = null;
   try {
-    model = new window.Vosk.Model(modelUrl);
+    // Start Vosk at verbose level so worker-side WASM/download errors are not hidden.
+    model = new window.Vosk.Model(modelUrl, 2);
     const loadedModel = await new Promise((resolve, reject) => {
       let settled = false;
       const worker = model.worker;
@@ -190,8 +191,17 @@ async function loadVoskModelInternal() {
         else finish(new Error("Vosk worker reported that model loading failed. Check the model archive and browser console."));
       });
       model.on("error", message => {
-        const detail = message?.error || message?.message || "Unknown Vosk worker error";
-        finish(new Error("Vosk worker error: " + detail));
+        // Worker errors may contain a string, Error, or a partially formed
+        // payload. Preserve the raw payload instead of replacing it with
+        // "Unknown Vosk worker error".
+        let detail = message?.error ?? message?.message ?? message?.detail;
+        if (detail instanceof Error) detail = detail.stack || detail.message;
+        if (detail == null || detail === "") {
+          try { detail = JSON.stringify(message); } catch { detail = String(message); }
+        }
+        const rendered = typeof detail === "string" ? detail : JSON.stringify(detail);
+        log("Vosk worker emitted error payload: " + rendered);
+        finish(new Error("Vosk worker error: " + rendered));
       });
       // The worker may finish before the event handlers are attached.
       if (model.ready === true) finish(null, model);
