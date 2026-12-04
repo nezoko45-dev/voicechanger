@@ -826,22 +826,46 @@ async function stopMicCapture() {
 $("startListening").addEventListener("click", async () => {
   wantedListening = true;
   $("startListening").disabled = true;
-  $("transcript").textContent = "Requesting microphone…";
-  setStatus("loopStatus", "Requesting microphone permission and checking the input device…");
+  $("transcript").textContent = "Opening microphone…";
+  setStatus("loopStatus", "Opening the microphone first. Chrome should show its permission prompt now…");
+  setBadge("listenBadge", "Requesting microphone…");
+
   try {
-    await loadVoskModel();
-    await ensureStreamingOutput();
+    // Ask for microphone permission immediately while the click's user
+    // activation is still available. Do not wait for the Vosk download first.
     if (!micPermissionStream || micPermissionStream.getAudioTracks().every(track => track.readyState !== "live")) {
       const selectedMic = $("inputDevice")?.value;
-      const audioConstraints = { echoCancellation: false, noiseSuppression: false, autoGainControl: true };
+      const audioConstraints = {
+        echoCancellation: false,
+        noiseSuppression: false,
+        autoGainControl: true
+      };
       if (selectedMic) audioConstraints.deviceId = { exact: selectedMic };
-      micPermissionStream = await navigator.mediaDevices.getUserMedia({ audio: audioConstraints });
+
+      try {
+        micPermissionStream = await navigator.mediaDevices.getUserMedia({ audio: audioConstraints });
+      } catch (deviceError) {
+        // A stale or unavailable device ID should not block the system default.
+        if (!selectedMic || deviceError.name === "NotAllowedError" || deviceError.name === "NotFoundError") throw deviceError;
+        log("Selected microphone unavailable (" + deviceError.message + "); trying the system default input.");
+        micPermissionStream = await navigator.mediaDevices.getUserMedia({
+          audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: true }
+        });
+      }
       await refreshInputDevices();
       await startMicMonitor(micPermissionStream);
     }
+
     const track = micPermissionStream.getAudioTracks()[0];
-    if (!track) throw new Error("No audio input track was returned.");
+    if (!track || track.readyState !== "live") throw new Error("No active microphone audio track was returned.");
     log("Microphone permission granted: " + (track.label || "input device") + "; state=" + track.readyState + ".");
+    $("transcript").textContent = "Microphone connected — loading speech recognition…";
+    setStatus("loopStatus", "Microphone connected. Loading Vosk and preparing audio output…");
+
+    // Now load recognition and output together, after permission is granted.
+    await Promise.all([loadVoskModel(), ensureStreamingOutput()]);
+    if (!wantedListening) return;
+
     $("transcript").textContent = "Microphone ready — waiting for speech…";
     setStatus("micInputStatus", "Vosk is listening to this selected input locally. For Voicemeeter, choose Voicemeeter Output (B1) or Voicemeeter AUX Output (B2), and enable the matching bus on your mic strip.");
     await startMicCapture();
@@ -849,9 +873,10 @@ $("startListening").addEventListener("click", async () => {
     wantedListening = false;
     if (micPermissionStream) micPermissionStream.getTracks().forEach(track => track.stop());
     micPermissionStream = null;
+    stopMicMonitor();
     setBadge("listenBadge", "Microphone error");
-    setStatus("loopStatus", "Could not open microphone: " + error.name + ": " + error.message + ". Check Chrome site settings → Microphone and Windows Settings → Privacy & security → Microphone.");
-    log("getUserMedia failed: " + error.name + ": " + error.message);
+    setStatus("loopStatus", "Could not start microphone: " + error.name + ": " + error.message + ". Check Chrome site settings → Microphone and Windows Settings → Privacy & security → Microphone.");
+    log("Microphone/startup error: " + error.name + ": " + error.message);
     enableControls();
   }
 });
