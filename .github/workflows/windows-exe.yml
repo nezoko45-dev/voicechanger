@@ -18,6 +18,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: VoiceChanger-Windows-Installer
-          path: release/*.exe
+          path: dist/*.exe
           if-no-files-found: error
           retention-days: 14
