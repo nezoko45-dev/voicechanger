@@ -1,12 +1,12 @@
 const $ = id => document.getElementById(id);
-const clean = value => String(value || "").trim().replace(/\\s+/g, " ");
+const clean = value => String(value || "").trim().replace(/\s+/g, " ");
 let recognition = null;
 let listening = false;
 let restartTimer = null;
 
 function log(message) {
   const panel = $("log");
-  panel.textContent += "\\n" + message;
+  panel.textContent += "\n" + message;
   panel.scrollTop = panel.scrollHeight;
 }
 
