@@ -67,7 +67,7 @@ async function getSavedReferenceVoice() {
   } finally { db.close(); }
 }
 
-// Chrome's built-in Web Speech API replaces the unreliable Vosk worker/model.
+// Chrome's built-in Web Speech API provides recognition without a downloaded speech model.
 // Chrome handles recognition; Pocket TTS remains local for voice generation.
 function getChromeSpeechRecognition() {
   const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
