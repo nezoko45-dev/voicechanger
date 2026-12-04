@@ -23,10 +23,10 @@ function enableControls() {
   $("voiceFile").disabled = !enginesReady;
   $("cloneVoice").disabled = !enginesReady || !selectedVoiceFile;
   $("recordVoice").disabled = !enginesReady;
-  $("textInput").disabled = !voiceReady;
   $("speakText").disabled = !voiceReady;
   if ($("benchmarkTTS")) $("benchmarkTTS").disabled = !voiceReady || isSpeaking;
   $("startListening").disabled = !voiceReady || wantedListening;
+  $("startDictation").disabled = wantedListening;
   $("stopListening").disabled = !wantedListening;
 }
 function cleanText(text) { return String(text || "").trim().replace(/\s+/g, " "); }
@@ -187,7 +187,12 @@ async function flushRecognizedSentence() {
   $("textInput").dispatchEvent(new Event("input", { bubbles: true }));
   log("Chrome assembled sentence: " + sentence);
   try {
-    await speak(sentence);
+    if (tts && voiceRef) {
+      await speak(sentence);
+    } else {
+      log("Dictation only: " + sentence);
+      setStatus("loopStatus", "Dictated successfully. Keep speaking; words will continue appearing here. Load Pocket TTS and clone a voice only if you also want spoken echo.");
+    }
   } catch (error) {
     log("Sentence playback failed: " + error.message);
   } finally {
@@ -793,6 +798,41 @@ async function stopMicCapture() {
     chromeRecognition = null;
   }
 }
+$("startDictation").addEventListener("click", async () => {
+  if (wantedListening) return;
+  wantedListening = true;
+  $("startDictation").disabled = true;
+  $("transcript").textContent = "Opening microphone for dictation…";
+  setBadge("listenBadge", "Opening dictation…");
+  setStatus("loopStatus", "Starting Chrome dictation. Pocket TTS does not need to be loaded.");
+  try {
+    if (!navigator.mediaDevices?.getUserMedia) throw new Error("Microphone access requires HTTPS in Chrome.");
+    if (!window.SpeechRecognition && !window.webkitSpeechRecognition) throw new Error("Chrome Speech Recognition is unavailable. Open this page in Google Chrome.");
+    if (!micPermissionStream || micPermissionStream.getAudioTracks().every(track => track.readyState !== "live")) {
+      micPermissionStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    }
+    const track = micPermissionStream.getAudioTracks()[0];
+    if (!track || track.readyState !== "live") throw new Error("No live microphone track was returned.");
+    log("Dictation microphone ready: " + (track.label || "default input") + ".");
+    startMicMonitor(micPermissionStream).catch(error => log("Mic meter unavailable: " + error.message));
+    refreshInputDevices().catch(() => {});
+    $("transcript").textContent = "Microphone ready — speak now.";
+    setStatus("loopStatus", "Dictation is active. Your words will appear in the text area without requiring Pocket TTS.");
+    await startMicCapture();
+    enableControls();
+  } catch (error) {
+    wantedListening = false;
+    await stopMicCapture();
+    if (micPermissionStream) micPermissionStream.getTracks().forEach(track => track.stop());
+    micPermissionStream = null;
+    stopMicMonitor();
+    setBadge("listenBadge", "Dictation error");
+    $("transcript").textContent = "Dictation could not start.";
+    setStatus("loopStatus", "Dictation startup failed: " + error.name + ": " + error.message + ". Check Chrome site settings → Microphone → Allow.");
+    log("Dictation startup error: " + error.name + ": " + error.message);
+    enableControls();
+  }
+});
 $("startListening").addEventListener("click", async () => {
   if (wantedListening) return;
   wantedListening = true;
