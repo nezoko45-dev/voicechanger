@@ -1,0 +1,32 @@
+name: Build VoiceChanger for Windows
+on:
+  workflow_dispatch:
+  push:
+    branches: [fresh-pocket-tts-voicechanger]
+    paths:
+      - "package.json"
+      - "package-lock.json"
+      - "index.html"
+      - "src/**"
+      - "electron/**"
+      - "scripts/**"
+      - ".github/workflows/windows-exe.yml"
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install dependencies
+        run: npm install
+      - name: Build Windows installer
+        run: npm run dist:win
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VoiceChanger-Windows-Installer
+          path: release/*.exe
+          if-no-files-found: error
+          retention-days: 14
