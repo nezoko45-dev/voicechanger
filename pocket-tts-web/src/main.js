@@ -140,13 +140,27 @@ function getChromeSpeechRecognition() {
       if (wantedListening && !isSpeaking && !recognitionPausedForSpeech) {
         setTimeout(() => {
           if (wantedListening && !isSpeaking && !recognitionPausedForSpeech) {
-            startMicCapture().catch(error => log("Chrome recognition restart failed: " + error.message));
+            startMicCapture().catch(handleRecognitionRestartFailure);
           }
         }, 180);
       }
     };
   }
   return chromeRecognition;
+}
+function handleRecognitionRestartFailure(error) {
+  if (!wantedListening) return;
+  wantedListening = false;
+  recognitionRunning = false;
+  recognitionPausedForSpeech = false;
+  if (micPermissionStream) micPermissionStream.getTracks().forEach(track => track.stop());
+  micPermissionStream = null;
+  stopMicMonitor();
+  const message = error?.message || String(error);
+  setBadge("listenBadge", "Recognition error");
+  setStatus("loopStatus", "Chrome Speech Recognition could not restart: " + message + ". Press Start Listening to try again.");
+  log("Chrome recognition restart failed: " + message);
+  enableControls();
 }
 function appendWithoutOverlap(existing, next) {
   const a = cleanText(existing).split(/\s+/).filter(Boolean);
@@ -165,7 +179,7 @@ async function flushRecognizedSentence() {
   pendingSentenceParts = [];
   if (!sentence || !wantedListening || isSpeaking) {
     recognitionPausedForSpeech = false;
-    if (wantedListening) startMicCapture();
+    if (wantedListening) startMicCapture().catch(handleRecognitionRestartFailure);
     return;
   }
   $("transcript").textContent = sentence;
@@ -178,7 +192,7 @@ async function flushRecognizedSentence() {
     log("Sentence playback failed: " + error.message);
   } finally {
     recognitionPausedForSpeech = false;
-    if (wantedListening && !isSpeaking) startMicCapture();
+    if (wantedListening && !isSpeaking) startMicCapture().catch(handleRecognitionRestartFailure);
   }
 }
 async function loadEngines() {
@@ -654,12 +668,7 @@ async function speak(text, inputSpeechWindowMs = 0, inputWordTimings = []) {
       setBadge("listenBadge", "Listening · Chrome", true);
       setStatus("loopStatus", "Ready for your next sentence.");
       enableControls();
-      startMicCapture().catch(error => {
-        wantedListening = false;
-        setBadge("listenBadge", "Recognition error");
-        setStatus("loopStatus", "Could not resume Chrome Speech Recognition: " + error.message);
-        enableControls();
-      });
+      startMicCapture().catch(handleRecognitionRestartFailure);
     } else {
       setBadge("listenBadge", "Stopped");
       enableControls();
@@ -747,12 +756,7 @@ async function benchmarkPocketTTS() {
       recognitionPausedForSpeech = false;
       setBadge("listenBadge", "Listening · Chrome", true);
       setStatus("loopStatus", "Benchmark and playback finished. Ready for your next phrase.");
-      startMicCapture().catch(error => {
-        wantedListening = false;
-        setBadge("listenBadge", "Recognition error");
-        setStatus("loopStatus", "Could not resume Chrome Speech Recognition: " + error.message);
-        enableControls();
-      });
+      startMicCapture().catch(handleRecognitionRestartFailure);
     } else {
       setBadge("listenBadge", "Stopped");
     }
