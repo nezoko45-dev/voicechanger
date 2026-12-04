@@ -188,8 +188,8 @@ function getChromeSpeechRecognition() {
   return chromeRecognition;
 }
 function appendWithoutOverlap(existing, next) {
-  const a = cleanText(existing).split(/\\s+/).filter(Boolean);
-  const b = cleanText(next).split(/\\s+/).filter(Boolean);
+  const a = cleanText(existing).split(/\s+/).filter(Boolean);
+  const b = cleanText(next).split(/\s+/).filter(Boolean);
   const max = Math.min(a.length, b.length);
   let overlap = 0;
   for (let n = 1; n <= max; n++) {
