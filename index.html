@@ -10,7 +10,7 @@
 <body>
   <main class="app">
     <header class="top"><div class="logo">VC</div><div><p class="kicker">MICROPHONE → VOICE CLONE</p><h1>VoiceChanger</h1></div><span class="privacy">LOCAL VOICE PROCESSING</span></header>
-    <section class="intro"><p class="kicker">VOSK OFFLINE DICTATION · POCKET TTS</p><h2>Speak naturally.<br><span>Hear your cloned voice.</span></h2><p>Vosk recognizes your microphone offline in the Windows app. Pocket TTS generates the recognized words using your selected WAV voice sample. On the website, Chrome Speech Recognition is used as the browser fallback.</p></section>
+    <section class="intro"><p class="kicker">VOSK OFFLINE DICTATION · POCKET TTS</p><h2>Speak naturally.<br><span>Hear your cloned voice.</span></h2><p>Vosk recognizes your microphone directly in this browser using an on-device model. Pocket TTS generates the recognized words using your selected WAV voice sample. No desktop app or backend is required.</p></section>
     <section class="panel">
       <div class="heading"><div><p class="kicker">01 / MODEL</p><h3>Pocket TTS engine</h3></div><span id="engineBadge" class="badge">Not loaded</span></div>
       <button id="loadEngine" class="primary">Load Pocket TTS</button>
@@ -26,7 +26,7 @@
     </section>
     <section class="panel">
       <div class="heading"><div><p class="kicker">03 / DICTATION MODEL</p><h3>Vosk offline recognition</h3></div><span id="voskBadge" class="badge">Not loaded</span></div>
-      <p class="muted">The Windows app downloads the small English Vosk model once (about 40 MB) and stores it locally. Speech recognition then runs offline. The website uses Chrome Speech Recognition because GitHub Pages cannot host the app's local model service.</p>
+      <p class="muted">The first setup downloads the small English Vosk model (about 41 MB) from a public model host. Vosk then runs speech recognition in this browser; the model is cached by the browser for later visits. No server or executable is used.</p>
       <button id="loadVosk" class="secondary">Set up / load dictation</button>
       <p id="voskStatus" class="status">Dictation engine has not been loaded yet.</p>
     </section>
@@ -42,7 +42,7 @@
       <audio id="player" controls></audio>
     </section>
     <details class="panel"><summary>Diagnostics</summary><pre id="log">VoiceChanger starting.</pre></details>
-    <footer>Vosk runs locally in the Windows app after its one-time model download. Pocket TTS voice processing runs on this device.</footer>
+    <footer>Vosk and Pocket TTS run in this browser. The Vosk model download is needed once; microphone audio is processed on-device.</footer>
   </main>
   <script src="./vosk/vosk.js"></script>
   <script type="module" src="./src/main.js"></script>
