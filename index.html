@@ -3,43 +3,48 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="theme-color" content="#090d18">
-  <title>VoiceChanger · Dictation Test</title>
+  <meta name="theme-color" content="#0b1020">
+  <title>VoiceChanger · Pocket TTS + Vosk</title>
   <link rel="stylesheet" href="./src/style.css">
 </head>
 <body>
   <main class="app">
-    <header class="top">
-      <div class="logo">VC</div>
-      <div><p class="kicker">STAGE 2 · DICTATION ONLY</p><h1>VoiceChanger</h1></div>
-      <span class="privacy">CHROME SPEECH</span>
-    </header>
-    <section class="intro">
-      <p class="kicker">FIRST, MAKE THE MICROPHONE WORK</p>
-      <h2>Speak naturally.<br><span>See your words.</span></h2>
-      <p>This test uses Chrome's built-in Speech Recognition only. No Vosk, no Pocket TTS, and no voice model downloads.</p>
+    <header class="top"><div class="logo">VC</div><div><p class="kicker">MICROPHONE → VOICE CLONE</p><h1>VoiceChanger</h1></div><span class="privacy">LOCAL VOICE PROCESSING</span></header>
+    <section class="intro"><p class="kicker">VOSK OFFLINE DICTATION · POCKET TTS</p><h2>Speak naturally.<br><span>Hear your cloned voice.</span></h2><p>Vosk recognizes your microphone offline in the Windows app. Pocket TTS generates the recognized words using your selected WAV voice sample. On the website, Chrome Speech Recognition is used as the browser fallback.</p></section>
+    <section class="panel">
+      <div class="heading"><div><p class="kicker">01 / MODEL</p><h3>Pocket TTS engine</h3></div><span id="engineBadge" class="badge">Not loaded</span></div>
+      <button id="loadEngine" class="primary">Load Pocket TTS</button>
+      <div class="progress"><div id="progressFill"></div></div><p id="engineStatus" class="status">The model loads only after you press the button.</p>
     </section>
     <section class="panel">
-      <div class="heading">
-        <div><p class="kicker">01 / MICROPHONE</p><h3>Live dictation</h3></div>
-        <span id="micBadge" class="badge">Stopped</span>
-      </div>
-      <div class="controls">
-        <button id="startMic" class="primary">Start dictation</button>
-        <button id="stopMic" class="danger" disabled>Stop</button>
-        <button id="clearText" class="quiet">Clear</button>
-      </div>
-      <p id="status" class="status" role="status" aria-live="polite">Press Start dictation and allow microphone access if Chrome asks.</p>
-      <label class="field-label" for="transcript">RECOGNIZED WORDS</label>
-      <textarea id="transcript" rows="6" placeholder="Your recognized speech will appear here…" spellcheck="false"></textarea>
-      <p id="interim" class="status live-interim" aria-live="polite"></p>
+      <div class="heading"><div><p class="kicker">02 / VOICE SAMPLE</p><h3>Clone from WAV</h3></div><span id="voiceBadge" class="badge">No voice</span></div>
+      <p class="muted">Pick a clear WAV recording of a voice you own or have permission to use. A clean 3–5 second sample is recommended.</p>
+      <label class="file-picker"><span>Choose WAV file</span><input id="voiceFile" type="file" accept=".wav,audio/wav,audio/x-wav" disabled></label>
+      <p id="fileName" class="filename">No WAV selected</p>
+      <button id="cloneVoice" class="secondary" disabled>Clone selected voice</button>
+      <p id="voiceStatus" class="status">Load Pocket TTS before cloning a voice.</p>
     </section>
-    <details class="panel">
-      <summary>Diagnostics</summary>
-      <pre id="log">Chrome dictation test initialized.</pre>
-    </details>
-    <footer>Stage 2 test · Chrome Speech Recognition only</footer>
+    <section class="panel">
+      <div class="heading"><div><p class="kicker">03 / DICTATION MODEL</p><h3>Vosk offline recognition</h3></div><span id="voskBadge" class="badge">Not loaded</span></div>
+      <p class="muted">The Windows app downloads the small English Vosk model once (about 40 MB) and stores it locally. Speech recognition then runs offline. The website uses Chrome Speech Recognition because GitHub Pages cannot host the app's local model service.</p>
+      <button id="loadVosk" class="secondary">Set up / load dictation</button>
+      <p id="voskStatus" class="status">Dictation engine has not been loaded yet.</p>
+    </section>
+    <section class="panel">
+      <div class="heading"><div><p class="kicker">04 / LIVE VOICE LOOP</p><h3>Microphone dictation</h3></div><span id="micBadge" class="badge">Stopped</span></div>
+      <div class="controls"><button id="startMic" class="primary" disabled>Start microphone</button><button id="stopMic" class="danger" disabled>Stop</button></div>
+      <label class="field-label" for="transcript">RECOGNIZED SPEECH</label>
+      <textarea id="transcript" rows="4" placeholder="Final recognized words will appear here…" readonly></textarea>
+      <p id="liveInterim" class="status live-interim" aria-live="polite"></p>
+      <div class="controls"><button id="speakText" class="secondary" disabled>Speak text again</button><button id="clearText" class="quiet">Clear text</button></div>
+      <p id="loopStatus" class="status">Load the dictation engine and Pocket TTS, then clone a WAV voice.</p>
+      <p id="latencyStatus" class="status">Synthesis timing is measured after each generated phrase.</p>
+      <audio id="player" controls></audio>
+    </section>
+    <details class="panel"><summary>Diagnostics</summary><pre id="log">VoiceChanger starting.</pre></details>
+    <footer>Vosk runs locally in the Windows app after its one-time model download. Pocket TTS voice processing runs on this device.</footer>
   </main>
+  <script src="./vosk/vosk.js"></script>
   <script type="module" src="./src/main.js"></script>
 </body>
 </html>
