@@ -766,10 +766,12 @@ async function benchmarkPocketTTS() {
   $("speakText").disabled = true;
   $("startListening").disabled = true;
   setBadge("listenBadge", "Benchmarking TTS…", true);
-  setStatus("benchmarkStatus", "Running one warm-up and three timed generations. Audio will NOT play.");
+  setStatus("benchmarkStatus", "Preparing audio output, then running one warm-up and three timed generations.");
   log("TTS benchmark started for: " + sentence);
   const trials = [];
+  let finalChunks = [];
   try {
+    await ensureStreamingOutput();
     for (let i = 0; i < 4; i++) {
       const chunks = [];
       const started = performance.now();
@@ -781,12 +783,12 @@ async function benchmarkPocketTTS() {
       const samples = chunks.reduce((sum, chunk) => sum + chunk.length, 0);
       const audioSeconds = Number(metrics.audioDuration) || (tts.sampleRate ? samples / tts.sampleRate : 0);
       const modelMs = Number(metrics.genTime) > 0 ? metrics.genTime * 1000 : null;
-      chunks.length = 0;
       if (!samples) throw new Error("Pocket TTS returned no audio during benchmark run " + (i + 1) + ".");
       trials.push({ wallMs, modelMs, audioSeconds, rtfx: Number(metrics.rtfx) || (audioSeconds > 0 ? audioSeconds / (wallMs / 1000) : 0) });
+      if (i === 3) finalChunks = chunks;
       const label = i === 0 ? "Warm-up" : "Run " + i;
       log(label + ": " + Math.round(wallMs) + " ms wall" + (modelMs ? " · " + Math.round(modelMs) + " ms model" : "") + " · " + audioSeconds.toFixed(2) + "s generated audio.");
-      setStatus("benchmarkStatus", label + " complete · " + Math.round(wallMs) + " ms. " + (i < 3 ? "Continuing…" : "Calculating results…"));
+      setStatus("benchmarkStatus", label + " complete · " + Math.round(wallMs) + " ms. " + (i < 3 ? "Continuing…" : "Preparing full-sentence playback…"));
     }
     const measured = trials.slice(1);
     const sortedWall = measured.map(x => x.wallMs).sort((a,b) => a-b);
@@ -797,18 +799,40 @@ async function benchmarkPocketTTS() {
     const avgRtf = measured.reduce((sum,x) => sum + x.rtfx, 0) / measured.length;
     const modelText = avgModel.length ? " · avg model time " + Math.round(avgModel.reduce((sum,x) => sum + x.modelMs, 0) / avgModel.length) + " ms" : "";
     const result = "TTS benchmark · median " + Math.round(medianWall) + " ms · average " + Math.round(avgWall) + " ms wall" + modelText + " · " + avgAudio.toFixed(2) + "s audio · " + avgRtf.toFixed(2) + "x real-time. " + (medianWall <= 800 ? "Under the 800 ms target!" : Math.round(medianWall - 800) + " ms above the 800 ms target.");
-    setStatus("benchmarkStatus", result);
     setStatus("latencyStatus", result);
-    log(result + " (warm-up excluded; three measured runs; generation only, no playback).");
+    log(result + " (warm-up excluded; three measured runs; generation only).");
+
+    // Restore audible output by playing the final measured result as one complete sentence.
+    const totalSamples = finalChunks.reduce((sum, chunk) => sum + chunk.length, 0);
+    const completeAudio = new Float32Array(totalSamples);
+    let offset = 0;
+    for (const chunk of finalChunks) {
+      completeAudio.set(chunk, offset);
+      offset += chunk.length;
+    }
+    finalChunks.length = 0;
+    const outputBuffer = playbackContext.createBuffer(1, completeAudio.length, tts.sampleRate);
+    outputBuffer.copyToChannel(completeAudio, 0);
+    const source = playbackContext.createBufferSource();
+    source.buffer = outputBuffer;
+    source.connect(playbackDestination);
+    setBadge("listenBadge", "Playing benchmark sample…", true);
+    setStatus("benchmarkStatus", result + " Playing the final benchmark sample now…");
+    await new Promise((resolve, reject) => {
+      source.onended = resolve;
+      try { source.start(); } catch (error) { reject(error); }
+    });
+    setStatus("benchmarkStatus", result + " Playback restored; final sample played.");
+    log("Benchmark sample played as one complete sentence through the selected audio output.");
   } catch (error) {
-    setStatus("benchmarkStatus", "Benchmark failed: " + error.message);
-    log("TTS benchmark error: " + error.name + ": " + error.message);
+    setStatus("benchmarkStatus", "Benchmark/playback failed: " + error.message);
+    log("TTS benchmark/playback error: " + error.name + ": " + error.message);
   } finally {
     isSpeaking = false;
     enableControls();
     if (wantedListening) {
       setBadge("listenBadge", "Listening · Vosk", true);
-      setStatus("loopStatus", "Benchmark finished. Ready for your next sentence.");
+      setStatus("loopStatus", "Benchmark and playback finished. Ready for your next phrase.");
     } else {
       setBadge("listenBadge", "Stopped");
     }
