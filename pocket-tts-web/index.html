@@ -13,21 +13,21 @@
     <header class="top">
       <div class="brand-mark">PE</div>
       <div><p class="eyebrow">LOCAL BROWSER VOICE AGENT</p><h1>Pocket Echo</h1></div>
-      <span class="privacy">Audio stays on this device</span>
+      <span class="privacy">Voice reference stored locally</span>
     </header>
 
     <section class="hero">
       <div class="hero-copy">
         <p class="eyebrow">POCKET TTS + CHROME SPEECH RECOGNITION</p>
         <h2>Your voice.<br><span>Your words. Echoed back.</span></h2>
-        <p>Clone a voice from a short recording, then let Pocket Echo listen, recognize each finished phrase, and stream it back through a persistent low-latency audio engine.</p>
+        <p>Create a voice reference from a short recording. Chrome recognizes your speech, and Pocket TTS generates the reply in your saved voice. Recognition may use an online Chrome speech service; voice cloning and TTS run in this page.</p>
       </div>
       <div class="orb" aria-hidden="true"><span></span><i></i></div>
     </section>
 
     <section class="panel">
       <div class="section-heading"><div><p class="eyebrow">01 / ENGINE SETUP</p><h3>Load the engines</h3></div><span id="engineBadge" class="badge">Not loaded</span></div>
-      <p class="muted">Load Pocket TTS for voice cloning. Chrome handles speech recognition directly; it may require an internet connection and does not download a local speech model.</p>
+      <p class="muted">Pocket TTS handles voice cloning and speech generation in your browser. Chrome handles speech recognition separately and may send recognition audio to an online service.</p>
       <button id="loadEngines" class="primary">Load engines</button>
       <div class="progress-wrap"><div class="progress-track"><div id="progressBar"></div></div><div class="progress-meta"><span id="progressLabel">Waiting to start</span><span id="progressPct">0%</span></div></div>
       <p id="engineStatus" class="status-line" role="status">Ready when you are.</p>
@@ -35,7 +35,7 @@
 
     <section class="panel">
       <div class="section-heading"><div><p class="eyebrow">02 / VOICE IDENTITY</p><h3>Choose your reference voice</h3></div><span id="voiceBadge" class="badge">No voice</span></div>
-      <p class="muted">Upload a clean 3–5 second recording, or record one here. Your reference is saved on this device and restored automatically after engines load. Use a voice you own or have permission to clone.</p>
+      <p class="muted">Upload a clear 3–5 second voice sample, or record one here. The reference is saved in this browser on this device and restored after engines load. Only clone a voice you own or have permission to use.</p>
       <div class="voice-actions">
         <label class="file-button">Choose audio file<input id="voiceFile" type="file" accept="audio/*" disabled></label>
         <button id="cloneVoice" class="primary" disabled>Clone voice</button>
@@ -55,9 +55,9 @@
         <button id="startListening" class="primary" disabled>Start listening</button>
         <button id="stopListening" class="danger" disabled>Stop</button>
       </div>
-      <div class="mic-input-picker"><label class="field-label" for="inputDevice">MICROPHONE INPUT</label><div class="output-device-row"><select id="inputDevice"><option value="">System default microphone</option></select><button id="refreshInputs" class="secondary" type="button">Refresh</button></div><p id="micInputStatus" class="muted">Vosk listens to the microphone selected here. For Voicemeeter, select Voicemeeter Output (B1) or Voicemeeter AUX Output (B2), and enable the matching bus on your microphone strip.</p><div class="mic-meter-track"><div id="micLevel"></div></div></div>
+      <div class="mic-input-picker"><label class="field-label" for="inputDevice">METER / DIRECT-MONITOR INPUT</label><div class="output-device-row"><select id="inputDevice"><option value="">System default microphone</option></select><button id="refreshInputs" class="secondary" type="button">Refresh</button></div><p id="micInputStatus" class="muted">This selector controls the input meter and direct microphone monitor only. Chrome speech recognition uses the default microphone selected in Chrome/Windows settings. For Voicemeeter, set the desired virtual input as your Windows default microphone.</p><div class="mic-meter-track"><div id="micLevel"></div></div></div>
       <div class="live-transcript"><span class="live-dot"></span><div><small>LIVE TRANSCRIPTION</small><p id="transcript">Waiting for microphone...</p></div></div>
-      <div class="audio-output"><label for="audioPlayer">LIVE MIC / TTS AUDIO PLAYER</label><label class="output-device-label" for="outputDevice">AUDIO OUTPUT DEVICE</label><div class="output-device-row"><select id="outputDevice"><option value="default">Default output device</option></select><button id="refreshOutputs" class="secondary" type="button">Refresh</button></div><p id="outputStatus" class="muted">Choose where the cloned voice should play. Device names appear after microphone permission is granted.</p><audio id="audioPlayer" controls preload="metadata"></audio><p class="muted">Use “Play mic live” to send your microphone straight through this player with near-zero processing delay, or use Pocket TTS for generated voice playback.</p></div>
+      <div class="audio-output"><label for="audioPlayer">LIVE MIC / TTS AUDIO PLAYER</label><label class="output-device-label" for="outputDevice">AUDIO OUTPUT DEVICE</label><div class="output-device-row"><select id="outputDevice"><option value="default">Default output device</option></select><button id="refreshOutputs" class="secondary" type="button">Refresh</button></div><p id="outputStatus" class="muted">Choose the output device for generated speech and direct microphone monitoring. Device names may appear after microphone permission is granted.</p><audio id="audioPlayer" controls preload="metadata"></audio><p class="muted">“Play mic live” monitors the selected input directly and does not use voice cloning. Stop live monitoring before testing the speech loop if you hear feedback.</p></div>
       <p id="loopStatus" class="status-line" role="status">After each finished phrase, playback runs and listening resumes.</p>
       <p id="latencyStatus" class="status-line" role="status">Latency measurements will appear after the first generated phrase.</p>
       <p id="benchmarkStatus" class="status-line" role="status">Benchmark compares Pocket TTS generation time only; it does not play test audio.</p>
@@ -67,8 +67,8 @@
       <summary>Diagnostics</summary>
       <pre id="log" aria-live="polite">Pocket Echo ready.</pre>
     </details>
-    <footer>Runs in Chrome over HTTPS · Pocket TTS runs locally · Chrome Speech Recognition may use Google speech services online</footer>
+    <footer>Pocket TTS voice cloning and synthesis run in this browser · Chrome Speech Recognition may use an online speech service</footer>
   </main>
-  <script type="module" src="./src/main.js?v=chrome-speech-recognition-1"></script>
+  <script type="module" src="./src/main.js?v=audio-routing-fix-2"></script>
 </body>
 </html>
