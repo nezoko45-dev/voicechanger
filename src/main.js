@@ -7,7 +7,7 @@ const clean=value=>String(value||"").trim().replace(/\s+/g," ");
 function updateButtons(){
   $("voiceFile").disabled=!tts;
   $("cloneVoice").disabled=!tts||!$("voiceFile").files?.[0];
-  $("startMic").disabled=!tts||!voiceRef||listening;
+  $("startMic").disabled=listening;
   $("stopMic").disabled=!listening;
   $("speakText").disabled=!tts||!voiceRef||speaking;
 }
@@ -90,7 +90,8 @@ function getRecognition(){
         const combined=clean(previous+" "+phrase);
         $("transcript").value=combined;
         log("Recognized: "+phrase);
-        try{try{recognition.stop()}catch{}await speak(phrase)}catch(error){log("Speech output error: "+error.message);}
+        if(tts&&voiceRef){try{try{recognition.stop()}catch{}await speak(phrase)}catch(error){log("Speech output error: "+error.message);}}
+        else{status("loopStatus","Dictation is working. Load Pocket TTS and clone a WAV to enable cloned-voice playback.");}
       }
     };
     recognition.onerror=event=>{
