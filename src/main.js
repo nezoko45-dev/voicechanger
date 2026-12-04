@@ -1,4 +1,4 @@
-let ttsModule=null,tts=null,voiceRef=null,recognition=null,listening=false,speaking=false,playerUrl=null;
+let ttsModule=null,tts=null,voiceRef=null,voskModel=null,recognizer=null,mediaStream=null,audioContext=null,sourceNode=null,recognizerNode=null,silentGain=null,listening=false,speaking=false,playerUrl=null,modelLoadPromise=null;
 const $=id=>document.getElementById(id);
 const log=message=>{$("log").textContent+="\n"+message;$("log").scrollTop=$("log").scrollHeight};
 const status=(id,message)=>$(id).textContent=message;
@@ -7,7 +7,8 @@ const clean=value=>String(value||"").trim().replace(/\s+/g," ");
 function updateButtons(){
   $("voiceFile").disabled=!tts;
   $("cloneVoice").disabled=!tts||!$("voiceFile").files?.[0];
-  $("startMic").disabled=listening;
+  $("loadVosk").disabled=!!modelLoadPromise||!!voskModel;
+  $("startMic").disabled=!voskModel||listening;
   $("stopMic").disabled=!listening;
   $("speakText").disabled=!tts||!voiceRef||speaking;
 }
@@ -61,8 +62,8 @@ async function cloneWav(){
     }
     const sampleRate=decoded.sampleRate;
     await context.close();context=null;
-    const ref=await tts.cloneVoice(mono,{inputSampleRate:sampleRate,name:"voicechanger-wav-reference"});
-    voiceRef=ref;badge("voiceBadge","Voice cloned",true);
+    voiceRef=await tts.cloneVoice(mono,{inputSampleRate:sampleRate,name:"voicechanger-wav-reference"});
+    badge("voiceBadge","Voice cloned",true);
     status("voiceStatus","Voice clone ready · "+file.name+" · "+(count/sampleRate).toFixed(1)+" seconds used.");
     log("WAV voice clone created from "+file.name+" at "+sampleRate+" Hz.");
   }catch(error){
@@ -70,95 +71,89 @@ async function cloneWav(){
   }finally{if(context)try{await context.close()}catch{}updateButtons();}
 }
 $("cloneVoice").addEventListener("click",cloneWav);
-function getRecognition(){
-  const Recognition=window.SpeechRecognition||window.webkitSpeechRecognition;
-  if(!Recognition)throw new Error("SpeechRecognition API is not available in this Chrome session. Check chrome://settings/content/microphone and use the HTTPS GitHub Pages address.");
-  if(!recognition){
-    recognition=new Recognition();
-    recognition.lang="en-US";
-    recognition.continuous=true;
-    recognition.interimResults=true;
-    recognition.maxAlternatives=1;
-    recognition.onstart=()=>{
-      badge("micBadge","Listening",true);
-      status("loopStatus","Chrome speech recognition is active. Speak now; live partial words appear below.");
-      log("SpeechRecognition onstart fired.");
-    };
-    recognition.onaudiostart=()=>log("Chrome audio capture started.");
-    recognition.onsoundstart=()=>log("Microphone sound detected by Chrome.");
-    recognition.onspeechstart=()=>log("Speech detected by Chrome.");
-    recognition.onresult=async event=>{
-      if(!listening||speaking)return;
-      let interim="";
-      const finals=[];
-      for(let i=event.resultIndex;i<event.results.length;i++){
-        const phrase=clean(event.results[i][0]?.transcript);
-        if(!phrase)continue;
-        if(event.results[i].isFinal)finals.push(phrase);else interim=phrase;
-      }
-      $("liveInterim").textContent=interim?("Hearing: "+interim):"";
-      for(const phrase of finals){
-        $("liveInterim").textContent="";
-        $("transcript").value=clean($("transcript").value+" "+phrase);
-        log("Recognized final: "+phrase);
-        if(tts&&voiceRef){
-          try{recognition.stop();await speak(phrase);}
-          catch(error){log("Speech output error: "+error.message);}
-        }else{
-          status("loopStatus","Dictation received. Load Pocket TTS and clone a WAV when you want cloned-voice playback.");
-        }
-      }
-    };
-    recognition.onerror=event=>{
-      log("Chrome Speech Recognition error: "+event.error);
-      const messages={
-        "no-speech":"Chrome started listening but did not detect speech. Check the selected input microphone and speak for 2–3 seconds.",
-        "audio-capture":"Chrome cannot access an audio input. Check Windows microphone privacy and Chrome's selected microphone.",
-        "not-allowed":"Microphone permission was denied. Allow microphone access for this site in Chrome's address-bar site settings.",
-        "service-not-allowed":"Chrome's speech service is blocked for this page or browser profile.",
-        "network":"Chrome's online speech-recognition service could not connect. This is not a microphone-permission error.",
-        "language-not-supported":"Chrome does not support the selected recognition language."
-      };
-      status("loopStatus",messages[event.error]||("Speech recognition error: "+event.error));
-      if(["not-allowed","service-not-allowed","audio-capture","network","language-not-supported"].includes(event.error)){
-        listening=false;badge("micBadge","Recognition error");updateButtons();
-      }
-    };
-    recognition.onend=()=>{
-      $("liveInterim").textContent="";
-      log("SpeechRecognition onend fired.");
-      if(listening&&!speaking){
-        badge("micBadge","Reconnecting…");
-        setTimeout(()=>{
-          if(!listening||speaking)return;
-          try{recognition.start();log("Recognition restart requested.");}
-          catch(error){log("Recognition restart failed: "+error.message);status("loopStatus","Could not restart Chrome recognition: "+error.message);}
-        },350);
-      }else if(!listening)badge("micBadge","Stopped");
-    };
-  }
-  return recognition;
+async function loadVosk(){
+  if(voskModel)return;
+  if(modelLoadPromise)return modelLoadPromise;
+  modelLoadPromise=(async()=>{
+    $("loadVosk").disabled=true;badge("voskBadge","Setting up…");
+    status("voskStatus","Checking the local Vosk model. First setup downloads about 40 MB…");
+    try{
+      const response=await fetch("/api/ensure-vosk-model",{method:"POST"});
+      if(!response.ok)throw new Error(await response.text()||("Model setup failed: "+response.status));
+      status("voskStatus","Model files ready. Starting Vosk WebAssembly worker…");
+      if(!window.Vosk||typeof window.Vosk.createModel!=="function")throw new Error("Vosk browser runtime was not found. Check the app installation.");
+      voskModel=await window.Vosk.createModel("/models/model.tar.gz");
+      recognizer=new voskModel.KaldiRecognizer();
+      recognizer.on("result",message=>onVoskFinal(message?.result?.text||""));
+      recognizer.on("partialresult",message=>{
+        const partial=clean(message?.result?.partial||"");
+        $("liveInterim").textContent=partial?("Hearing: "+partial):"";
+      });
+      badge("voskBadge","Ready",true);
+      status("voskStatus","Vosk is loaded and ready. Dictation runs locally on this device.");
+      log("Vosk model loaded successfully · WebAssembly worker ready.");
+    }catch(error){
+      voskModel?.terminate?.();voskModel=null;recognizer=null;
+      badge("voskBadge","Load failed");
+      status("voskStatus","Vosk setup failed: "+(error.message||error));
+      log("Vosk error: "+(error.stack||error));
+    }finally{modelLoadPromise=null;updateButtons();}
+  })();
+  return modelLoadPromise;
 }
-function startListening(){
+$("loadVosk").addEventListener("click",loadVosk);
+async function onVoskFinal(rawText){
+  const phrase=clean(rawText);if(!phrase)return;
+  $("liveInterim").textContent="";
+  $("transcript").value=clean($("transcript").value+" "+phrase);
+  log("Vosk recognized: "+phrase);
+  if(tts&&voiceRef&&!speaking){
+    pauseAudioInput();
+    try{await speak(phrase)}catch(error){log("Speech output error: "+error.message)}
+    finally{resumeAudioInput();}
+  }else{
+    status("loopStatus","Dictation received. Load Pocket TTS and clone a WAV to hear the cloned voice.");
+  }
+}
+async function startListening(){
+  if(!voskModel||!recognizer)return;
   try{
-    const rec=getRecognition();
-    if(listening)return;
-    listening=true;updateButtons();
-    badge("micBadge","Starting…");
-    status("loopStatus","Starting Chrome speech recognition. Accept the microphone prompt if Chrome shows one.");
-    // Start directly inside the click handler; do not await getUserMedia first,
-    // which can lose the browser's transient user activation.
-    rec.start();
-    log("SpeechRecognition.start() called directly from the microphone button.");
-  }catch(error){
-    listening=false;badge("micBadge","Start failed");
-    status("loopStatus","Could not start Chrome speech recognition: "+error.message);
-    log("Recognition start error: "+(error.stack||error));
+    mediaStream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,channelCount:1},video:false});
+    audioContext=new (window.AudioContext||window.webkitAudioContext)({sampleRate:16000});
+    await audioContext.resume();
+    sourceNode=audioContext.createMediaStreamSource(mediaStream);
+    recognizerNode=audioContext.createScriptProcessor(4096,1,1);
+    silentGain=audioContext.createGain();silentGain.gain.value=0;
+    recognizerNode.onaudioprocess=event=>{
+      if(!listening||speaking||!recognizer)return;
+      try{recognizer.acceptWaveform(event.inputBuffer)}catch(error){log("Vosk audio processing error: "+error.message)}
+    };
+    sourceNode.connect(recognizerNode);
+    recognizerNode.connect(silentGain);
+    silentGain.connect(audioContext.destination);
+    listening=true;badge("micBadge","Listening",true);
+    status("loopStatus","Vosk is listening offline. Speak naturally; recognized phrases appear below.");
+    log("Microphone connected to Vosk · AudioContext "+audioContext.sampleRate+" Hz.");
     updateButtons();
+  }catch(error){
+    await stopListening();
+    badge("micBadge","Start failed");
+    status("loopStatus","Could not start microphone: "+(error.message||error));
+    log("Microphone start error: "+(error.stack||error));
   }
 }
-function stopListening(){
-  listening=false;try{recognition?.stop()}catch{}badge("micBadge","Stopped");status("loopStatus","Microphone listening stopped.");updateButtons();
+function pauseAudioInput(){try{sourceNode?.disconnect()}catch{}}
+function resumeAudioInput(){if(listening&&!speaking&&sourceNode&&recognizerNode)try{sourceNode.connect(recognizerNode)}catch{}}
+async function stopListening(){
+  listening=false;
+  try{sourceNode?.disconnect()}catch{}
+  try{recognizerNode?.disconnect()}catch{}
+  try{silentGain?.disconnect()}catch{}
+  mediaStream?.getTracks().forEach(track=>track.stop());mediaStream=null;
+  if(audioContext){try{await audioContext.close()}catch{}audioContext=null}
+  sourceNode=null;recognizerNode=null;silentGain=null;
+  $("liveInterim").textContent="";
+  badge("micBadge","Stopped");status("loopStatus","Microphone listening stopped.");updateButtons();
 }
 $("startMic").addEventListener("click",startListening);
 $("stopMic").addEventListener("click",stopListening);
@@ -182,13 +177,13 @@ async function speak(text){
     await $("player").play();
     const modelMs=Math.round((metrics.genTime||0)*1000);
     const firstMs=firstChunk?Math.round(firstChunk-started):Math.round(performance.now()-started);
-    status("latencyStatus","First generated audio: "+firstMs+" ms · model synthesis: "+(modelMs||"n/a")+" ms · audio duration: "+(audio.length/tts.sampleRate).toFixed(2)+" s. 1 ms is the requested scheduling target, not a physically guaranteed model runtime.");
+    status("latencyStatus","First generated audio: "+firstMs+" ms · model synthesis: "+(modelMs||"n/a")+" ms · audio duration: "+(audio.length/tts.sampleRate).toFixed(2)+" s.");
     status("loopStatus","Pocket TTS generated the recognized phrase in your cloned voice.");
     log("Generated "+sentence.length+" characters · "+samples+" samples · "+modelMs+" ms model time.");
     await new Promise(resolve=>{$("player").onended=resolve;$("player").onerror=resolve;});
   }finally{
     speaking=false;updateButtons();
-    if(listening){badge("micBadge","Listening",true);try{recognition.start()}catch{}}
+    if(listening){badge("micBadge","Listening",true);status("loopStatus","Vosk is listening offline. Speak naturally.");}
   }
 }
 function wavBlob(samples,sampleRate){
@@ -201,5 +196,5 @@ function wavBlob(samples,sampleRate){
 }
 $("speakText").addEventListener("click",()=>speak($("transcript").value).catch(error=>{status("loopStatus","TTS failed: "+error.message);log(error.stack||error)}));
 $("clearText").addEventListener("click",()=>{$("transcript").value="";});
-window.addEventListener("beforeunload",()=>{stopListening();if(playerUrl)URL.revokeObjectURL(playerUrl);tts?.destroy?.();});
-log("New clean VoiceChanger interface initialized. No Vosk dependency.");
+window.addEventListener("beforeunload",()=>{stopListening();voskModel?.terminate?.();if(playerUrl)URL.revokeObjectURL(playerUrl);tts?.destroy?.();});
+log("VoiceChanger initialized · Vosk offline dictation + Pocket TTS voice cloning.");
