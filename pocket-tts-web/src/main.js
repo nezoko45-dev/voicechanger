@@ -942,6 +942,7 @@ $("startListening").addEventListener("click", async () => {
     await startMicCapture();
   } catch (error) {
     wantedListening = false;
+    if (releaseVoskTabLock) releaseVoskTabLock();
     if (micPermissionStream) micPermissionStream.getTracks().forEach(track => track.stop());
     micPermissionStream = null;
     stopMicMonitor();
