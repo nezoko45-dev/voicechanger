@@ -4,13 +4,13 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#0b1020">
-  <title>VoiceChanger · Pocket TTS Clone</title>
+  <title>VoiceChanger · Pocket TTS + Vosk</title>
   <link rel="stylesheet" href="./src/style.css">
 </head>
 <body>
   <main class="app">
-    <header class="top"><div class="logo">VC</div><div><p class="kicker">MICROPHONE → VOICE CLONE</p><h1>VoiceChanger</h1></div><span class="privacy">LOCAL VOICE CLONING</span></header>
-    <section class="intro"><p class="kicker">POCKET TTS · CHROME SPEECH RECOGNITION</p><h2>Speak naturally.<br><span>Hear your cloned voice.</span></h2><p>Choose a WAV voice sample, load Pocket TTS, then start the microphone. Chrome recognizes your words and Pocket TTS generates them in the selected voice.</p></section>
+    <header class="top"><div class="logo">VC</div><div><p class="kicker">MICROPHONE → VOICE CLONE</p><h1>VoiceChanger</h1></div><span class="privacy">LOCAL VOICE PROCESSING</span></header>
+    <section class="intro"><p class="kicker">VOSK OFFLINE DICTATION · POCKET TTS</p><h2>Speak naturally.<br><span>Hear your cloned voice.</span></h2><p>Vosk recognizes your microphone offline. Pocket TTS generates the recognized words using your selected WAV voice sample.</p></section>
     <section class="panel">
       <div class="heading"><div><p class="kicker">01 / MODEL</p><h3>Pocket TTS engine</h3></div><span id="engineBadge" class="badge">Not loaded</span></div>
       <button id="loadEngine" class="primary">Load Pocket TTS</button>
@@ -19,25 +19,32 @@
     <section class="panel">
       <div class="heading"><div><p class="kicker">02 / VOICE SAMPLE</p><h3>Clone from WAV</h3></div><span id="voiceBadge" class="badge">No voice</span></div>
       <p class="muted">Pick a clear WAV recording of a voice you own or have permission to use. A clean 3–5 second sample is recommended.</p>
-      <label class="file-picker"> <span>Choose WAV file</span><input id="voiceFile" type="file" accept=".wav,audio/wav,audio/x-wav" disabled></label>
+      <label class="file-picker"><span>Choose WAV file</span><input id="voiceFile" type="file" accept=".wav,audio/wav,audio/x-wav" disabled></label>
       <p id="fileName" class="filename">No WAV selected</p>
       <button id="cloneVoice" class="secondary" disabled>Clone selected voice</button>
       <p id="voiceStatus" class="status">Load Pocket TTS before cloning a voice.</p>
     </section>
     <section class="panel">
-      <div class="heading"><div><p class="kicker">03 / LIVE VOICE LOOP</p><h3>Microphone dictation</h3></div><span id="micBadge" class="badge">Stopped</span></div>
-      <div class="controls"><button id="startMic" class="primary">Start microphone</button><button id="stopMic" class="danger" disabled>Stop</button></div>
+      <div class="heading"><div><p class="kicker">03 / DICTATION MODEL</p><h3>Vosk offline recognition</h3></div><span id="voskBadge" class="badge">Not loaded</span></div>
+      <p class="muted">Downloads the small English Vosk model once (about 40 MB), then keeps it in the app's local data folder. Recognition runs locally after setup.</p>
+      <button id="loadVosk" class="secondary">Set up / load Vosk</button>
+      <p id="voskStatus" class="status">Vosk model has not been loaded yet.</p>
+    </section>
+    <section class="panel">
+      <div class="heading"><div><p class="kicker">04 / LIVE VOICE LOOP</p><h3>Microphone dictation</h3></div><span id="micBadge" class="badge">Stopped</span></div>
+      <div class="controls"><button id="startMic" class="primary" disabled>Start microphone</button><button id="stopMic" class="danger" disabled>Stop</button></div>
       <label class="field-label" for="transcript">RECOGNIZED SPEECH</label>
       <textarea id="transcript" rows="4" placeholder="Final recognized words will appear here…" readonly></textarea>
       <p id="liveInterim" class="status live-interim" aria-live="polite"></p>
       <div class="controls"><button id="speakText" class="secondary" disabled>Speak text again</button><button id="clearText" class="quiet">Clear text</button></div>
-      <p id="loopStatus" class="status">Load the model and clone a WAV voice to begin.</p>
-      <p id="latencyStatus" class="status">Requested generation target: 1 ms (aspirational; actual model synthesis is measured below). Actual synthesis time depends on model and hardware.</p>
+      <p id="loopStatus" class="status">Load Vosk and Pocket TTS, then clone a WAV voice.</p>
+      <p id="latencyStatus" class="status">Synthesis timing is measured after each generated phrase.</p>
       <audio id="player" controls></audio>
     </section>
-    <details class="panel"><summary>Diagnostics</summary><pre id="log">VoiceChanger ready.</pre></details>
-    <footer>Voice sample and TTS processing stay in this browser. Chrome Speech Recognition may use Google's online speech service.</footer>
+    <details class="panel"><summary>Diagnostics</summary><pre id="log">VoiceChanger desktop app starting.</pre></details>
+    <footer>Vosk recognition runs locally after the model download. Pocket TTS processing stays on this device.</footer>
   </main>
+  <script src="./vosk/vosk.js"></script>
   <script type="module" src="./src/main.js"></script>
 </body>
 </html>
