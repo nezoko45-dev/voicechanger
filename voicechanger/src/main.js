@@ -8,7 +8,7 @@ const setBadge = (id, message, ready = false) => { $(id).textContent = message; 
 
 let tts = null, chromeRecognition = null, voiceRef = null, selectedVoiceFile = null, lastAudioUrl = null, micPermissionStream = null, micMonitorContext = null, micMonitorTimer = null, liveMicStream = null;
 
-let wantedListening = false, isSpeaking = false, isRecordingReference = false, referenceRecorder = null, recognitionRunning = false, recognitionPausedForSpeech = false;
+let wantedListening = false, isSpeaking = false, isRecordingReference = false, referenceRecorder = null, recognitionRunning = false, recognitionPausedForSpeech = false, recognitionStartTimer = null;
 let playbackContext = null, playbackDestination = null, playbackPlayer = null, playbackReady = false;
 let referenceChunks = [];
 // Chrome Speech Recognition supplies text only; there are no local word timestamps.
@@ -80,6 +80,8 @@ function getChromeSpeechRecognition() {
     chromeRecognition.interimResults = true;
     chromeRecognition.maxAlternatives = 1;
     chromeRecognition.onstart = () => {
+      if (recognitionStartTimer) clearTimeout(recognitionStartTimer);
+      recognitionStartTimer = null;
       recognitionRunning = true;
       setBadge("listenBadge", "Listening · Chrome", true);
       setStatus("loopStatus", "Chrome Speech Recognition is listening. Speak naturally; interim words appear as you talk.");
@@ -114,6 +116,8 @@ function getChromeSpeechRecognition() {
       }
     };
     chromeRecognition.onerror = (event) => {
+      if (recognitionStartTimer) clearTimeout(recognitionStartTimer);
+      recognitionStartTimer = null;
       const code = event.error || "unknown";
       log("Chrome Speech Recognition error: " + code + (event.message ? " · " + event.message : ""));
       if (["not-allowed", "service-not-allowed", "audio-capture", "network"].includes(code)) {
@@ -132,9 +136,14 @@ function getChromeSpeechRecognition() {
           : "Chrome Speech Recognition could not access its speech service or microphone (" + code + "). Check Chrome site microphone permission and internet access.";
         setStatus("loopStatus", reason);
         enableControls();
+      } else {
+        setBadge("listenBadge", "Recognition issue");
+        setStatus("loopStatus", "Chrome Speech Recognition reported: " + code + ". Check the diagnostic log below for details.");
       }
     };
     chromeRecognition.onend = () => {
+      if (recognitionStartTimer) clearTimeout(recognitionStartTimer);
+      recognitionStartTimer = null;
       recognitionRunning = false;
       if (wantedListening && !isSpeaking && !recognitionPausedForSpeech) {
         setTimeout(() => {
@@ -781,6 +790,14 @@ async function startMicCapture() {
     const recognition = getChromeSpeechRecognition();
     recognition.start();
     recognitionRunning = true;
+    if (recognitionStartTimer) clearTimeout(recognitionStartTimer);
+    recognitionStartTimer = setTimeout(() => {
+      if (wantedListening && recognitionRunning) {
+        setBadge("Chrome starting slowly", true);
+        setStatus("loopStatus", "Chrome accepted the recognition request but has not started listening yet. Check internet access and Chrome's speech-service permission. See Diagnostics for any recognition error.");
+        log("Chrome Speech Recognition startup timeout: no onstart event received within 8 seconds.");
+      }
+    }, 8000);
     log("Starting Chrome Speech Recognition using Chrome's configured microphone input.");
   } catch (error) {
     recognitionRunning = false;
