@@ -90,7 +90,7 @@ function getRecognition(){
         const combined=clean(previous+" "+phrase);
         $("transcript").value=combined;
         log("Recognized: "+phrase);
-        try{await speak(phrase)}catch(error){log("Speech output error: "+error.message);}
+        try{try{recognition.stop()}catch{}await speak(phrase)}catch(error){log("Speech output error: "+error.message);}
       }
     };
     recognition.onerror=event=>{
