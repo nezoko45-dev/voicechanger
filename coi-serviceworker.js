@@ -1,50 +1,83 @@
-/*! coi-serviceworker v0.1.7 - Guido Zuidhof and contributors, licensed under MIT */
-let coepCredentialless = false;
-if (typeof window === 'undefined') {
-    self.addEventListener("install", () => self.skipWaiting());
-    self.addEventListener("activate", (event) => event.waitUntil(self.clients.claim()));
-    self.addEventListener("message", (ev) => {
-        if (!ev.data) return;
-        if (ev.data.type === "deregister") {
-            self.registration.unregister().then(() => self.clients.matchAll()).then(clients => clients.forEach(client => client.navigate(client.url)));
-        } else if (ev.data.type === "coepCredentialless") {
-            coepCredentialless = ev.data.value;
-        }
-    });
-    self.addEventListener("fetch", event => {
-        const r = event.request;
-        if (r.cache === "only-if-cached" && r.mode !== "same-origin") return;
-        const request = coepCredentialless && r.mode === "no-cors" ? new Request(r, { credentials: "omit" }) : r;
-        event.respondWith(fetch(request).then(response => {
-            if (response.status === 0) return response;
-            const headers = new Headers(response.headers);
-            headers.set("Cross-Origin-Embedder-Policy", coepCredentialless ? "credentialless" : "require-corp");
-            if (!coepCredentialless) headers.set("Cross-Origin-Resource-Policy", "cross-origin");
-            headers.set("Cross-Origin-Opener-Policy", "same-origin");
-            return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
-        }).catch(error => console.error(error)));
-    });
+/*! VoiceChanger COOP/COEP service worker bootstrap.
+ * Based on the coi-serviceworker approach; MIT-compatible implementation.
+ */
+if (typeof window === "undefined") {
+  self.addEventListener("install", () => self.skipWaiting());
+  self.addEventListener("activate", event => event.waitUntil(self.clients.claim()));
+
+  self.addEventListener("fetch", event => {
+    const request = event.request;
+    if (request.cache === "only-if-cached" && request.mode !== "same-origin") return;
+
+    event.respondWith(
+      fetch(request).then(response => {
+        if (response.status === 0) return response;
+        const headers = new Headers(response.headers);
+        headers.set("Cross-Origin-Opener-Policy", "same-origin");
+        headers.set("Cross-Origin-Embedder-Policy", "credentialless");
+        return new Response(response.body, {
+          status: response.status,
+          statusText: response.statusText,
+          headers
+        });
+      })
+    );
+  });
 } else {
-    (() => {
-        const reloaded = window.sessionStorage.getItem("coiReloadedBySelf");
-        window.sessionStorage.removeItem("coiReloadedBySelf");
-        const degrading = reloaded === "coepdegrade";
-        const coi = { shouldRegister: () => !reloaded, shouldDeregister: () => false, coepCredentialless: () => true, coepDegrade: () => true, doReload: () => window.location.reload(), quiet: false, ...window.coi };
-        const n = navigator, controlling = n.serviceWorker && n.serviceWorker.controller;
-        if (controlling && !window.crossOriginIsolated) window.sessionStorage.setItem("coiCoepHasFailed", "true");
-        const failed = window.sessionStorage.getItem("coiCoepHasFailed");
-        if (controlling) {
-            const degrade = coi.coepDegrade() && !(degrading || window.crossOriginIsolated);
-            n.serviceWorker.controller.postMessage({ type: "coepCredentialless", value: degrade || failed && coi.coepDegrade() ? false : coi.coepCredentialless() });
-            if (degrade) { window.sessionStorage.setItem("coiReloadedBySelf", "coepdegrade"); coi.doReload(); }
-            if (coi.shouldDeregister()) n.serviceWorker.controller.postMessage({ type: "deregister" });
-        }
-        if (window.crossOriginIsolated !== false || !coi.shouldRegister()) return;
-        if (!window.isSecureContext || !n.serviceWorker) { console.error("COOP/COEP service worker unavailable in this browser context."); return; }
-        n.serviceWorker.register(document.currentScript.src).then(registration => {
-            console.log("COOP/COEP service worker registered", registration.scope);
-            registration.addEventListener("updatefound", () => { window.sessionStorage.setItem("coiReloadedBySelf", "updatefound"); coi.doReload(); });
-            if (registration.active && !n.serviceWorker.controller) { window.sessionStorage.setItem("coiReloadedBySelf", "notcontrolling"); coi.doReload(); }
-        }, error => console.error("COOP/COEP service worker registration failed:", error));
-    })();
+  (async () => {
+    const log = (...args) => console.info("[VoiceChanger isolation]", ...args);
+
+    if (window.crossOriginIsolated) {
+      log("Already cross-origin isolated.");
+      return;
+    }
+
+    if (!window.isSecureContext || !("serviceWorker" in navigator)) {
+      console.error("[VoiceChanger isolation] HTTPS and service-worker support are required.");
+      return;
+    }
+
+    const reloadKey = "voicechanger-coi-reloaded";
+    if (sessionStorage.getItem(reloadKey) === "1") {
+      console.error("[VoiceChanger isolation] The page reloaded but is still not isolated. Check blocked resources and service-worker scope.");
+      return;
+    }
+
+    try {
+      const scriptUrl = document.currentScript && document.currentScript.src;
+      if (!scriptUrl) throw new Error("Could not determine the service-worker script URL.");
+
+      const registration = await navigator.serviceWorker.register(scriptUrl);
+      log("Registered:", registration.scope);
+
+      await navigator.serviceWorker.ready;
+
+      if (!navigator.serviceWorker.controller) {
+        await new Promise((resolve, reject) => {
+          const timeout = window.setTimeout(() => {
+            navigator.serviceWorker.removeEventListener("controllerchange", onChange);
+            reject(new Error("Service worker became ready but did not take control of this page."));
+          }, 10000);
+          const onChange = () => {
+            if (!navigator.serviceWorker.controller) return;
+            window.clearTimeout(timeout);
+            navigator.serviceWorker.removeEventListener("controllerchange", onChange);
+            resolve();
+          };
+          navigator.serviceWorker.addEventListener("controllerchange", onChange);
+          if (navigator.serviceWorker.controller) onChange();
+        });
+      }
+
+      if (!navigator.serviceWorker.controller) {
+        throw new Error("No service worker controller after activation.");
+      }
+
+      sessionStorage.setItem(reloadKey, "1");
+      log("Active and controlling this page. Reloading once to apply COOP/COEP headers.");
+      window.location.reload();
+    } catch (error) {
+      console.error("[VoiceChanger isolation] Setup failed:", error);
+    }
+  })();
 }
