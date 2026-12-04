@@ -261,7 +261,7 @@ async function loadEngines() {
     setStatus("engineStatus", "Load failed: " + error.message);
     setBadge("engineBadge", "Load error");
     progress("Load failed", null);
-    if (tts && !voskModel) { tts.destroy(); tts = null; }
+    if (tts) { tts.destroy(); tts = null; }
   } finally {
     $("loadEngines").disabled = false;
     enableControls();
@@ -863,7 +863,6 @@ $("stopListening").addEventListener("click", async () => {
   enableControls();
 });
 window.addEventListener("beforeunload", () => {
-  if (releaseVoskTabLock) releaseVoskTabLock();
   wantedListening = false;
   if (micPermissionStream) micPermissionStream.getTracks().forEach(track => track.stop());
   stopMicMonitor();
