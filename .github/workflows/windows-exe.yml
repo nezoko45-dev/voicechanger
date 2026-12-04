@@ -3,14 +3,6 @@ on:
   workflow_dispatch:
   push:
     branches: [fresh-pocket-tts-voicechanger]
-    paths:
-      - "package.json"
-      - "package-lock.json"
-      - "index.html"
-      - "src/**"
-      - "electron/**"
-      - "scripts/**"
-      - ".github/workflows/windows-exe.yml"
 jobs:
   build-windows:
     runs-on: windows-latest
