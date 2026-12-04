@@ -34,7 +34,6 @@ async function loadPocketTTS(){
           status("engineStatus",(info.label||"Loading model")+" · "+percent+"%");
         }else if(info?.status)status("engineStatus",info.status);
       });
-      ttsPlayer=new StreamingPlayer({sampleRate:tts.sampleRate});
       badge("engineBadge","Ready",true);
       status("engineStatus","Pocket TTS model loaded. Choose a WAV voice sample, then start the microphone to enable live audio playback.");
       $("progressFill").style.width="100%";
