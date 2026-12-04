@@ -146,121 +146,142 @@ async function loadVoskModel() {
   try { await voskLoadPromise; } finally { voskLoadPromise = null; }
 }
 async function loadVoskModelInternal() {
-  if (!window.Vosk?.createModel) throw new Error("Vosk browser engine did not load. Refresh the page and try again.");
+  if (!window.Vosk?.Model) throw new Error("Vosk browser engine did not load. Refresh the page and try again.");
 
-  // IMPORTANT: vosk-browser creates a Web Worker and resolves its model URL
-  // relative to that worker. Passing a blob: URL here can produce blob:null
-  // and leave createModel() stuck forever. Give the worker the real HTTPS URL.
-  const modelUrl = "https://huggingface.co/pwndl11/vosk-model-small-en-us-0.15/resolve/main/model.tar.gz?download=true";
+  // Use Model directly rather than createModel(). In vosk-browser 0.0.8,
+  // createModel() listens only for the "load" event; worker "error" events
+  // never reject its promise, which can leave the UI stuck on Loading Vosk.
+  const modelUrl = "https://huggingface.co/pwndl11/vosk-model-small-en-us-0.15/resolve/main/model.tar.gz";
   progress("Starting Vosk model loader…", null);
-  setStatus("engineStatus", "Starting Vosk in its worker. The browser will cache the model download for later visits.");
-  log("Loading Vosk directly from its HTTPS model URL (avoids the blob-worker URL hang).");
+  setStatus("engineStatus", "Starting Vosk worker. Download and model setup can take a moment.");
+  setStatus("loopStatus", "Vosk worker started. Waiting for download / initialization…");
+  log("Starting Vosk with explicit worker error handling.");
 
-  let timeoutId;
+  let model = null;
+  let timeoutId = null;
   try {
-    const loadPromise = window.Vosk.createModel(modelUrl);
-    voskModel = await Promise.race([
-      loadPromise,
-      new Promise((_, reject) => {
-        timeoutId = setTimeout(() => reject(new Error("Vosk did not finish initializing within 120 seconds. Check the model download and worker requests, then reload.")), 120000);
-      })
-    ]);
-  } finally {
-    clearTimeout(timeoutId);
-  }
-  voskModel.setLogLevel(-1);
-  recognizer = new voskModel.KaldiRecognizer(16000);
-  recognizer.setWords(true);
-  recognizer.on("partialresult", (message) => {
-    const partial = cleanText(message.result?.partial);
-    if (!partial || !wantedListening || isSpeaking) return;
+    model = new window.Vosk.Model(modelUrl);
+    const loadedModel = await new Promise((resolve, reject) => {
+      let settled = false;
+      const finish = (error, value) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timeoutId);
+        if (error) reject(error);
+        else resolve(value);
+      };
+      model.on("load", message => {
+        if (message?.result) finish(null, model);
+        else finish(new Error("Vosk worker reported that model loading failed."));
+      });
+      model.on("error", message => {
+        const detail = message?.error || message?.message || "Unknown Vosk worker error";
+        finish(new Error("Vosk worker error: " + detail));
+      });
+      timeoutId = setTimeout(() => finish(new Error("Vosk initialization timed out after 120 seconds. The worker did not send a load or error event.")), 120000);
+    });
 
-    // Keep the last four decoder hypotheses. Words shared by the latest
-    // three are treated as stable; the newest changing tail remains provisional.
-    partialSnapshots.push(partial.split(/\s+/));
-    if (partialSnapshots.length > 4) partialSnapshots.shift();
-    const window = partialSnapshots.slice(-3);
-    let stableCount = 0;
-    if (window.length >= 2) {
-      const limit = Math.min(...window.map(words => words.length));
-      while (stableCount < limit &&
-        window.every(words => words[stableCount]?.toLowerCase() === window[0][stableCount]?.toLowerCase())) {
-        stableCount++;
-      }
-    }
-    const stable = window.length >= 2 ? window[0].slice(0, stableCount) : [];
-    const visible = [...pendingSentenceParts, [...stable, ...partial.split(/\s+/).slice(stableCount)].join(" ")].filter(Boolean).join(" ");
-    $("transcript").textContent = visible || partial;
-    $("textInput").value = visible || partial;
-    $("textInput").dispatchEvent(new Event("input", { bubbles: true }));
-  });
+    voskModel = loadedModel;
+    voskModel.setLogLevel(-1);
+    recognizer = new voskModel.KaldiRecognizer(16000);
+    recognizer.setWords(true);
+    recognizer.on("partialresult", (message) => {
+      const partial = cleanText(message.result?.partial);
+      if (!partial || !wantedListening || isSpeaking) return;
 
-  function appendWithoutOverlap(existing, next) {
-    const a = cleanText(existing).split(/\s+/).filter(Boolean);
-    const b = cleanText(next).split(/\s+/).filter(Boolean);
-    const max = Math.min(a.length, b.length);
-    let overlap = 0;
-    for (let n = 1; n <= max; n++) {
-      if (a.slice(-n).join(" ").toLowerCase() === b.slice(0, n).join(" ").toLowerCase()) overlap = n;
-    }
-    return [...a, ...b.slice(overlap)].join(" ");
-  }
-
-  async function flushRecognizedSentence() {
-    if (sentenceFlushTimer) clearTimeout(sentenceFlushTimer);
-    sentenceFlushTimer = null;
-    const sentence = cleanText(pendingSentenceParts.join(" "));
-    const speechWindowMs = utteranceStartedAt && lastSpeechAt ? Math.max(1, lastSpeechAt - utteranceStartedAt) : 0;
-    const wordTimings = pendingWordTimings.slice();
-    utteranceStartedAt = 0;
-    lastSpeechAt = 0;
-    pendingSentenceParts = [];
-    pendingWordTimings = [];
-    partialSnapshots = [];
-    if (!sentence || !wantedListening || isSpeaking) return;
-    $("transcript").textContent = sentence;
-    $("textInput").value = sentence;
-    $("textInput").dispatchEvent(new Event("input", { bubbles: true }));
-    log("Vosk assembled sentence: " + sentence);
-    if (voiceRef) {
-      setStatus("loopStatus", "Sentence assembled from stable Vosk results. Generating Pocket TTS…");
-      try { await speak(sentence, speechWindowMs, wordTimings); }
-      catch (error) { log("Sentence playback failed: " + error.message); }
-    } else {
-      setStatus("loopStatus", "Vosk assembled a complete phrase. Add a reference voice for automatic playback.");
-    }
-  }
-
-  recognizer.on("result", (message) => {
-    const phrase = cleanText(message.result?.text);
-    if (!phrase || !wantedListening || isSpeaking) return;
-    partialSnapshots = [];
-    pendingSentenceParts = [appendWithoutOverlap(pendingSentenceParts.join(" "), phrase)];
-    const assembled = cleanText(pendingSentenceParts.join(" "));
-    $("transcript").textContent = assembled;
-    $("textInput").value = assembled;
-    $("textInput").dispatchEvent(new Event("input", { bubbles: true }));
-    log("Vosk final segment: " + phrase);
-    const resultWords = Array.isArray(message.result?.result) ? message.result.result : [];
-    if (resultWords.length) {
-      const previousEnd = pendingWordTimings.length ? pendingWordTimings[pendingWordTimings.length - 1].end : 0;
-      const firstStart = Number(resultWords[0].start) || 0;
-      const timeOffset = pendingWordTimings.length && firstStart <= previousEnd ? previousEnd : 0;
-      for (const word of resultWords) {
-        if (word.word && Number.isFinite(word.start) && Number.isFinite(word.end) && word.end > word.start) {
-          pendingWordTimings.push({ word: word.word, start: word.start + timeOffset, end: word.end + timeOffset });
+      partialSnapshots.push(partial.split(/\\s+/));
+      if (partialSnapshots.length > 4) partialSnapshots.shift();
+      const window = partialSnapshots.slice(-3);
+      let stableCount = 0;
+      if (window.length >= 2) {
+        const limit = Math.min(...window.map(words => words.length));
+        while (stableCount < limit &&
+          window.every(words => words[stableCount]?.toLowerCase() === window[0][stableCount]?.toLowerCase())) {
+          stableCount++;
         }
       }
-      log("Vosk word boundaries captured: " + resultWords.length);
+      const stable = window.length >= 2 ? window[0].slice(0, stableCount) : [];
+      const visible = [...pendingSentenceParts, [...stable, ...partial.split(/\\s+/).slice(stableCount)].join(" ")].filter(Boolean).join(" ");
+      $("transcript").textContent = visible || partial;
+      $("textInput").value = visible || partial;
+      $("textInput").dispatchEvent(new Event("input", { bubbles: true }));
+    });
+
+    function appendWithoutOverlap(existing, next) {
+      const a = cleanText(existing).split(/\\s+/).filter(Boolean);
+      const b = cleanText(next).split(/\\s+/).filter(Boolean);
+      const max = Math.min(a.length, b.length);
+      let overlap = 0;
+      for (let n = 1; n <= max; n++) {
+        if (a.slice(-n).join(" ").toLowerCase() === b.slice(0, n).join(" ").toLowerCase()) overlap = n;
+      }
+      return [...a, ...b.slice(overlap)].join(" ");
     }
 
-    // Brief pauses between clauses are merged; punctuation closes the sentence sooner.
-    if (sentenceFlushTimer) clearTimeout(sentenceFlushTimer);
-    const hasSentenceEnd = /[.!?]$/.test(phrase);
-    sentenceFlushTimer = setTimeout(flushRecognizedSentence, 9);
-    setStatus("loopStatus", "Building a complete sentence from Vosk results…");
-  });
-  progress("Vosk model ready", 100);
+    async function flushRecognizedSentence() {
+      if (sentenceFlushTimer) clearTimeout(sentenceFlushTimer);
+      sentenceFlushTimer = null;
+      const sentence = cleanText(pendingSentenceParts.join(" "));
+      const speechWindowMs = utteranceStartedAt && lastSpeechAt ? Math.max(1, lastSpeechAt - utteranceStartedAt) : 0;
+      const wordTimings = pendingWordTimings.slice();
+      utteranceStartedAt = 0;
+      lastSpeechAt = 0;
+      pendingSentenceParts = [];
+      pendingWordTimings = [];
+      partialSnapshots = [];
+      if (!sentence || !wantedListening || isSpeaking) return;
+      $("transcript").textContent = sentence;
+      $("textInput").value = sentence;
+      $("textInput").dispatchEvent(new Event("input", { bubbles: true }));
+      log("Vosk assembled sentence: " + sentence);
+      if (voiceRef) {
+        setStatus("loopStatus", "Sentence assembled from stable Vosk results. Generating Pocket TTS…");
+        try { await speak(sentence, speechWindowMs, wordTimings); }
+        catch (error) { log("Sentence playback failed: " + error.message); }
+      } else {
+        setStatus("loopStatus", "Vosk assembled a complete phrase. Add a reference voice for automatic playback.");
+      }
+    }
+
+    recognizer.on("result", (message) => {
+      const phrase = cleanText(message.result?.text);
+      if (!phrase || !wantedListening || isSpeaking) return;
+      partialSnapshots = [];
+      pendingSentenceParts = [appendWithoutOverlap(pendingSentenceParts.join(" "), phrase)];
+      const assembled = cleanText(pendingSentenceParts.join(" "));
+      $("transcript").textContent = assembled;
+      $("textInput").value = assembled;
+      $("textInput").dispatchEvent(new Event("input", { bubbles: true }));
+      log("Vosk final segment: " + phrase);
+      const resultWords = Array.isArray(message.result?.result) ? message.result.result : [];
+      if (resultWords.length) {
+        const previousEnd = pendingWordTimings.length ? pendingWordTimings[pendingWordTimings.length - 1].end : 0;
+        const firstStart = Number(resultWords[0].start) || 0;
+        const timeOffset = pendingWordTimings.length && firstStart <= previousEnd ? previousEnd : 0;
+        for (const word of resultWords) {
+          if (word.word && Number.isFinite(word.start) && Number.isFinite(word.end) && word.end > word.start) {
+            pendingWordTimings.push({ word: word.word, start: word.start + timeOffset, end: word.end + timeOffset });
+          }
+        }
+        log("Vosk word boundaries captured: " + resultWords.length);
+      }
+      if (sentenceFlushTimer) clearTimeout(sentenceFlushTimer);
+      sentenceFlushTimer = setTimeout(flushRecognizedSentence, 9);
+      setStatus("loopStatus", "Building a complete sentence from Vosk results…");
+    });
+
+    progress("Vosk model ready", 100);
+    log("Vosk model loaded and recognizer initialized.");
+    setStatus("engineStatus", "Pocket TTS and Vosk are ready.");
+  } catch (error) {
+    clearTimeout(timeoutId);
+    if (model && !voskModel) {
+      // The library's public terminate message assumes a model was created.
+      // Terminate the underlying worker directly on failed initialization.
+      try { model.worker?.terminate(); } catch {}
+    }
+    throw error;
+  }
 }
 async function loadEngines() {
   if (tts) { log("Pocket TTS is already loaded; Vosk loads only when Start Listening is pressed."); return; }
