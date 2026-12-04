@@ -1,286 +1,43 @@
 <!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#171426">
-<title>Soft Muffled Girl Voice · Voicechanger</title>
-<style>
-:root{color-scheme:dark;--bg:#11101b;--panel:#1b1929;--panel2:#242136;--line:#39344e;--text:#f7f3ff;--muted:#aaa3bf;--pink:#f18acb;--violet:#a995ff;--good:#8be0bd}
-*{box-sizing:border-box}body{margin:0;min-height:100vh;background:radial-gradient(ellipse at 50% -20%,#45305d 0,transparent 55%),var(--bg);color:var(--text);font:15px/1.5 Inter,ui-sans-serif,system-ui,Segoe UI,sans-serif;padding:28px 16px}
-main{width:min(860px,100%);margin:auto}.top{display:flex;align-items:center;gap:14px;margin-bottom:22px}.logo{width:48px;height:48px;border-radius:16px;background:linear-gradient(135deg,var(--pink),var(--violet));display:grid;place-items:center;font-size:24px;color:#20162c;box-shadow:0 8px 28px #d77cce40}
-h1{font-size:clamp(25px,5vw,34px);line-height:1.1;margin:0}.sub{color:var(--muted);margin:5px 0 0}
-.panel{background:linear-gradient(160deg,#211e31,#191725);border:1px solid var(--line);border-radius:22px;padding:22px;margin:14px 0;box-shadow:0 18px 55px #0003}
-.panel h2{font-size:16px;margin:0 0 14px}.row{display:grid;grid-template-columns:1fr 1fr;gap:14px}.field{min-width:0}label{display:flex;justify-content:space-between;gap:10px;color:#d9d2e9;font-weight:600;font-size:13px;margin:0 0 7px}
-select{width:100%;min-width:0;background:var(--panel2);border:1px solid var(--line);border-radius:11px;color:var(--text);padding:12px;font:inherit}
-input[type=range]{width:100%;accent-color:var(--pink);cursor:pointer}.range-meta{color:var(--muted);font-size:12px;display:flex;justify-content:space-between;margin-top:2px}
-.presets{display:grid;grid-template-columns:repeat(3,1fr);gap:9px}.preset{border:1px solid var(--line);border-radius:12px;padding:12px 9px;background:var(--panel2);color:var(--text);cursor:pointer;text-align:center;font:inherit}.preset strong{display:block;font-size:13px}.preset small{color:var(--muted);font-size:11px}.preset.active{border-color:var(--pink);background:#633b6545;box-shadow:inset 0 0 0 1px #f18acb55}
-.actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:18px}.btn{border:1px solid var(--line);border-radius:13px;padding:13px 18px;background:var(--panel2);color:var(--text);font:700 14px/1.2 Inter,system-ui,sans-serif;cursor:pointer}.btn.primary{background:linear-gradient(100deg,#e98bc7,#a995ff);color:#21172b;border:0;flex:1}.btn:disabled{opacity:.45;cursor:not-allowed}
-.status{display:flex;align-items:center;gap:10px;color:var(--muted);font-size:13px;margin-top:16px}.dot{width:9px;height:9px;border-radius:50%;background:#777}.dot.live{background:var(--good);box-shadow:0 0 12px var(--good)}
-.note{color:var(--muted);font-size:12px;margin:14px 0 0}.meter{height:5px;background:#332e45;border-radius:9px;overflow:hidden;margin-top:12px}.meter span{display:block;width:0;height:100%;background:linear-gradient(90deg,var(--pink),var(--violet));transition:width .08s}
-footer{text-align:center;color:#827b98;font-size:12px;padding:18px}
-@media(max-width:580px){.row{grid-template-columns:1fr}.panel{padding:17px}.presets{grid-template-columns:1fr}.preset{text-align:left}.preset small{font-size:12px}}
-</style>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#0b1020">
+  <title>VoiceChanger · Pocket TTS Clone</title>
+  <link rel="stylesheet" href="./src/style.css">
+  <script src="./coi-serviceworker.js"></script>
 </head>
 <body>
-<main>
- <header class="top"><div class="logo">♫</div><div><h1>Soft Muffled Girl Voice</h1><p class="sub">Live microphone processing · Signalsmith Stretch + gentle EQ</p></div></header>
- <section class="panel">
-  <h2>Audio devices</h2>
-  <div class="row">
-   <div class="field"><label for="mic">Microphone input</label><select id="mic"><option value="">Default microphone</option></select></div>
-   <div class="field"><label for="output">Audio output</label><select id="output"><option value="">Default speakers</option></select></div>
-  </div>
-  <div class="actions"><button class="btn primary" id="start">Start live voice</button><button class="btn" id="stop" disabled>Stop</button></div>
-  <div class="status"><span class="dot" id="dot"></span><span id="status">Ready. Choose your devices, then start.</span></div>
-  <div class="meter"><span id="meter"></span></div>
- </section>
- <section class="panel">
-  <h2>Voice style</h2>
-  <div class="presets">
-   <button class="preset active" data-pitch="1" data-formant="1" data-muffle="45" data-warmth="1.5"><strong>Soft anime girl</strong><small>Natural feminine, gentle muffling</small></button>
-   <button class="preset" data-pitch="0.5" data-formant="0.75" data-muffle="30" data-warmth="2"><strong>Natural soft</strong><small>Subtle shaping, light warmth</small></button>
-   <button class="preset" data-pitch="1.5" data-formant="1.5" data-muffle="65" data-warmth="1"><strong>Dreamy muffled</strong><small>More covered and distant</small></button>
-  </div>
-  <div style="margin-top:20px">
-   <label for="pitch"><span>Pitch shift</span><output id="pitchValue">+1.0 semitone</output></label>
-   <input id="pitch" type="range" min="-2" max="4" step=".25" value="1"><div class="range-meta"><span>Lower</span><span>Higher</span></div>
-  </div>
-  <div style="margin-top:17px">
-   <label for="formant"><span>Formant / vocal resonance</span><output id="formantValue">+1.0 semitone</output></label>
-   <input id="formant" type="range" min="-2" max="4" step=".25" value="1"><div class="range-meta"><span>Deeper</span><span>Lighter</span></div>
-  </div>
-  <div style="margin-top:17px">
-   <label for="muffle"><span>Muffle intensity</span><output id="muffleValue">45%</output></label>
-   <input id="muffle" type="range" min="0" max="100" step="1" value="45"><div class="range-meta"><span>Clear</span><span>More muffled</span></div>
-  </div>
-  <div style="margin-top:17px">
-   <label for="warmth"><span>Warmth</span><output id="warmthValue">+1.5 dB</output></label>
-   <input id="warmth" type="range" min="-3" max="4" step=".5" value="1.5"><div class="range-meta"><span>Less warmth</span><span>Warmer</span></div>
-  </div>
-  <p class="note">Microsoft Edge gets an extra -4 semitone pitch adjustment and -1 semitone formant adjustment to reduce the cartoon-like sound; Chrome and other browsers keep the selected settings unchanged. The low-pass filter creates the soft muffled character; reduce Muffle if consonants become hard to understand.</p>
- </section>
- <section class="panel" id="edgeVoicePanel" hidden>
-  <h2>Microsoft Edge female voice library</h2>
-  <p class="sub">Choose from voices installed and exposed by Microsoft Edge. “Likely female” labels are estimates based on voice names; preview voices to decide.</p>
-  <div class="row" style="margin-top:14px">
-   <div class="field"><label for="edgeVoice">Available Edge voices</label><select id="edgeVoice"><option value="">Detecting voices…</option></select></div>
-   <div class="field"><label for="edgeRate">Preview speed <output id="edgeRateValue">1.00×</output></label><input id="edgeRate" type="range" min=".7" max="1.2" step=".05" value="1"></div>
-  </div>
-  <div class="actions"><button class="btn primary" id="previewEdgeVoice" type="button">Preview selected voice</button><button class="btn" id="stopEdgePreview" type="button">Stop preview</button></div>
-  <p class="note" id="edgeVoiceStatus">Waiting for Edge's speech voice list…</p>
-  <p class="note">This preview uses Edge text-to-speech. Selecting a TTS voice does not yet convert your live microphone into that voice; the microphone path remains separate.</p>
- </section>
- <section class="panel">
-  <h2>VRChat routing</h2>
-  <p class="sub">Choose your Voicemeeter virtual input as the output device here. In VRChat, choose the corresponding Voicemeeter virtual output as your microphone. Use headphones to avoid feedback.</p>
-  <p class="note">Audio is processed locally in this browser. No microphone audio is uploaded. Keep this tab open while using the voice changer. Chrome/Edge may require a click on Start to enable microphone and audio playback.</p>
- </section>
- <footer>Voicechanger · Real-time microphone DSP · Signalsmith Stretch</footer>
-
- <section class="panel" id="dictationPanel">
-  <h2>Continuous speech dictation · Chrome recognition</h2>
-  <p class="sub">Speak naturally. Chrome recognition restarts if it ends, finalized words are read aloud, then the text is cleared.</p>
-  <div class="row" style="margin-top:14px">
-   <div class="field"><label for="dictationVoice">Read-aloud voice (Edge / system voices)</label><select id="dictationVoice"><option value="">Loading available voices…</option></select></div>
-   <div class="field"><label for="dictationRate">Speaking speed <output id="dictationRateValue">1.00×</output></label><input id="dictationRate" type="range" min=".7" max="1.2" step=".05" value="1"></div>
-  </div>
-  <div class="actions"><button class="btn primary" id="dictationStart" type="button">Start continuous dictation</button><button class="btn" id="dictationStop" type="button" disabled>Stop dictation</button><button class="btn" id="dictationClear" type="button">Clear text</button></div>
-  <div class="status"><span class="dot" id="dictationDot"></span><span id="dictationStatus">Ready. Press Start and allow microphone access.</span></div>
-  <label for="dictationText" style="margin-top:16px">Recognized text (clears after read-aloud)</label>
-  <textarea id="dictationText" rows="4" readonly placeholder="Your recognized words will appear here…"></textarea>
-  <p class="note">Voice availability depends on the voices exposed to Chrome by Windows. Choose “Microsoft Ava” if it appears. Recognition uses Chrome's speech service; speech playback uses the selected voice from the browser voice list. Keep this page open while dictating.</p>
- </section>
-
-</main>
-<script type="module">
-const $=id=>document.getElementById(id);
-const isEdge=/Edg\//.test(navigator.userAgent);
-
-if(isEdge){
- $('edgeVoicePanel').hidden=false;
- const voiceSelect=$('edgeVoice'),voiceStatus=$('edgeVoiceStatus');
- let edgeVoices=[];
- const femaleName=/(female|woman|girl|zira|aria|jenny|sara|sonia|natasha|hazel|susan|eva|jane|linda|helen|catherine|samantha|karen|victoria|michelle|monica|tessa|olivia|ava|emma|mia|amy|libby|maisie|elsie|bella|clara|serena|priya|neerja|swara|ananya|andrea|paulina|lucia|elena|laura|silvia|francesca|katja|anna|petra|marie|amelie|julie|lea|lisa|natalie|yuna|haruka|nanami|xiaoxiao|xiaoyi|huihui|tingting)/i;
- function refreshEdgeVoices(){
-  if(!('speechSynthesis' in window)){voiceStatus.textContent='Speech synthesis is unavailable.';return}
-  edgeVoices=speechSynthesis.getVoices();
-  const sorted=[...edgeVoices].sort((a,b)=>Number(femaleName.test(b.name))-Number(femaleName.test(a.name))||a.name.localeCompare(b.name));
-  voiceSelect.innerHTML='';
-  if(!sorted.length){const o=document.createElement('option');o.value='';o.textContent='No voices reported yet';voiceSelect.append(o);voiceStatus.textContent='No voices returned yet. Try refreshing in a moment.';return}
-  sorted.forEach(v=>{const o=document.createElement('option');o.value=String(edgeVoices.indexOf(v));o.textContent=v.name+' — '+(femaleName.test(v.name)?'likely female':'voice')+' · '+v.lang+(v.default?' · default':'');voiceSelect.append(o)});
-  const preferred=sorted.find(v=>femaleName.test(v.name));if(preferred)voiceSelect.value=String(edgeVoices.indexOf(preferred));
-  voiceStatus.textContent=sorted.length+' Edge voices detected. Gender labels are estimates because browser voice metadata does not reliably specify gender.';
- }
- speechSynthesis.addEventListener?.('voiceschanged',refreshEdgeVoices);refreshEdgeVoices();setTimeout(refreshEdgeVoices,500);setTimeout(refreshEdgeVoices,1500);
- $('edgeRate').addEventListener('input',()=>{$('edgeRateValue').textContent=Number($('edgeRate').value).toFixed(2)+'×'});
- $('previewEdgeVoice').addEventListener('click',()=>{
-  const voice=edgeVoices[Number(voiceSelect.value)];if(!voice){voiceStatus.textContent='Select an available voice first.';return}
-  speechSynthesis.cancel();const utterance=new SpeechSynthesisUtterance('Hello! This is a preview of my selected voice. How does this sound?');
-  utterance.voice=voice;utterance.rate=Number($('edgeRate').value);utterance.pitch=1;
-  utterance.onstart=()=>{voiceStatus.textContent='Previewing '+voice.name+'…'};
-  utterance.onend=()=>{voiceStatus.textContent='Preview finished. Selected: '+voice.name};
-  utterance.onerror=e=>{voiceStatus.textContent='Preview error: '+e.error};speechSynthesis.speak(utterance);
- });
- $('stopEdgePreview').addEventListener('click',()=>{speechSynthesis.cancel();voiceStatus.textContent='Preview stopped.'});
-}
-
-const edgePitchOffset=isEdge?-4:0; // Lower the processed voice by four semitones in Microsoft Edge only.
-const edgeFormantOffset=isEdge?-1:0; // Remove the extra bright/cartoon-like formant lift in Edge.
-let context=null,stream=null,stretch=null,source=null,monitor=null,analyser=null,raf=0;
-let highpass=null,lowpass=null,warmthFilter=null,compressor=null;
-const status=(message,live=false)=>{$('status').textContent=message;$('dot').classList.toggle('live',live)};
-const values=()=>({
- pitch:Number($('pitch').value)+edgePitchOffset,formant:Number($('formant').value)+edgeFormantOffset,
- muffle:Number($('muffle').value),warmth:Number($('warmth').value)
-});
-function updateLabels(){
- const v=values();
- $('pitchValue').textContent=(v.pitch>=0?'+':'')+v.pitch.toFixed(1)+' semitones'+(isEdge?' (Edge)':'');
- $('formantValue').textContent=(v.formant>=0?'+':'')+v.formant.toFixed(1)+' semitones';
- $('muffleValue').textContent=v.muffle+'%';
- $('warmthValue').textContent=(v.warmth>=0?'+':'')+v.warmth.toFixed(1)+' dB';
- applySettings();
-}
-function applySettings(){
- if(!context)return;
- const v=values();
- if(stretch)stretch.schedule({active:true,semitones:v.pitch,formantSemitones:v.formant,formantCompensation:true,formantBaseHz:150});
- // 0% = mostly open (8 kHz); 100% = strongly muffled (2.4 kHz).
- if(lowpass)lowpass.frequency.setTargetAtTime(8000-(v.muffle*56),context.currentTime,.04);
- if(warmthFilter)warmthFilter.gain.setTargetAtTime(v.warmth,context.currentTime,.04);
-}
-['pitch','formant','muffle','warmth'].forEach(id=>$(id).addEventListener('input',()=>{
- updateLabels();document.querySelectorAll('.preset').forEach(b=>b.classList.remove('active'));
-}));
-document.querySelectorAll('.preset').forEach(button=>button.addEventListener('click',()=>{
- $('pitch').value=button.dataset.pitch;$('formant').value=button.dataset.formant;
- $('muffle').value=button.dataset.muffle;$('warmth').value=button.dataset.warmth;
- document.querySelectorAll('.preset').forEach(b=>b.classList.toggle('active',b===button));updateLabels();
-}));
-async function refreshDevices(){
- if(!navigator.mediaDevices?.enumerateDevices)return;
- const devices=await navigator.mediaDevices.enumerateDevices();
- const fill=(id,kind,defaultText)=>{
-  const select=$(id),previous=select.value;select.innerHTML='';
-  const def=document.createElement('option');def.value='';def.textContent=defaultText;select.append(def);
-  devices.filter(d=>d.kind===kind).forEach((d,i)=>{const o=document.createElement('option');o.value=d.deviceId;o.textContent=d.label||kind+' '+(i+1);select.append(o)});
-  if([...select.options].some(o=>o.value===previous))select.value=previous;
- };
- fill('mic','audioinput','Default microphone');fill('output','audiooutput','Default speakers');
-}
-async function stopAudio(){
- cancelAnimationFrame(raf);
- try{if(stretch)stretch.stop()}catch{}
- if(source){try{source.disconnect()}catch{}source=null}
- if(stretch){try{stretch.disconnect()}catch{}stretch=null}
- if(monitor){try{monitor.pause();monitor.srcObject=null;monitor.remove()}catch{}monitor=null}
- if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}
- if(context){try{await context.close()}catch{}context=null}
- highpass=lowpass=warmthFilter=compressor=analyser=null;
- $('start').disabled=false;$('stop').disabled=true;$('meter').style.width='0%';status('Stopped.');
-}
-$('start').addEventListener('click',async()=>{
- $('start').disabled=true;status('Starting microphone and loading Signalsmith…');
- try{
-  if(!window.isSecureContext)throw new Error('Microphone access requires HTTPS. Open this app through GitHub Pages.');
-  if(!navigator.mediaDevices?.getUserMedia)throw new Error('This browser does not provide microphone capture.');
-  const micId=$('mic').value,outputId=$('output').value;
-  stream=await navigator.mediaDevices.getUserMedia({audio:{deviceId:micId?{exact:micId}:undefined,echoCancellation:false,noiseSuppression:false,autoGainControl:false,channelCount:1},video:false});
-  await refreshDevices();
-  context=new AudioContext({latencyHint:'interactive'});await context.resume();
-  const {default:SignalsmithStretch}=await import('https://cdn.jsdelivr.net/npm/signalsmith-stretch@1.3.2/SignalsmithStretch.mjs');
-  stretch=await SignalsmithStretch(context);
-  source=context.createMediaStreamSource(stream);
-  highpass=context.createBiquadFilter();highpass.type='highpass';highpass.frequency.value=100;highpass.Q.value=.707;
-  warmthFilter=context.createBiquadFilter();warmthFilter.type='peaking';warmthFilter.frequency.value=260;warmthFilter.Q.value=.8;
-  lowpass=context.createBiquadFilter();lowpass.type='lowpass';lowpass.Q.value=.707;
-  compressor=context.createDynamicsCompressor();compressor.threshold.value=-20;compressor.knee.value=18;compressor.ratio.value=2;compressor.attack.value=.008;compressor.release.value=.16;
-  const destination=context.createMediaStreamDestination();
-  stretch.connect(highpass);highpass.connect(warmthFilter);warmthFilter.connect(lowpass);lowpass.connect(compressor);compressor.connect(destination);
-  monitor=document.createElement('audio');monitor.autoplay=true;monitor.srcObject=destination.stream;monitor.playsInline=true;monitor.style.position='fixed';monitor.style.width='1px';monitor.style.height='1px';monitor.style.opacity='0';monitor.style.pointerEvents='none';document.body.append(monitor);
-  if(outputId&&typeof monitor.setSinkId==='function')await monitor.setSinkId(outputId);
-  else if(outputId)throw new Error('This browser does not support selecting an audio output device.');
-  await stretch.start();source.connect(stretch);applySettings();await monitor.play();
-  $('stop').disabled=false;status('Live voice is running. Select the matching Voicemeeter device in VRChat.',true);
-  analyser=context.createAnalyser();analyser.fftSize=256;source.connect(analyser);const data=new Uint8Array(analyser.frequencyBinCount);
-  const draw=()=>{if(!context||context.state==='closed')return;analyser.getByteTimeDomainData(data);let sum=0;for(const v of data){const x=(v-128)/128;sum+=x*x}$('meter').style.width=Math.min(100,Math.sqrt(sum/data.length)*240)+'%';raf=requestAnimationFrame(draw)};draw();
- }catch(error){console.error(error);await stopAudio();status(error.message||'Could not start audio. Check microphone permissions.');$('start').disabled=false}
-});
-$('stop').addEventListener('click',stopAudio);
-navigator.mediaDevices?.addEventListener?.('devicechange',refreshDevices);
-refreshDevices().catch(()=>{});updateLabels();
-</script>
-
-<script>
-(()=>{
- const $=id=>document.getElementById(id);
- const textBox=$('dictationText'),voiceSelect=$('dictationVoice'),status=$('dictationStatus'),dot=$('dictationDot');
- const Recognition=window.SpeechRecognition||window.webkitSpeechRecognition;
- let recognition=null,running=false,restartTimer=null,queue=[],speaking=false,voices=[];
- const setStatus=(s,live=running)=>{status.textContent=s;dot.classList.toggle('live',live)};
- const preferred=v=>/microsoft.*ava|ava.*microsoft/i.test(v.name);
- function loadVoices(){
-  if(!('speechSynthesis' in window)){voiceSelect.innerHTML='<option value="">Speech synthesis unavailable</option>';return}
-  voices=speechSynthesis.getVoices();
-  const previous=voiceSelect.value;
-  voiceSelect.innerHTML='';
-  if(!voices.length){voiceSelect.innerHTML='<option value="">No voices available yet</option>';return}
-  const sorted=[...voices].sort((a,b)=>Number(preferred(b))-Number(preferred(a))||a.name.localeCompare(b.name));
-  sorted.forEach(v=>{const o=document.createElement('option');o.value=String(voices.indexOf(v));o.textContent=v.name+' — '+v.lang+(preferred(v)?' · Ava':'');voiceSelect.append(o)});
-  const ava=sorted.find(preferred);
-  if(ava)voiceSelect.value=String(voices.indexOf(ava));
-  else if(previous&&[...voiceSelect.options].some(o=>o.value===previous))voiceSelect.value=previous;
- }
- speechSynthesis?.addEventListener?.('voiceschanged',loadVoices);loadVoices();setTimeout(loadVoices,500);setTimeout(loadVoices,1500);
- $('dictationRate').addEventListener('input',()=>{$('dictationRateValue').textContent=Number($('dictationRate').value).toFixed(2)+'×'});
- function selectedVoice(){return voices[Number(voiceSelect.value)]||null}
- function speakNext(){
-  if(speaking||!queue.length)return;
-  const phrase=queue.shift();if(!phrase.trim()){speakNext();return}
-  speaking=true;
-  const utterance=new SpeechSynthesisUtterance(phrase);
-  utterance.voice=selectedVoice();utterance.rate=Number($('dictationRate').value);utterance.pitch=1;
-  utterance.onend=()=>{textBox.value='';speaking=false;setStatus(running?'Listening.':'Read aloud finished.',running);speakNext()};
-  utterance.onerror=e=>{console.warn('Speech playback:',e.error);textBox.value='';speaking=false;setStatus('Speech playback error: '+e.error,running);speakNext()};
-  speechSynthesis.speak(utterance);
- }
- function enqueue(phrase){
-  const clean=phrase.replace(/\s+/g,' ').trim();if(!clean)return;
-  textBox.value+=(textBox.value?' ':'')+clean;
-  queue.push(clean);setStatus('Reading recognized speech…',true);speakNext();
- }
- function scheduleRestart(delay=900){
-  clearTimeout(restartTimer);if(!running)return;
-  restartTimer=setTimeout(()=>{if(!running||!recognition)return;try{recognition.start()}catch(e){if(e.name!=='InvalidStateError'){console.warn(e);scheduleRestart(1500)}}},delay);
- }
- function start(){
-  if(!Recognition){setStatus('Chrome Speech Recognition is not available in this browser. Open this page in Chrome.',false);return}
-  if(running)return;
-  running=true;queue=[];speaking=false;
-  recognition=new Recognition();recognition.continuous=true;recognition.interimResults=false;recognition.lang=navigator.language||'en-US';recognition.maxAlternatives=1;
-  recognition.onstart=()=>setStatus('Listening continuously. Speak whenever you are ready.',true);
-  recognition.onresult=e=>{for(let i=e.resultIndex;i<e.results.length;i++){if(e.results[i].isFinal)enqueue(e.results[i][0].transcript)}};
-  recognition.onerror=e=>{
-   if(e.error==='not-allowed'||e.error==='service-not-allowed'){running=false;$('dictationStart').disabled=false;$('dictationStop').disabled=true;setStatus('Microphone permission was denied. Allow microphone access for this site, then press Start.',false);return}
-   setStatus('Recognition interrupted ('+e.error+'). Reconnecting…',true);
-  };
-  recognition.onend=()=>{if(running){setStatus('Recognition ended. Restarting automatically…',true);scheduleRestart(1000)}else{setStatus('Dictation stopped.',false)}};
-  $('dictationStart').disabled=true;$('dictationStop').disabled=false;
-  try{recognition.start()}catch(e){running=false;$('dictationStart').disabled=false;$('dictationStop').disabled=true;setStatus('Could not start recognition: '+e.message,false)}
- }
- function stop(){
-  running=false;clearTimeout(restartTimer);
-  if(recognition){recognition.onend=null;try{recognition.stop()}catch{}recognition=null}
-  if(speechSynthesis)speechSynthesis.cancel();queue=[];speaking=false;
-  $('dictationStart').disabled=false;$('dictationStop').disabled=true;setStatus('Dictation stopped.',false);
- }
- $('dictationStart').addEventListener('click',start);
- $('dictationStop').addEventListener('click',stop);
- $('dictationClear').addEventListener('click',()=>{textBox.value='';queue=[];if(speechSynthesis)speechSynthesis.cancel();speaking=false;setStatus(running?'Listening. Text cleared.':'Text cleared.',running)});
- window.addEventListener('beforeunload',stop);
-})();
-</script>
-
+  <main class="app">
+    <header class="top"><div class="logo">VC</div><div><p class="kicker">MICROPHONE → VOICE CLONE</p><h1>VoiceChanger</h1></div><span class="privacy">LOCAL VOICE CLONING</span></header>
+    <section class="intro"><p class="kicker">POCKET TTS · CHROME SPEECH RECOGNITION</p><h2>Speak naturally.<br><span>Hear your cloned voice.</span></h2><p>Choose a WAV voice sample, load Pocket TTS, then start the microphone. Chrome recognizes your words and Pocket TTS generates them in the selected voice.</p></section>
+    <section class="panel">
+      <div class="heading"><div><p class="kicker">01 / MODEL</p><h3>Pocket TTS engine</h3></div><span id="engineBadge" class="badge">Not loaded</span></div>
+      <button id="loadEngine" class="primary">Load Pocket TTS</button>
+      <div class="progress"><div id="progressFill"></div></div><p id="engineStatus" class="status">The model loads only after you press the button.</p>
+    </section>
+    <section class="panel">
+      <div class="heading"><div><p class="kicker">02 / VOICE SAMPLE</p><h3>Clone from WAV</h3></div><span id="voiceBadge" class="badge">No voice</span></div>
+      <p class="muted">Pick a clear WAV recording of a voice you own or have permission to use. A clean 3–5 second sample is recommended.</p>
+      <label class="file-picker"> <span>Choose WAV file</span><input id="voiceFile" type="file" accept=".wav,audio/wav,audio/x-wav" disabled></label>
+      <p id="fileName" class="filename">No WAV selected</p>
+      <button id="cloneVoice" class="secondary" disabled>Clone selected voice</button>
+      <p id="voiceStatus" class="status">Load Pocket TTS before cloning a voice.</p>
+    </section>
+    <section class="panel">
+      <div class="heading"><div><p class="kicker">03 / LIVE VOICE LOOP</p><h3>Microphone dictation</h3></div><span id="micBadge" class="badge">Stopped</span></div>
+      <div class="controls"><button id="startMic" class="primary" disabled>Start microphone</button><button id="stopMic" class="danger" disabled>Stop</button></div>
+      <label class="field-label" for="transcript">RECOGNIZED SPEECH</label>
+      <textarea id="transcript" rows="4" placeholder="Your recognized words will appear here…" readonly></textarea>
+      <div class="controls"><button id="speakText" class="secondary" disabled>Speak text again</button><button id="clearText" class="quiet">Clear text</button></div>
+      <p id="loopStatus" class="status">Load the model and clone a WAV voice to begin.</p>
+      <p id="latencyStatus" class="status">Requested response scheduling target: 1 ms. Actual synthesis time depends on model and hardware.</p>
+      <audio id="player" controls></audio>
+    </section>
+    <details class="panel"><summary>Diagnostics</summary><pre id="log">VoiceChanger ready.</pre></details>
+    <footer>Voice sample and TTS processing stay in this browser. Chrome Speech Recognition may use Google's online speech service.</footer>
+  </main>
+  <script type="module" src="./src/main.js"></script>
 </body>
 </html>
