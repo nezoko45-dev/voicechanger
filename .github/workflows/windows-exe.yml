@@ -2,7 +2,7 @@ name: Build VoiceChanger for Windows
 on:
   workflow_dispatch:
   push:
-    branches: [fresh-pocket-tts-voicechanger]
+    branches: [fresh-pocket-tts-voicechanger, voicechanger-staged-rebuild]
 jobs:
   build-windows:
     runs-on: windows-latest
