@@ -1,5 +1,5 @@
 import { defineConfig } from "vite";
 export default defineConfig({
-  base: "/voicechanger/",
+  base: "./",
   build: { outDir: "dist", emptyOutDir: true }
 });
