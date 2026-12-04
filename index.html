@@ -28,7 +28,8 @@
       <div class="heading"><div><p class="kicker">03 / LIVE VOICE LOOP</p><h3>Microphone dictation</h3></div><span id="micBadge" class="badge">Stopped</span></div>
       <div class="controls"><button id="startMic" class="primary">Start microphone</button><button id="stopMic" class="danger" disabled>Stop</button></div>
       <label class="field-label" for="transcript">RECOGNIZED SPEECH</label>
-      <textarea id="transcript" rows="4" placeholder="Your recognized words will appear here…" readonly></textarea>
+      <textarea id="transcript" rows="4" placeholder="Final recognized words will appear here…" readonly></textarea>
+      <p id="liveInterim" class="status live-interim" aria-live="polite"></p>
       <div class="controls"><button id="speakText" class="secondary" disabled>Speak text again</button><button id="clearText" class="quiet">Clear text</button></div>
       <p id="loopStatus" class="status">Load the model and clone a WAV voice to begin.</p>
       <p id="latencyStatus" class="status">Requested generation target: 1 ms (aspirational; actual model synthesis is measured below). Actual synthesis time depends on model and hardware.</p>
