@@ -6,7 +6,6 @@
   <meta name="theme-color" content="#0b1020">
   <title>VoiceChanger · Pocket TTS Clone</title>
   <link rel="stylesheet" href="./src/style.css">
-  <script src="./coi-serviceworker.js"></script>
 </head>
 <body>
   <main class="app">
@@ -32,7 +31,7 @@
       <textarea id="transcript" rows="4" placeholder="Your recognized words will appear here…" readonly></textarea>
       <div class="controls"><button id="speakText" class="secondary" disabled>Speak text again</button><button id="clearText" class="quiet">Clear text</button></div>
       <p id="loopStatus" class="status">Load the model and clone a WAV voice to begin.</p>
-      <p id="latencyStatus" class="status">Requested response scheduling target: 1 ms. Actual synthesis time depends on model and hardware.</p>
+      <p id="latencyStatus" class="status">Requested generation target: 1 ms (aspirational; actual model synthesis is measured below). Actual synthesis time depends on model and hardware.</p>
       <audio id="player" controls></audio>
     </section>
     <details class="panel"><summary>Diagnostics</summary><pre id="log">VoiceChanger ready.</pre></details>
