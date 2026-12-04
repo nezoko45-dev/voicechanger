@@ -120,6 +120,11 @@ function getChromeSpeechRecognition() {
       recognitionStartTimer = null;
       const code = event.error || "unknown";
       log("Chrome Speech Recognition error: " + code + (event.message ? " · " + event.message : ""));
+      if (code === "no-speech") {
+        setBadge("listenBadge", "Listening · waiting for speech", true);
+        setStatus("loopStatus", "Chrome did not detect speech in that session. It will automatically restart listening; check that Chrome's default microphone is the one receiving your voice.");
+        return;
+      }
       if (["not-allowed", "service-not-allowed", "audio-capture", "network"].includes(code)) {
         wantedListening = false;
         recognitionRunning = false;
