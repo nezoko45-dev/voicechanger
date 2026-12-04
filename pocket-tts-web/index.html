@@ -52,6 +52,7 @@
       <div class="button-row">
         <button id="liveMicPlayback" class="secondary" type="button">Play mic live</button>
         <button id="speakText" class="secondary" disabled>Speak typed text</button>
+        <button id="benchmarkTTS" class="secondary" disabled>Benchmark TTS</button>
         <button id="startListening" class="primary" disabled>Start listening</button>
         <button id="stopListening" class="danger" disabled>Stop</button>
       </div>
@@ -60,6 +61,7 @@
       <div class="audio-output"><label for="audioPlayer">LIVE MIC / TTS AUDIO PLAYER</label><label class="output-device-label" for="outputDevice">AUDIO OUTPUT DEVICE</label><div class="output-device-row"><select id="outputDevice"><option value="default">Default output device</option></select><button id="refreshOutputs" class="secondary" type="button">Refresh</button></div><p id="outputStatus" class="muted">Choose where the cloned voice should play. Device names appear after microphone permission is granted.</p><audio id="audioPlayer" controls preload="metadata"></audio><p class="muted">Use “Play mic live” to send your microphone straight through this player with near-zero processing delay, or use Pocket TTS for generated voice playback.</p></div>
       <p id="loopStatus" class="status-line" role="status">After each finished phrase, playback runs and listening resumes.</p>
       <p id="latencyStatus" class="status-line" role="status">Latency measurements will appear after the first generated phrase.</p>
+      <p id="benchmarkStatus" class="status-line" role="status">Benchmark compares Pocket TTS generation time only; it does not play test audio.</p>
     </section>
 
     <details class="panel details">
@@ -68,6 +70,6 @@
     </details>
     <footer>Runs in Chrome over HTTPS · Pocket TTS and Vosk run in the browser · dictation works offline after the Vosk model is cached</footer>
   </main>
-  <script type="module" src="./src/main.js?v=syntax-fix-5"></script>
+  <script type="module" src="./src/main.js?v=tts-benchmark-1"></script>
 </body>
 </html>
