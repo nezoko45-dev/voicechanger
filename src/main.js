@@ -176,6 +176,7 @@ async function handleRecognizedPhrase(rawText,wordTimings=[]){
     catch(error){log("Pocket TTS playback error: "+(error.stack||error));status("loopStatus","Speech output failed: "+error.message)}
     finally{resumeAudioInput()}
   }else{
+    lastSpeechTiming=null;
     status("loopStatus","Dictation received. Load Pocket TTS and clone a WAV to hear the cloned voice.");
   }
 }
