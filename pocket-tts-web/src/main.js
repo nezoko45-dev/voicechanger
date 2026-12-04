@@ -6,10 +6,9 @@ const log = (message) => { $("log").textContent += "\n" + message; $("log").scro
 const setStatus = (id, message) => { $(id).textContent = message; };
 const setBadge = (id, message, ready = false) => { $(id).textContent = message; $(id).classList.toggle("ready", ready); };
 
-let tts = null, voskModel = null, recognizer = null, recognitionAudioContext = null, recognitionProcessor = null, recognitionSource = null, recognitionMute = null, voiceRef = null, selectedVoiceFile = null, lastAudioUrl = null, micPermissionStream = null, micMonitorContext = null, micMonitorTimer = null, liveMicStream = null, modelObjectUrl = null;
+let tts = null, chromeRecognition = null, voiceRef = null, selectedVoiceFile = null, lastAudioUrl = null, micPermissionStream = null, micMonitorContext = null, micMonitorTimer = null, liveMicStream = null;
 
-let wantedListening = false, isSpeaking = false, isRecordingReference = false, referenceRecorder = null, voskLoadPromise = null;
-let voskTabLockHeld = false, releaseVoskTabLock = null;
+let wantedListening = false, isSpeaking = false, isRecordingReference = false, referenceRecorder = null, recognitionRunning = false, recognitionPausedForSpeech = false;
 let playbackContext = null, playbackDestination = null, playbackPlayer = null, playbackReady = false;
 let referenceChunks = [];
 // Rolling multi-hypothesis tracker: stabilize words across successive Vosk partials.
@@ -111,207 +110,120 @@ async function getSavedReferenceVoice() {
   } finally { db.close(); }
 }
 
-// Keep one tab responsible for the Vosk worker/model. Two tabs loading the
-// same large model at once can compete for memory and leave the loader hanging.
-async function acquireVoskTabLock() {
-  if (voskTabLockHeld) return;
-  if (!navigator.locks?.request) {
-    log("Web Locks API unavailable; keep only one Pocket Echo tab open while using Vosk.");
+// Chrome's built-in Web Speech API replaces the unreliable Vosk worker/model.
+// Chrome handles recognition; Pocket TTS remains local for voice generation.
+function getChromeSpeechRecognition() {
+  const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!Recognition) {
+    throw new Error("Chrome Speech Recognition is unavailable. Open Pocket Echo in the latest Google Chrome.");
+  }
+  if (!chromeRecognition) {
+    chromeRecognition = new Recognition();
+    chromeRecognition.lang = "en-US";
+    chromeRecognition.continuous = true;
+    chromeRecognition.interimResults = true;
+    chromeRecognition.maxAlternatives = 1;
+    chromeRecognition.onstart = () => {
+      recognitionRunning = true;
+      setBadge("listenBadge", "Listening · Chrome", true);
+      setStatus("loopStatus", "Chrome Speech Recognition is listening. Speak naturally; interim words appear as you talk.");
+      log("Chrome Speech Recognition started (en-US, continuous, interim results).");
+    };
+    chromeRecognition.onresult = (event) => {
+      if (!wantedListening || isSpeaking) return;
+      let interim = "";
+      const finals = [];
+      for (let i = event.resultIndex; i < event.results.length; i++) {
+        const result = event.results[i];
+        const text = cleanText(result[0]?.transcript || "");
+        if (!text) continue;
+        if (result.isFinal) finals.push(text);
+        else interim = appendWithoutOverlap(interim, text);
+      }
+      if (finals.length) {
+        for (const phrase of finals) {
+          pendingSentenceParts = [appendWithoutOverlap(pendingSentenceParts.join(" "), phrase)];
+          log("Chrome recognized: " + phrase);
+        }
+        recognitionPausedForSpeech = true;
+        try { chromeRecognition.stop(); } catch {}
+        if (sentenceFlushTimer) clearTimeout(sentenceFlushTimer);
+        sentenceFlushTimer = setTimeout(flushRecognizedSentence, 180);
+      }
+      const visible = [pendingSentenceParts.join(" "), interim].filter(Boolean).join(" ");
+      if (visible) {
+        $("transcript").textContent = visible;
+        $("textInput").value = visible;
+        $("textInput").dispatchEvent(new Event("input", { bubbles: true }));
+      }
+    };
+    chromeRecognition.onerror = (event) => {
+      const code = event.error || "unknown";
+      log("Chrome Speech Recognition error: " + code + (event.message ? " · " + event.message : ""));
+      if (code === "not-allowed" || code === "service-not-allowed" || code === "audio-capture") {
+        wantedListening = false;
+        recognitionRunning = false;
+        setBadge("listenBadge", "Recognition error");
+        setStatus("loopStatus", "Chrome Speech Recognition could not access its speech service or microphone: " + code + ". Check Chrome site microphone permission and internet access.");
+        enableControls();
+      } else if (code === "network") {
+        wantedListening = false;
+        recognitionRunning = false;
+        setBadge("listenBadge", "Network error");
+        setStatus("loopStatus", "Chrome's speech recognition service reported a network error. Check internet access, then press Start Listening again.");
+        enableControls();
+      }
+    };
+    chromeRecognition.onend = () => {
+      recognitionRunning = false;
+      if (wantedListening && !isSpeaking && !recognitionPausedForSpeech) {
+        setTimeout(() => {
+          if (wantedListening && !isSpeaking && !recognitionPausedForSpeech) {
+            try { startMicCapture(); }
+            catch (error) { log("Chrome recognition restart failed: " + error.message); }
+          }
+        }, 180);
+      }
+    };
+  }
+  return chromeRecognition;
+}
+function appendWithoutOverlap(existing, next) {
+  const a = cleanText(existing).split(/\\s+/).filter(Boolean);
+  const b = cleanText(next).split(/\\s+/).filter(Boolean);
+  const max = Math.min(a.length, b.length);
+  let overlap = 0;
+  for (let n = 1; n <= max; n++) {
+    if (a.slice(-n).join(" ").toLowerCase() === b.slice(0, n).join(" ").toLowerCase()) overlap = n;
+  }
+  return [...a, ...b.slice(overlap)].join(" ");
+}
+async function flushRecognizedSentence() {
+  if (sentenceFlushTimer) clearTimeout(sentenceFlushTimer);
+  sentenceFlushTimer = null;
+  const sentence = cleanText(pendingSentenceParts.join(" "));
+  pendingSentenceParts = [];
+  partialSnapshots = [];
+  if (!sentence || !wantedListening || isSpeaking) {
+    recognitionPausedForSpeech = false;
+    if (wantedListening) startMicCapture();
     return;
   }
-  let resolveAcquired;
-  const acquired = new Promise(resolve => { resolveAcquired = resolve; });
-  navigator.locks.request("pocket-echo-vosk-single-tab", { mode: "exclusive", ifAvailable: true }, async lock => {
-    if (!lock) {
-      resolveAcquired(false);
-      return;
-    }
-    voskTabLockHeld = true;
-    resolveAcquired(true);
-    await new Promise(resolve => { releaseVoskTabLock = resolve; });
-    voskTabLockHeld = false;
-    releaseVoskTabLock = null;
-  }).catch(error => {
-    log("Vosk tab lock error: " + error.message);
-    resolveAcquired(false);
-  });
-  const ok = await acquired;
-  if (!ok) throw new Error("Another Pocket Echo tab is already using Vosk. Close the other Pocket Echo tab, then reload this page and press Start Listening again.");
-}
-
-async function loadVoskModel() {
-  if (voskModel) return;
-  if (voskLoadPromise) return voskLoadPromise;
-  voskLoadPromise = loadVoskModelInternal();
-  try { await voskLoadPromise; } finally { voskLoadPromise = null; }
-}
-async function loadVoskModelInternal() {
-  if (!window.Vosk?.Model) throw new Error("Vosk browser engine did not load. Refresh the page and try again.");
-
-  // Use Model directly rather than createModel(). In vosk-browser 0.0.8,
-  // createModel() listens only for the "load" event; worker "error" events
-  // never reject its promise, which can leave the UI stuck on Loading Vosk.
-  const modelUrl = "https://fiddle-app.github.io/voice-models/vosk-model-small-en-us-0.15.tar.gz";
-  progress("Starting Vosk model loader…", null);
-  setStatus("engineStatus", "Starting Vosk worker. Download and model setup can take a moment.");
-  setStatus("loopStatus", "Vosk worker started. Waiting for download / initialization…");
-  log("Starting Vosk with explicit worker error handling.");
-
-  let model = null;
-  let timeoutId = null;
+  $("transcript").textContent = sentence;
+  $("textInput").value = sentence;
+  $("textInput").dispatchEvent(new Event("input", { bubbles: true }));
+  log("Chrome assembled sentence: " + sentence);
   try {
-    // Start Vosk at verbose level so worker-side WASM/download errors are not hidden.
-    model = new window.Vosk.Model(modelUrl, 2);
-    const loadedModel = await new Promise((resolve, reject) => {
-      let settled = false;
-      const worker = model.worker;
-      const finish = (error, value) => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timeoutId);
-        if (worker) {
-          worker.removeEventListener?.("error", onWorkerError);
-          worker.removeEventListener?.("messageerror", onWorkerMessageError);
-        }
-        if (error) reject(error);
-        else resolve(value);
-      };
-      const onWorkerError = event => {
-        const detail = event?.message || event?.error?.message || "The Vosk Web Worker could not start.";
-        finish(new Error("Vosk worker startup failed: " + detail));
-      };
-      const onWorkerMessageError = () => finish(new Error("Vosk worker sent a message that Chrome could not deserialize."));
-      // vosk-browser forwards worker messages through Model events, but worker
-      // startup/runtime errors are native Worker events and are not forwarded.
-      // Listen to both channels so a failed worker cannot leave the UI waiting.
-      worker?.addEventListener?.("error", onWorkerError);
-      worker?.addEventListener?.("messageerror", onWorkerMessageError);
-      model.on("load", message => {
-        if (message?.result) finish(null, model);
-        else finish(new Error("Vosk worker reported that model loading failed. Check the model archive and browser console."));
-      });
-      model.on("error", message => {
-        // Worker errors may contain a string, Error, or a partially formed
-        // payload. Preserve the raw payload instead of replacing it with
-        // "Unknown Vosk worker error".
-        let detail = message?.error ?? message?.message ?? message?.detail;
-        if (detail instanceof Error) detail = detail.stack || detail.message;
-        if (detail == null || detail === "") {
-          try { detail = JSON.stringify(message); } catch { detail = String(message); }
-        }
-        const rendered = typeof detail === "string" ? detail : JSON.stringify(detail);
-        log("Vosk worker emitted error payload: " + rendered);
-        finish(new Error("Vosk worker error: " + rendered));
-      });
-      // The worker may finish before the event handlers are attached.
-      if (model.ready === true) finish(null, model);
-      timeoutId = setTimeout(() => finish(new Error("Vosk initialization timed out after 120 seconds. Check the Vosk worker, model download, and browser console.")), 120000);
-    });
-
-    voskModel = loadedModel;
-    voskModel.setLogLevel(-1);
-    recognizer = new voskModel.KaldiRecognizer(16000);
-    recognizer.setWords(true);
-    recognizer.on("partialresult", (message) => {
-      const partial = cleanText(message.result?.partial);
-      if (!partial || !wantedListening || isSpeaking) return;
-
-      partialSnapshots.push(partial.split(/\\s+/));
-      if (partialSnapshots.length > 4) partialSnapshots.shift();
-      const window = partialSnapshots.slice(-3);
-      let stableCount = 0;
-      if (window.length >= 2) {
-        const limit = Math.min(...window.map(words => words.length));
-        while (stableCount < limit &&
-          window.every(words => words[stableCount]?.toLowerCase() === window[0][stableCount]?.toLowerCase())) {
-          stableCount++;
-        }
-      }
-      const stable = window.length >= 2 ? window[0].slice(0, stableCount) : [];
-      const visible = [...pendingSentenceParts, [...stable, ...partial.split(/\\s+/).slice(stableCount)].join(" ")].filter(Boolean).join(" ");
-      $("transcript").textContent = visible || partial;
-      $("textInput").value = visible || partial;
-      $("textInput").dispatchEvent(new Event("input", { bubbles: true }));
-    });
-
-    function appendWithoutOverlap(existing, next) {
-      const a = cleanText(existing).split(/\\s+/).filter(Boolean);
-      const b = cleanText(next).split(/\\s+/).filter(Boolean);
-      const max = Math.min(a.length, b.length);
-      let overlap = 0;
-      for (let n = 1; n <= max; n++) {
-        if (a.slice(-n).join(" ").toLowerCase() === b.slice(0, n).join(" ").toLowerCase()) overlap = n;
-      }
-      return [...a, ...b.slice(overlap)].join(" ");
-    }
-
-    async function flushRecognizedSentence() {
-      if (sentenceFlushTimer) clearTimeout(sentenceFlushTimer);
-      sentenceFlushTimer = null;
-      const sentence = cleanText(pendingSentenceParts.join(" "));
-      const speechWindowMs = utteranceStartedAt && lastSpeechAt ? Math.max(1, lastSpeechAt - utteranceStartedAt) : 0;
-      const wordTimings = pendingWordTimings.slice();
-      utteranceStartedAt = 0;
-      lastSpeechAt = 0;
-      pendingSentenceParts = [];
-      pendingWordTimings = [];
-      partialSnapshots = [];
-      if (!sentence || !wantedListening || isSpeaking) return;
-      $("transcript").textContent = sentence;
-      $("textInput").value = sentence;
-      $("textInput").dispatchEvent(new Event("input", { bubbles: true }));
-      log("Vosk assembled sentence: " + sentence);
-      if (voiceRef) {
-        setStatus("loopStatus", "Sentence assembled from stable Vosk results. Generating Pocket TTS…");
-        try { await speak(sentence, speechWindowMs, wordTimings); }
-        catch (error) { log("Sentence playback failed: " + error.message); }
-      } else {
-        setStatus("loopStatus", "Vosk assembled a complete phrase. Add a reference voice for automatic playback.");
-      }
-    }
-
-    recognizer.on("result", (message) => {
-      const phrase = cleanText(message.result?.text);
-      if (!phrase || !wantedListening || isSpeaking) return;
-      partialSnapshots = [];
-      pendingSentenceParts = [appendWithoutOverlap(pendingSentenceParts.join(" "), phrase)];
-      const assembled = cleanText(pendingSentenceParts.join(" "));
-      $("transcript").textContent = assembled;
-      $("textInput").value = assembled;
-      $("textInput").dispatchEvent(new Event("input", { bubbles: true }));
-      log("Vosk final segment: " + phrase);
-      const resultWords = Array.isArray(message.result?.result) ? message.result.result : [];
-      if (resultWords.length) {
-        const previousEnd = pendingWordTimings.length ? pendingWordTimings[pendingWordTimings.length - 1].end : 0;
-        const firstStart = Number(resultWords[0].start) || 0;
-        const timeOffset = pendingWordTimings.length && firstStart <= previousEnd ? previousEnd : 0;
-        for (const word of resultWords) {
-          if (word.word && Number.isFinite(word.start) && Number.isFinite(word.end) && word.end > word.start) {
-            pendingWordTimings.push({ word: word.word, start: word.start + timeOffset, end: word.end + timeOffset });
-          }
-        }
-        log("Vosk word boundaries captured: " + resultWords.length);
-      }
-      if (sentenceFlushTimer) clearTimeout(sentenceFlushTimer);
-      sentenceFlushTimer = setTimeout(flushRecognizedSentence, 9);
-      setStatus("loopStatus", "Building a complete sentence from Vosk results…");
-    });
-
-    progress("Vosk model ready", 100);
-    log("Vosk model loaded and recognizer initialized.");
-    setStatus("engineStatus", "Pocket TTS and Vosk are ready.");
+    await speak(sentence);
   } catch (error) {
-    clearTimeout(timeoutId);
-    if (model && !voskModel) {
-      // The library's public terminate message assumes a model was created.
-      // Terminate the underlying worker directly on failed initialization.
-      try { model.worker?.terminate(); } catch {}
-    }
-    throw error;
+    log("Sentence playback failed: " + error.message);
+  } finally {
+    recognitionPausedForSpeech = false;
+    if (wantedListening && !isSpeaking) startMicCapture();
   }
 }
 async function loadEngines() {
-  if (tts) { log("Pocket TTS is already loaded; Vosk loads only when Start Listening is pressed."); return; }
+  if (tts) { log("Pocket TTS is already loaded."); return; }
   $("loadEngines").disabled = true;
   $("progressBar").style.width = "0%";
   try {
@@ -331,9 +243,9 @@ async function loadEngines() {
       }
     });
     setBadge("engineBadge", "Pocket TTS ready", true);
-    setStatus("engineStatus", "Pocket TTS is ready. Vosk will load only when you press Start Listening, reducing startup memory use.");
+    setStatus("engineStatus", "Pocket TTS is ready. Chrome Speech Recognition will start when you press Start Listening.");
     progress("Pocket TTS ready · Vosk deferred", 100);
-    log("Pocket TTS loaded. Vosk loading deferred until Start Listening to reduce peak memory use.");
+    log("Pocket TTS loaded. Chrome Speech Recognition will start when you press Start Listening.");
     try {
       const savedVoice = await getSavedReferenceVoice();
       if (savedVoice?.blob instanceof Blob && savedVoice.blob.size > 1000) {
@@ -760,7 +672,7 @@ async function speak(text, inputSpeechWindowMs = 0, inputWordTimings = []) {
     isSpeaking = false;
     $("speakText").disabled = false;
     if (shouldResume && wantedListening) {
-      setBadge("listenBadge", "Listening · Vosk", true);
+      setBadge("listenBadge", "Listening · Chrome", true);
       setStatus("loopStatus", "Ready for your next sentence.");
       enableControls();
     } else {
@@ -842,7 +754,7 @@ async function benchmarkPocketTTS() {
     isSpeaking = false;
     enableControls();
     if (wantedListening) {
-      setBadge("listenBadge", "Listening · Vosk", true);
+      setBadge("listenBadge", "Listening · Chrome", true);
       setStatus("loopStatus", "Benchmark and playback finished. Ready for your next phrase.");
     } else {
       setBadge("listenBadge", "Stopped");
@@ -858,63 +770,27 @@ $("speakText").addEventListener("click", async () => {
 });
 
 async function startMicCapture() {
-  if (!wantedListening || isSpeaking || recognitionProcessor) return;
-  if (!voskModel || !recognizer) {
-    setStatus("loopStatus", "Vosk is not loaded yet. Start Listening will load it automatically.");
-    return;
-  }
+  if (!wantedListening || isSpeaking || recognitionRunning || recognitionPausedForSpeech) return;
   try {
     const track = micPermissionStream?.getAudioTracks?.()[0];
     if (!track || track.readyState !== "live") throw new Error("The microphone stream is not active. Press Start Listening again.");
-    const AudioContextClass = window.AudioContext || window.webkitAudioContext;
-    recognitionAudioContext = new AudioContextClass({ sampleRate: 16000 });
-    await recognitionAudioContext.resume();
-    recognitionSource = recognitionAudioContext.createMediaStreamSource(micPermissionStream);
-    recognitionProcessor = recognitionAudioContext.createScriptProcessor(4096, 1, 1);
-    recognitionMute = recognitionAudioContext.createGain();
-    recognitionMute.gain.value = 0;
-    recognitionProcessor.onaudioprocess = (event) => {
-      if (!wantedListening || isSpeaking || !recognizer) return;
-      const input = event.inputBuffer.getChannelData(0);
-      let energy = 0;
-      for (let i = 0; i < input.length; i++) energy += input[i] * input[i];
-      if (Math.sqrt(energy / input.length) > 0.008) {
-        const now = performance.now();
-        if (!utteranceStartedAt) utteranceStartedAt = now;
-        lastSpeechAt = now;
-      }
-      try { recognizer.acceptWaveform(event.inputBuffer); }
-      catch (error) { log("Vosk audio processing error: " + error.message); }
-    };
-    recognitionSource.connect(recognitionProcessor);
-    recognitionProcessor.connect(recognitionMute);
-    recognitionMute.connect(recognitionAudioContext.destination);
-    const micName = track.label ? " (" + track.label + ")" : "";
-    setBadge("listenBadge", "Listening · Vosk", true);
-    setStatus("loopStatus", "Vosk is listening locally" + micName + ". Speak naturally; partial words appear as you talk.");
-    log("Vosk continuous microphone recognition started" + micName + " at " + recognitionAudioContext.sampleRate + " Hz.");
-    enableControls();
+    const recognition = getChromeSpeechRecognition();
+    recognition.start();
+    recognitionRunning = true;
+    log("Starting Chrome Speech Recognition using Chrome's configured microphone input.");
   } catch (error) {
-    await stopMicCapture();
-    wantedListening = false;
-    setStatus("loopStatus", "Could not start Vosk microphone recognition: " + error.message);
-    setBadge("listenBadge", "Recognition error");
-    log("Vosk recognition start error: " + error.message);
-    enableControls();
+    recognitionRunning = false;
+    if (error.name === "InvalidStateError") return;
+    throw error;
   }
 }
 async function stopMicCapture() {
-  if (recognitionProcessor) {
-    recognitionProcessor.onaudioprocess = null;
-    try { recognitionProcessor.disconnect(); } catch {}
-    recognitionProcessor = null;
-  }
-  if (recognitionSource) { try { recognitionSource.disconnect(); } catch {} recognitionSource = null; }
-  if (recognitionMute) { try { recognitionMute.disconnect(); } catch {} recognitionMute = null; }
-  if (recognitionAudioContext) {
-    const context = recognitionAudioContext;
-    recognitionAudioContext = null;
-    try { await context.close(); } catch {}
+  recognitionPausedForSpeech = false;
+  recognitionRunning = false;
+  if (chromeRecognition) {
+    chromeRecognition.onend = null;
+    try { chromeRecognition.abort(); } catch {}
+    chromeRecognition = null;
   }
 }
 $("startListening").addEventListener("click", async () => {
@@ -929,9 +805,12 @@ $("startListening").addEventListener("click", async () => {
     if (!navigator.mediaDevices?.getUserMedia) {
       throw new Error("Microphone access is unavailable. Open this page over HTTPS in Chrome.");
     }
+    if (!window.SpeechRecognition && !window.webkitSpeechRecognition) {
+      throw new Error("Chrome Speech Recognition is unavailable. Please use the latest Google Chrome.");
+    }
 
-    // Keep this as the first awaited operation after the click. This ensures
-    // the browser permission prompt appears before model or audio setup work.
+    // Request permission and keep the input meter alive. The Web Speech API
+    // itself uses Chrome's configured microphone device.
     if (!micPermissionStream || micPermissionStream.getAudioTracks().every(track => track.readyState !== "live")) {
       const selectedMic = $("inputDevice")?.value;
       const baseConstraints = { echoCancellation: false, noiseSuppression: false, autoGainControl: false };
@@ -950,33 +829,23 @@ $("startListening").addEventListener("click", async () => {
 
     const track = micPermissionStream.getAudioTracks()[0];
     if (!track || track.readyState !== "live") throw new Error("Chrome returned no live microphone track.");
-    log("Microphone opened: " + (track.label || "input device") + ".");
-    await acquireVoskTabLock();
-    $("transcript").textContent = "Microphone connected — loading Vosk…";
-    setStatus("loopStatus", "Microphone connected. Loading speech recognition model now…");
-    setBadge("listenBadge", "Microphone connected", true);
-
-    // Monitoring is optional. Never let an AudioContext resume or device-list
-    // refresh prevent the actual speech recognizer from starting.
-    startMicMonitor(micPermissionStream).catch(error => log("Mic meter unavailable (recognition can still run): " + error.message));
+    log("Microphone permission granted: " + (track.label || "input device") + ".");
+    startMicMonitor(micPermissionStream).catch(error => log("Mic meter unavailable: " + error.message));
     refreshInputDevices().catch(error => log("Device list refresh skipped: " + error.message));
-
-    await loadVoskModel();
-    if (!wantedListening) return;
-
-    $("transcript").textContent = "Microphone ready — waiting for speech…";
-    setStatus("micInputStatus", "Microphone connected. Choose your Voicemeeter input above if you want to route that signal into Pocket Echo.");
-    await startMicCapture();
+    $("transcript").textContent = "Microphone ready — starting Chrome Speech Recognition…";
+    setStatus("loopStatus", "Starting Chrome's built-in speech recognition. An internet connection may be required.");
+    setStatus("micInputStatus", "Microphone permission is active. Chrome Speech Recognition uses the microphone selected in Chrome/Windows settings.");
+    startMicCapture();
   } catch (error) {
     wantedListening = false;
-    if (releaseVoskTabLock) releaseVoskTabLock();
+    await stopMicCapture();
     if (micPermissionStream) micPermissionStream.getTracks().forEach(track => track.stop());
     micPermissionStream = null;
     stopMicMonitor();
     setBadge("listenBadge", "Startup error");
     $("transcript").textContent = "Microphone startup failed.";
-    setStatus("loopStatus", "Could not start: " + error.name + ": " + error.message + ". If no Chrome permission popup appeared, click the site icon beside the address bar → Site settings → Microphone → Allow, then reload.");
-    log("Pocket Echo microphone startup error: " + error.name + ": " + error.message);
+    setStatus("loopStatus", "Could not start: " + error.name + ": " + error.message + ". Check Chrome site settings → Microphone → Allow.");
+    log("Pocket Echo Chrome recognition startup error: " + error.name + ": " + error.message);
     enableControls();
   }
 });
@@ -999,9 +868,8 @@ window.addEventListener("beforeunload", () => {
   if (micPermissionStream) micPermissionStream.getTracks().forEach(track => track.stop());
   stopMicMonitor();
   stopMicCapture();
-  if (recognizer) { try { recognizer.remove(); } catch {} }
-  if (voskModel) { try { voskModel.terminate(); } catch {} }
-  if (modelObjectUrl) URL.revokeObjectURL(modelObjectUrl);
+  if (chromeRecognition) { try { chromeRecognition.abort(); } catch {} }
+
   if (playbackPlayer) { try { playbackPlayer.destroy(); } catch {} }
   if (playbackContext && playbackContext.state !== "closed") { try { playbackContext.close(); } catch {} }
   if (tts) tts.destroy();
