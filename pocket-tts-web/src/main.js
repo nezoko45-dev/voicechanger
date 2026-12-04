@@ -669,6 +669,11 @@ async function speak(text, inputSpeechWindowMs = 0, inputWordTimings = []) {
 async function benchmarkPocketTTS() {
   if (!tts || !voiceRef || isSpeaking) return;
   const sentence = cleanText($("textInput").value) || "Hello there, this is a Pocket Echo speed test.";
+  const resumeListening = wantedListening;
+  if (resumeListening && chromeRecognition && recognitionRunning) {
+    recognitionPausedForSpeech = true;
+    try { chromeRecognition.stop(); } catch {}
+  }
   isSpeaking = true;
   $("benchmarkTTS").disabled = true;
   $("speakText").disabled = true;
@@ -739,6 +744,7 @@ async function benchmarkPocketTTS() {
     isSpeaking = false;
     enableControls();
     if (wantedListening) {
+      recognitionPausedForSpeech = false;
       setBadge("listenBadge", "Listening · Chrome", true);
       setStatus("loopStatus", "Benchmark and playback finished. Ready for your next phrase.");
       startMicCapture().catch(error => {
