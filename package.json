@@ -1,18 +1,39 @@
 {
   "name": "voicechanger-pocket-tts",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.1.0",
   "type": "module",
+  "main": "electron/main.cjs",
   "scripts": {
-    "dev": "vite --host 0.0.0.0",
-    "build": "vite build",
-    "preview": "vite preview"
+    "dev": "vite --host 127.0.0.1",
+    "build": "node scripts/copy-vosk-assets.mjs && vite build",
+    "preview": "vite preview",
+    "desktop": "npm run build && electron .",
+    "dist:win": "npm run build && electron-builder --win nsis"
   },
   "dependencies": {
+    "adm-zip": "^0.5.16",
     "pocket-tts-js": "0.1.0",
+    "tar": "^7.4.3",
+    "vosk-browser": "0.0.8",
     "vite": "^8.0.12"
   },
-  "engines": {
-    "node": ">=20.19.0"
-  }
+  "devDependencies": {
+    "electron": "^38.2.0",
+    "electron-builder": "^26.0.12"
+  },
+  "build": {
+    "appId": "dev.nezoko45.voicechanger",
+    "productName": "VoiceChanger",
+    "asar": true,
+    "files": ["dist/**/*", "electron/**/*", "node_modules/**/*", "package.json"],
+    "win": { "target": [{ "target": "nsis", "arch": ["x64"] }] },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true
+    }
+  },
+  "engines": { "node": ">=20.19.0" }
 }
