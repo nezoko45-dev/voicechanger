@@ -118,77 +118,27 @@ async function loadVoskModel() {
 }
 async function loadVoskModelInternal() {
   if (!window.Vosk?.createModel) throw new Error("Vosk browser engine did not load. Refresh the page and try again.");
+
+  // IMPORTANT: vosk-browser creates a Web Worker and resolves its model URL
+  // relative to that worker. Passing a blob: URL here can produce blob:null
+  // and leave createModel() stuck forever. Give the worker the real HTTPS URL.
   const modelUrl = "https://huggingface.co/pwndl11/vosk-model-small-en-us-0.15/resolve/main/model.tar.gz?download=true";
-  const cacheKey = "pocket-echo-vosk-small-en-us-015";
-  let modelBlob = null;
+  progress("Starting Vosk model loader…", null);
+  setStatus("engineStatus", "Starting Vosk in its worker. The browser will cache the model download for later visits.");
+  log("Loading Vosk directly from its HTTPS model URL (avoids the blob-worker URL hang).");
+
+  let timeoutId;
   try {
-    const cached = await new Promise((resolve, reject) => {
-      const request = indexedDB.open("pocket-echo-model-cache", 1);
-      request.onupgradeneeded = () => request.result.createObjectStore("models");
-      request.onerror = () => reject(request.error);
-      request.onsuccess = () => {
-        const db = request.result, tx = db.transaction("models", "readonly");
-        const get = tx.objectStore("models").get(cacheKey);
-        get.onsuccess = () => { resolve(get.result || null); db.close(); };
-        get.onerror = () => { reject(get.error); db.close(); };
-      };
-    });
-    if (cached instanceof Blob && cached.size > 1000000) modelBlob = cached;
-  } catch (error) { log("Persistent model cache unavailable; downloading normally: " + error.message); }
-
-  if (!modelBlob) {
-    progress("Downloading Vosk English model…", 0);
-    setStatus("engineStatus", "Downloading Vosk small English model. First download is about 40 MB; keep this tab open.");
-    let response;
-    try {
-      response = await fetch(modelUrl, { cache: "force-cache", mode: "cors" });
-    } catch (networkError) {
-      throw new Error("Could not reach the Vosk model mirror. " + networkError.message + " Check the connection or try again; the model is hosted on Hugging Face now.");
-    }
-    if (!response.ok || !response.body) throw new Error("Vosk model mirror returned HTTP " + response.status + ".");
-    const total = Number(response.headers.get("content-length")) || 0;
-    const reader = response.body.getReader();
-    const chunks = [];
-    let loaded = 0;
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      chunks.push(value);
-      loaded += value.byteLength;
-      const pct = total ? loaded / total * 100 : null;
-      const mb = (loaded / 1048576).toFixed(1);
-      const totalText = total ? " / " + (total / 1048576).toFixed(1) + " MB" : " MB";
-      progress("Downloading Vosk: " + mb + totalText, pct);
-      setStatus("engineStatus", "Vosk model download: " + mb + totalText + ". This is a one-time download.");
-    }
-    if (loaded < 1000000) throw new Error("Vosk model download was incomplete (" + loaded + " bytes).");
-    modelBlob = new Blob(chunks, { type: "application/gzip" });
-    try {
-      const db = await new Promise((resolve, reject) => {
-        const request = indexedDB.open("pocket-echo-model-cache", 1);
-        request.onupgradeneeded = () => request.result.createObjectStore("models");
-        request.onerror = () => reject(request.error);
-        request.onsuccess = () => resolve(request.result);
-      });
-      await new Promise((resolve, reject) => {
-        const tx = db.transaction("models", "readwrite");
-        tx.objectStore("models").put(modelBlob, cacheKey);
-        tx.oncomplete = resolve; tx.onerror = () => reject(tx.error); tx.onabort = () => reject(tx.error);
-      });
-      db.close();
-      log("Vosk model saved in IndexedDB for future launches.");
-    } catch (error) { log("Could not save Vosk model cache: " + error.message); }
-  } else {
-    progress("Vosk model loaded from local cache", 100);
-    log("Using cached Vosk English model (" + (modelBlob.size / 1048576).toFixed(1) + " MB).");
+    const loadPromise = window.Vosk.createModel(modelUrl);
+    voskModel = await Promise.race([
+      loadPromise,
+      new Promise((_, reject) => {
+        timeoutId = setTimeout(() => reject(new Error("Vosk did not finish initializing within 120 seconds. Check the model download and worker requests, then reload.")), 120000);
+      })
+    ]);
+  } finally {
+    clearTimeout(timeoutId);
   }
-
-  modelObjectUrl = URL.createObjectURL(modelBlob);
-  progress("Initializing Vosk speech engine…", null);
-  voskModel = await window.Vosk.createModel(modelObjectUrl);
-  URL.revokeObjectURL(modelObjectUrl);
-  modelObjectUrl = null;
-  modelBlob = null;
   voskModel.setLogLevel(-1);
   recognizer = new voskModel.KaldiRecognizer(16000);
   recognizer.setWords(true);
