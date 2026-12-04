@@ -27,7 +27,7 @@ async function loadPocketTTS(){
     try{
       const hardwareThreads=navigator.hardwareConcurrency||4;
       const isolated=window.crossOriginIsolated===true;
-      const threadCap=4;
+      const threadCap=8;
       tts=new PocketTTS({language:"english_2026-04",quantized:true,voiceCloning:true,cache:true,maxThreads:threadCap});
       log("Pocket TTS initialized · INT8 quantization · WASM SIMD · "+(isolated?Math.min(hardwareThreads,threadCap):1)+" effective WASM thread(s) · "+hardwareThreads+" hardware thread(s) detected · cross-origin isolated: "+(isolated?"yes":"no")+".");
       await tts.load(info=>{
