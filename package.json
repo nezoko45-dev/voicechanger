@@ -9,7 +9,7 @@
     "build": "node scripts/copy-vosk-assets.mjs && vite build",
     "preview": "vite preview",
     "desktop": "npm run build && electron .",
-    "dist:win": "npm run build && electron-builder --win nsis"
+    "dist:win": "npm run build && electron-builder --win nsis --publish never"
   },
   "dependencies": {
     "adm-zip": "^0.5.16",
