@@ -179,8 +179,7 @@ function getChromeSpeechRecognition() {
       if (wantedListening && !isSpeaking && !recognitionPausedForSpeech) {
         setTimeout(() => {
           if (wantedListening && !isSpeaking && !recognitionPausedForSpeech) {
-            try { startMicCapture(); }
-            catch (error) { log("Chrome recognition restart failed: " + error.message); }
+            startMicCapture().catch(error => log("Chrome recognition restart failed: " + error.message));
           }
         }, 180);
       }
@@ -835,7 +834,7 @@ $("startListening").addEventListener("click", async () => {
     $("transcript").textContent = "Microphone ready — starting Chrome Speech Recognition…";
     setStatus("loopStatus", "Starting Chrome's built-in speech recognition. An internet connection may be required.");
     setStatus("micInputStatus", "Microphone permission is active. Chrome Speech Recognition uses the microphone selected in Chrome/Windows settings.");
-    startMicCapture();
+    await startMicCapture();
   } catch (error) {
     wantedListening = false;
     await stopMicCapture();
