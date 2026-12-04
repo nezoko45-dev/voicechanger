@@ -6,6 +6,7 @@ on:
     branches: [main]
     paths:
       - 'pocket-tts-web/**'
+      - 'voicechanger/**'
       - '.github/workflows/deploy-pages.yml'
 
 permissions:
@@ -38,15 +39,23 @@ jobs:
           npm install
           npm run build
 
+      - name: Build VoiceChanger
+        working-directory: voicechanger
+        run: |
+          npm install
+          npm run build
+
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5
 
       - name: Stage complete website
         run: |
           mkdir -p public
-          rsync -a --exclude='.git' --exclude='node_modules' --exclude='public' --exclude='pocket-tts-web/dist' ./ public/
+          rsync -a --exclude='.git' --exclude='node_modules' --exclude='public' --exclude='pocket-tts-web/dist' --exclude='voicechanger/dist' ./ public/
           mkdir -p public/pocket-tts-web
           cp -R pocket-tts-web/dist/. public/pocket-tts-web/
+          mkdir -p public/voicechanger
+          cp -R voicechanger/dist/. public/voicechanger/
 
       - name: Upload website
         uses: actions/upload-pages-artifact@v3
