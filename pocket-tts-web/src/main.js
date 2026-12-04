@@ -68,6 +68,7 @@ function enableControls() {
   $("recordVoice").disabled = !enginesReady;
   $("textInput").disabled = !voiceReady;
   $("speakText").disabled = !voiceReady;
+  if ($("benchmarkTTS")) $("benchmarkTTS").disabled = !voiceReady || isSpeaking;
   $("startListening").disabled = !voiceReady || wantedListening;
   $("stopListening").disabled = !wantedListening;
 }
@@ -757,13 +758,71 @@ async function speak(text, inputSpeechWindowMs = 0, inputWordTimings = []) {
     }
   }
 }
+async function benchmarkPocketTTS() {
+  if (!tts || !voiceRef || isSpeaking) return;
+  const sentence = cleanText($("textInput").value) || "Hello there, this is a Pocket Echo speed test.";
+  isSpeaking = true;
+  $("benchmarkTTS").disabled = true;
+  $("speakText").disabled = true;
+  $("startListening").disabled = true;
+  setBadge("listenBadge", "Benchmarking TTS…", true);
+  setStatus("benchmarkStatus", "Running one warm-up and three timed generations. Audio will NOT play.");
+  log("TTS benchmark started for: " + sentence);
+  const trials = [];
+  try {
+    for (let i = 0; i < 4; i++) {
+      const chunks = [];
+      const started = performance.now();
+      const metrics = await tts.generate(sentence, {
+        voice: voiceRef,
+        onChunk: audio => { if (audio?.length) chunks.push(audio); }
+      });
+      const wallMs = performance.now() - started;
+      const samples = chunks.reduce((sum, chunk) => sum + chunk.length, 0);
+      const audioSeconds = Number(metrics.audioDuration) || (tts.sampleRate ? samples / tts.sampleRate : 0);
+      const modelMs = Number(metrics.genTime) > 0 ? metrics.genTime * 1000 : null;
+      chunks.length = 0;
+      if (!samples) throw new Error("Pocket TTS returned no audio during benchmark run " + (i + 1) + ".");
+      trials.push({ wallMs, modelMs, audioSeconds, rtfx: Number(metrics.rtfx) || (audioSeconds > 0 ? audioSeconds / (wallMs / 1000) : 0) });
+      const label = i === 0 ? "Warm-up" : "Run " + i;
+      log(label + ": " + Math.round(wallMs) + " ms wall" + (modelMs ? " · " + Math.round(modelMs) + " ms model" : "") + " · " + audioSeconds.toFixed(2) + "s generated audio.");
+      setStatus("benchmarkStatus", label + " complete · " + Math.round(wallMs) + " ms. " + (i < 3 ? "Continuing…" : "Calculating results…"));
+    }
+    const measured = trials.slice(1);
+    const sortedWall = measured.map(x => x.wallMs).sort((a,b) => a-b);
+    const medianWall = sortedWall[1];
+    const avgWall = measured.reduce((sum,x) => sum + x.wallMs, 0) / measured.length;
+    const avgModel = measured.filter(x => x.modelMs != null);
+    const avgAudio = measured.reduce((sum,x) => sum + x.audioSeconds, 0) / measured.length;
+    const avgRtf = measured.reduce((sum,x) => sum + x.rtfx, 0) / measured.length;
+    const modelText = avgModel.length ? " · avg model time " + Math.round(avgModel.reduce((sum,x) => sum + x.modelMs, 0) / avgModel.length) + " ms" : "";
+    const result = "TTS benchmark · median " + Math.round(medianWall) + " ms · average " + Math.round(avgWall) + " ms wall" + modelText + " · " + avgAudio.toFixed(2) + "s audio · " + avgRtf.toFixed(2) + "x real-time. " + (medianWall <= 800 ? "Under the 800 ms target!" : Math.round(medianWall - 800) + " ms above the 800 ms target.");
+    setStatus("benchmarkStatus", result);
+    setStatus("latencyStatus", result);
+    log(result + " (warm-up excluded; three measured runs; generation only, no playback).");
+  } catch (error) {
+    setStatus("benchmarkStatus", "Benchmark failed: " + error.message);
+    log("TTS benchmark error: " + error.name + ": " + error.message);
+  } finally {
+    isSpeaking = false;
+    enableControls();
+    if (wantedListening) {
+      setBadge("listenBadge", "Listening · Vosk", true);
+      setStatus("loopStatus", "Benchmark finished. Ready for your next sentence.");
+    } else {
+      setBadge("listenBadge", "Stopped");
+    }
+  }
+}
+$("benchmarkTTS").addEventListener("click", benchmarkPocketTTS);
+
 $("speakText").addEventListener("click", async () => {
   try {
     await speak($("textInput").value);
   } catch (error) { setStatus("loopStatus", "Audio could not start: " + error.message); log("Audio player error: " + error.message); }
 });
 
-async async function startMicCapture() {
+async function startMicCapture() {
   if (!wantedListening || isSpeaking || recognitionProcessor) return;
   if (!voskModel || !recognizer) {
     setStatus("loopStatus", "Vosk is not loaded yet. Start Listening will load it automatically.");
@@ -809,7 +868,7 @@ async async function startMicCapture() {
     enableControls();
   }
 }
-async async function stopMicCapture() {
+async function stopMicCapture() {
   if (recognitionProcessor) {
     recognitionProcessor.onaudioprocess = null;
     try { recognitionProcessor.disconnect(); } catch {}
