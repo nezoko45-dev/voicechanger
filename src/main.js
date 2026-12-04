@@ -1,4 +1,5 @@
-let ttsModule=null,tts=null,voiceRef=null,voskModel=null,recognizer=null,browserRecognition=null,recognitionMode=null;
+import { PocketTTS, StreamingPlayer } from "pocket-tts-js";
+let tts=null,ttsPlayer=null,voiceRef=null,voskModel=null,recognizer=null,browserRecognition=null,recognitionMode=null;
 let mediaStream=null,audioContext=null,sourceNode=null,recognizerNode=null,silentGain=null;
 let listening=false,speaking=false,browserPaused=false,inputPaused=false,playerUrl=null;
 let modelLoadPromise=null,ttsLoadPromise=null;
@@ -24,9 +25,7 @@ async function loadPocketTTS(){
     $("loadEngine").disabled=true;
     status("engineStatus","Loading Pocket TTS package and model…");
     try{
-      ttsModule=await import("pocket-tts-js");
-      if(typeof ttsModule.PocketTTS!=="function")throw new Error("PocketTTS export is missing from pocket-tts-js.");
-      tts=new ttsModule.PocketTTS({language:"english_2026-04",quantized:true,voiceCloning:true,cache:true,maxThreads:1});
+      tts=new PocketTTS({language:"english_2026-04",quantized:true,voiceCloning:true,cache:true,maxThreads:1});
       log("Pocket TTS initialized · INT8 quantization · WASM SIMD · single worker thread.");
       await tts.load(info=>{
         if(info?.type==="progress"&&info.total){
@@ -35,8 +34,9 @@ async function loadPocketTTS(){
           status("engineStatus",(info.label||"Loading model")+" · "+percent+"%");
         }else if(info?.status)status("engineStatus",info.status);
       });
+      ttsPlayer=new StreamingPlayer({sampleRate:tts.sampleRate});
       badge("engineBadge","Ready",true);
-      status("engineStatus","Pocket TTS model loaded. Choose a WAV voice sample.");
+      status("engineStatus","Pocket TTS model loaded. Choose a WAV voice sample, then start the microphone to enable live audio playback.");
       $("progressFill").style.width="100%";
       log("Pocket TTS model loaded successfully.");
     }catch(error){
@@ -194,6 +194,7 @@ async function handleRecognizedPhrase(rawText){
 
 async function startListening(){
   if(listening)return;
+  if(ttsPlayer){try{await ttsPlayer.resume()}catch(error){log("Audio output unlock failed: "+error.message)}}
   if(browserRecognition){
     try{
       listening=true;browserPaused=false;
@@ -275,11 +276,16 @@ async function speak(text){
   const started=performance.now(),chunks=[];
   let firstChunk=0;
   try{
-    const metrics=await tts.generate(sentence,{voice:voiceRef,onChunk:audio=>{
+    if(!ttsPlayer)throw new Error("Audio output is not initialized. Load Pocket TTS again.");
+    await ttsPlayer.resume();
+    ttsPlayer.reset?.();
+    const metrics=await tts.generate(sentence,{voice:voiceRef,onChunk:(audio,meta)=>{
       if(!audio?.length)return;
       if(!firstChunk)firstChunk=performance.now();
       chunks.push(new Float32Array(audio));
+      ttsPlayer.play(audio,meta);
     }});
+    ttsPlayer.flush();
     const samples=chunks.reduce((total,chunk)=>total+chunk.length,0);
     if(!samples)throw new Error("Pocket TTS returned no audio chunks.");
     if(!Number.isFinite(tts.sampleRate)||tts.sampleRate<=0)throw new Error("Pocket TTS did not report a valid audio sample rate.");
@@ -287,19 +293,12 @@ async function speak(text){
     for(const chunk of chunks){audio.set(chunk,offset);offset+=chunk.length;}
     if(playerUrl)URL.revokeObjectURL(playerUrl);
     playerUrl=URL.createObjectURL(wavBlob(audio,tts.sampleRate));
-    const player=$("player");
-    player.src=playerUrl;
-    const playbackFinished=new Promise(resolve=>{
-      player.onended=resolve;
-      player.onerror=resolve;
-    });
-    await player.play();
-    await playbackFinished;
+    $("player").src=playerUrl;
     const modelMs=Math.round((metrics?.genTime||0)*1000);
     const firstMs=firstChunk?Math.round(firstChunk-started):Math.round(performance.now()-started);
     status("latencyStatus","First generated audio: "+firstMs+" ms · model synthesis: "+(modelMs||"n/a")+" ms · audio duration: "+(audio.length/tts.sampleRate).toFixed(2)+" s.");
-    status("loopStatus","Pocket TTS finished speaking the complete recognized phrase.");
-    log("Pocket TTS generated "+sentence.length+" characters · "+samples+" samples · "+modelMs+" ms model time.");
+    status("loopStatus","Pocket TTS streamed the complete recognized phrase to the audio output.");
+    log("Pocket TTS generated and streamed "+sentence.length+" characters · "+samples+" samples · "+modelMs+" ms model time.");
   }finally{
     speaking=false;updateButtons();
     if(shouldResume)resumeAudioInput();
@@ -325,6 +324,7 @@ window.addEventListener("beforeunload",()=>{
   try{audioContext?.close()}catch{}
   try{voskModel?.terminate?.()}catch{}
   if(playerUrl)URL.revokeObjectURL(playerUrl);
+  try{ttsPlayer?.stop?.()}catch{}
   try{tts?.destroy?.()}catch{}
 });
 log("VoiceChanger ready · Vosk offline dictation + Pocket TTS voice cloning.");
