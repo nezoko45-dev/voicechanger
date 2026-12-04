@@ -575,8 +575,10 @@ async function ensureStreamingOutput() {
   playbackPlayer = new pocketTTSModule.StreamingPlayer({
     sampleRate: tts.sampleRate,
     audioContext: playbackContext,
-    primeSeconds: 0.45,
-    leadSeconds: 0.06,
+    // Begin playback as soon as the first generated audio chunk arrives.
+    // The model's first chunk is larger than 5 ms; this is the player's startup threshold.
+    primeSeconds: 0.005,
+    leadSeconds: 0.01,
     onUnderrun: (info) => {
       log("Audio stream underrun #" + info.count + " (" + info.gapSeconds.toFixed(3) + "s).");
       setStatus("latencyStatus", "Audio underrun detected · " + info.count + ". Increasing buffer may help.");
@@ -622,83 +624,65 @@ async function speak(text, inputSpeechWindowMs = 0, inputWordTimings = []) {
   const shouldResume = wantedListening;
   isSpeaking = true;
   if (liveMicStream) stopLiveMicPlayback();
-  // Keep the microphone capture graph alive during TTS playback.
-  // The Vosk callback ignores input while isSpeaking is true, so this avoids
-  // closing and recreating the 16 kHz AudioContext for every reply.
 
   $("speakText").disabled = true;
   $("startListening").disabled = true;
-  setBadge("listenBadge", "Generating full sentence…", true);
-  setStatus("loopStatus", "Pocket TTS is generating the complete sentence before playback…");
+  setBadge("listenBadge", "Streaming generated audio…", true);
+  setStatus("loopStatus", "Generating the sentence and starting playback on the first audio chunk (5 ms player threshold)…");
 
-  const audioElement = $("audioPlayer");
   const startedAt = performance.now();
   let metrics = null;
-  const sentenceChunks = [];
+  let firstChunkAt = 0;
+  let chunkCount = 0;
+  let streamAudioSeconds = 0;
 
   try {
     await ensureStreamingOutput();
-    // Collect every generated chunk. Nothing is played until generation is complete.
+    playbackPlayer.reset();
+
+    // Pocket TTS emits real-time chunks from its worker. Feed each chunk directly
+    // into the gapless player instead of collecting the whole sentence first.
     metrics = await tts.generate(sentence, {
       voice: voiceRef,
-      onChunk: (audio) => {
-        if (audio && audio.length) sentenceChunks.push(audio);
+      onChunk: (audio, meta) => {
+        if (!audio?.length) return;
+        if (!firstChunkAt) {
+          firstChunkAt = performance.now();
+          setBadge("listenBadge", "Playing · streaming TTS", true);
+          setStatus("loopStatus", "First generated audio arrived. Playing while Pocket TTS continues synthesizing…");
+          log("First audio chunk reached playback after " + Math.round(firstChunkAt - startedAt) + " ms.");
+        }
+        chunkCount++;
+        streamAudioSeconds += audio.length / tts.sampleRate;
+        playbackPlayer.play(audio, meta);
       }
     });
 
-    if (!sentenceChunks.length) throw new Error("Pocket TTS finished without producing audio.");
+    if (!chunkCount) throw new Error("Pocket TTS finished without producing audio chunks.");
+    playbackPlayer.flush();
 
-    const totalSamples = sentenceChunks.reduce((sum, chunk) => sum + chunk.length, 0);
-    let completeSentenceAudio = new Float32Array(totalSamples);
-    let offset = 0;
-    for (const chunk of sentenceChunks) {
-      completeSentenceAudio.set(chunk, offset);
-      offset += chunk.length;
-    }
-    // Drop chunk references immediately after assembly; avoid retaining two copies.
-    sentenceChunks.length = 0;
-
-    const audioDuration = metrics.audioDuration || totalSamples / tts.sampleRate;
-    const alignment = alignGeneratedAudioToInputWords(completeSentenceAudio, inputWordTimings, sentence, tts.sampleRate);
-    let playbackAudio = alignment.audio;
-    if (playbackAudio !== completeSentenceAudio) completeSentenceAudio = null;
-    // No pitch or speed matching: samples remain at Pocket TTS's native rate.
-    playbackPlayer.stop();
-    const outputBuffer = playbackContext.createBuffer(1, playbackAudio.length, tts.sampleRate);
-    outputBuffer.copyToChannel(playbackAudio, 0);
-    playbackAudio = null;
-    completeSentenceAudio = null;
-    const sentenceSource = playbackContext.createBufferSource();
-    sentenceSource.buffer = outputBuffer;
-    sentenceSource.connect(playbackDestination);
-    setBadge("listenBadge", "Playing complete sentence…", true);
-    setStatus("loopStatus", alignment.alignedWords
-      ? "Sentence generated. Preserving Pocket TTS pitch and matching microphone pauses across " + alignment.alignedWords + " words…"
-      : "Sentence generated. Playing with original Pocket TTS pitch and timing…");
-    await new Promise((resolve, reject) => {
-      sentenceSource.onended = resolve;
-      try { sentenceSource.start(); } catch (error) { reject(error); }
-    });
+    // Keep Vosk's speaking guard active until the final scheduled chunk has
+    // played, so microphone leakage from the speakers is not transcribed.
+    const scheduledEnd = Number(playbackPlayer._nextStartTime) || playbackContext.currentTime;
+    const remainingMs = Math.max(0, (scheduledEnd - playbackContext.currentTime) * 1000);
+    if (remainingMs > 0) await new Promise(resolve => setTimeout(resolve, remainingMs + 20));
 
     const wallMs = Math.round(performance.now() - startedAt);
+    const firstAudioMs = Math.round(firstChunkAt - startedAt);
     const synthesisMs = Math.round((metrics.genTime || 0) * 1000);
+    const audioDuration = Number(metrics.audioDuration) || streamAudioSeconds;
     const rtf = metrics.rtfx ? metrics.rtfx.toFixed(2) : (audioDuration > 0 && synthesisMs > 0 ? (audioDuration / (synthesisMs / 1000)).toFixed(2) : "—");
-    const paceLabel = alignment.alignedWords
-      ? alignment.alignedWords + " input word boundaries aligned · " + alignment.sourceSpanMs + " ms source span"
-      : "original Pocket TTS pitch and timing · word timings unavailable";
-    setStatus("latencyStatus", "Pocket TTS synthesis · " + synthesisMs + " ms model time · " + wallMs + " ms total · " + audioDuration.toFixed(1) + "s audio · " + rtf + "x real-time · " + paceLabel);
-    setStatus("loopStatus", "Finished playing the complete sentence. Ready for the next phrase.");
-    log("Pocket TTS generated audio combined into ONE playback buffer (" + audioDuration.toFixed(1) + "s). Pause alignment: " + alignment.alignedWords + " words; source span " + alignment.sourceSpanMs + " ms; pitch and playback speed unchanged.");
+    setStatus("latencyStatus", "Pocket TTS streaming · first audio " + firstAudioMs + " ms · " + synthesisMs + " ms model time · " + wallMs + " ms total · " + audioDuration.toFixed(2) + "s audio · " + rtf + "x real-time · " + chunkCount + " chunks");
+    setStatus("loopStatus", "Finished streaming and playing the sentence. Ready for the next phrase.");
+    log("Pocket TTS streamed " + chunkCount + " audio chunks directly to playback. First chunk: " + firstAudioMs + " ms; startup buffer threshold: 5 ms; original pitch and sample rate preserved.");
   } catch (error) {
-    setStatus("loopStatus", "Full-sentence playback failed: " + error.message);
-    log("TTS full-sentence error: " + error.name + ": " + error.message);
+    setStatus("loopStatus", "Streaming playback failed: " + error.message);
+    log("TTS streaming error: " + error.name + ": " + error.message);
     throw error;
   } finally {
     isSpeaking = false;
     $("speakText").disabled = false;
     if (shouldResume && wantedListening) {
-      // Recognition is already running; it resumes accepting audio as soon as
-      // isSpeaking becomes false.
       setBadge("listenBadge", "Listening · Vosk", true);
       setStatus("loopStatus", "Ready for your next sentence.");
       enableControls();
