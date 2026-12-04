@@ -151,7 +151,7 @@ async function loadVoskModelInternal() {
   // Use Model directly rather than createModel(). In vosk-browser 0.0.8,
   // createModel() listens only for the "load" event; worker "error" events
   // never reject its promise, which can leave the UI stuck on Loading Vosk.
-  const modelUrl = "https://huggingface.co/pwndl11/vosk-model-small-en-us-0.15/resolve/main/model.tar.gz";
+  const modelUrl = "https://fiddle-app.github.io/voice-models/vosk-model-small-en-us-0.15.tar.gz";
   progress("Starting Vosk model loader…", null);
   setStatus("engineStatus", "Starting Vosk worker. Download and model setup can take a moment.");
   setStatus("loopStatus", "Vosk worker started. Waiting for download / initialization…");
