@@ -188,7 +188,14 @@ async function startListening(){
   badge("micBadge","Starting…",true);
   status("loopStatus","Starting Google Speech Recognition…");
   updateButtons();
-  scheduleRecognitionStart(0);
+  // Start directly inside the button gesture so Chrome can grant mic permission.
+  try{
+    browserRecognition.start();
+    log("Google recognition start requested directly from the Start button.");
+  }catch(error){
+    log("Initial recognition start failed: "+error.message+"; retrying.");
+    scheduleRecognitionStart(500);
+  }
 }
 function pauseAudioInput(){
   if(browserPaused)return;
