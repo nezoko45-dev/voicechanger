@@ -12,7 +12,7 @@
 <body>
   <main class="app">
     <header class="top"><div class="logo">VC</div><div><p class="kicker">MICROPHONE → VOICE CLONE</p><h1>VoiceChanger</h1></div><span class="privacy">LOCAL VOICE PROCESSING</span></header>
-    <section class="intro"><p class="kicker">LOCAL VOSK DICTATION · POCKET TTS</p><h2>Speak naturally.<br><span>Hear your cloned voice.</span></h2><p>Vosk transcribes your microphone locally, and Pocket TTS generates the recognized words using your selected WAV voice sample. Add custom word corrections to preserve spellings Vosk commonly mishears.</p></section>
+    <section class="intro"><p class="kicker">LOCAL VOSK DICTATION · POCKET TTS</p><h2>Speak naturally.<br><span>Hear your cloned voice.</span></h2><p>Vosk transcribes your microphone locally, and Pocket TTS generates the recognized words using your selected WAV voice sample. Automatic English spell correction helps clean up misspelled words in Vosk transcripts.</p></section>
     <section class="panel">
       <div class="heading"><div><p class="kicker">01 / MODEL</p><h3>Pocket TTS engine</h3></div><span id="engineBadge" class="badge">Not loaded</span></div>
       <button id="loadEngine" class="primary">Load Pocket TTS</button>
@@ -32,11 +32,9 @@
       <p id="recognitionStatus" class="status">Vosk will load when you start the microphone.</p>
     </section>
     <section class="panel">
-      <div class="heading"><div><p class="kicker">04 / WORD CORRECTIONS</p><h3>Custom transcription corrections</h3></div></div>
-      <p class="muted">One correction per line. Format: words Vosk hears =&gt; words you intended. Matching is case-insensitive and applies to finalized phrases.</p>
-      <textarea id="correctionRules" rows="4" placeholder="dammit => damnit"></textarea>
-      <div class="controls"><button id="saveCorrections" class="secondary">Save corrections</button></div>
-      <p id="correctionStatus" class="status">Add corrections to customize your transcript.</p>
+      <div class="heading"><div><p class="kicker">04 / AUTOMATIC CORRECTION</p><h3>English spell checker</h3></div><span class="badge">Automatic</span></div>
+      <p class="muted">Vosk's finalized transcript is checked against an English dictionary. Clear misspellings are corrected automatically; valid alternative spellings and names are left alone.</p>
+      <p id="correctionStatus" class="status">The spell checker loads with the Vosk model.</p>
     </section>
     <section class="panel">
       <div class="heading"><div><p class="kicker">05 / LIVE VOICE LOOP</p><h3>Microphone dictation</h3></div><span id="micBadge" class="badge">Stopped</span></div>
@@ -52,6 +50,6 @@
     <details class="panel"><summary>Diagnostics</summary><pre id="log">VoiceChanger starting.</pre></details>
     <footer>Vosk and Pocket TTS run in this browser. Dictation audio is processed locally after the model download.</footer>
   </main>
-  <script type="module" src="./src/main.js?v=vosk-corrections-1"></script>
+  <script type="module" src="./src/main.js?v=automatic-spellcheck-1"></script>
 </body>
 </html>
