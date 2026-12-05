@@ -1,7 +1,7 @@
 import { PocketTTS } from "pocket-tts-js";
 let tts=null,voiceRef=null,browserRecognition=null;
 let recognitionRestartTimer=null,recognitionRestartDelay=500;
-let listening=false,speaking=false,browserPaused=false,playerUrl=null,microphoneStream=null,micCheckPromise=null;
+let listening=false,speaking=false,browserPaused=false,playerUrl=null;
 let ttsLoadPromise=null,lastSpeechTiming=null;
 const $=id=>document.getElementById(id);
 const log=message=>{$("log").textContent+="\n"+message;$("log").scrollTop=$("log").scrollHeight};
@@ -118,10 +118,6 @@ function enableChromeDictation(){
   browserRecognition=new SpeechRecognition();
   browserRecognition.lang="en-US";browserRecognition.continuous=true;browserRecognition.interimResults=true;browserRecognition.maxAlternatives=1;
   browserRecognition.onstart=()=>{
-    // Chrome's SpeechRecognition now owns the input; release the short
-    // getUserMedia permission-check stream to avoid opening the device twice.
-    microphoneStream?.getTracks?.().forEach(track=>track.stop());
-    microphoneStream=null;
     recognitionRestartDelay=500;
     badge("micBadge","Listening",true);
     status("loopStatus","Google Speech Recognition is listening. Speak naturally.");
@@ -132,7 +128,7 @@ function enableChromeDictation(){
     for(let i=event.resultIndex;i<event.results.length;i++){
       const result=event.results[i],phrase=clean(result[0]?.transcript||"");
       if(result.isFinal&&phrase){log("Final recognition result: "+phrase);void handleRecognizedPhrase(phrase);}
-      else if(phrase)interim+=phrase+" ";
+      else if(phrase){interim+=phrase+" ";log("Interim recognition result: "+phrase);}
     }
     $("liveInterim").textContent=clean(interim)?("Hearing: "+clean(interim)):"";
   };
@@ -185,56 +181,29 @@ async function handleRecognizedPhrase(rawText){
     status("loopStatus","Dictation received. Load Pocket TTS and clone a WAV to hear the cloned voice.");
   }
 }
-async function openBrowserMicrophone(){
-  if(microphoneStream?.getAudioTracks().some(track=>track.readyState==="live"))return microphoneStream;
-  if(!navigator.mediaDevices?.getUserMedia)throw new Error("Microphone access is unavailable. Open VoiceChanger in Chrome on its HTTPS GitHub Pages address.");
-  if(micCheckPromise)return micCheckPromise;
-  micCheckPromise=navigator.mediaDevices.getUserMedia({audio:true}).then(stream=>{
-    microphoneStream=stream;
-    const track=stream.getAudioTracks()[0];
-    if(!track)throw new Error("Chrome opened the microphone but returned no audio track.");
-    const settings=track.getSettings?.()||{};
-    log("Browser microphone opened: "+(track.label||"default input")+
-      (settings.sampleRate?" · "+settings.sampleRate+" Hz":"")+
-      (settings.channelCount?" · "+settings.channelCount+" channel(s)":"")+".");
-    status("loopStatus","Microphone access granted ("+(track.label||"default input")+"). Starting Google recognition…");
-    return stream;
-  }).catch(error=>{
-    const name=error?.name||"MicrophoneError";
-    const messages={
-      NotAllowedError:"Chrome blocked microphone permission. Click the site icon beside the address bar → Site settings → Microphone → Allow, then reload.",
-      NotFoundError:"Chrome cannot find a microphone. Connect or enable your microphone in Windows Sound settings.",
-      NotReadableError:"The microphone is busy or unavailable. Close other apps using it, then try again.",
-      OverconstrainedError:"The selected microphone does not support the requested settings."
-    };
-    throw new Error(messages[name]||("Could not open microphone: "+(error.message||name)));
-  }).finally(()=>{micCheckPromise=null});
-  return micCheckPromise;
-}
-async function startListening(){
+function startListening(){
   if(listening||!browserRecognition)return;
   listening=true;browserPaused=false;recognitionRestartDelay=500;
   clearTimeout(recognitionRestartTimer);
-  badge("micBadge","Opening mic…",true);
-  status("loopStatus","Requesting microphone access from Chrome…");
+  badge("micBadge","Starting recognition…",true);
+  status("loopStatus","Starting Chrome speech recognition directly from your button click…");
   updateButtons();
+  // IMPORTANT: call start() synchronously inside the user's click gesture.
+  // Awaiting getUserMedia first can consume Chrome's transient user activation,
+  // leaving SpeechRecognition started-looking but unable to deliver results.
   try{
-    // Explicitly acquire a real browser microphone stream first; recognition can
-    // otherwise fail silently when site permission or the input device is blocked.
-    await openBrowserMicrophone();
-    try{
-      browserRecognition.start();
-      log("Google recognition start requested after browser microphone access was confirmed.");
-    }catch(error){
-      log("Initial recognition start failed: "+error.message+"; retrying.");
-      scheduleRecognitionStart(700);
-    }
+    browserRecognition.start();
+    log("Google recognition start() called synchronously from Start microphone click.");
   }catch(error){
-    listening=false;browserPaused=true;
-    badge("micBadge","Mic blocked");
-    status("loopStatus",error.message);
-    log("Microphone access error: "+(error.stack||error));
-    updateButtons();
+    log("Initial recognition start failed: "+error.name+" · "+error.message);
+    if(error.name==="NotAllowedError"){
+      listening=false;browserPaused=true;
+      badge("micBadge","Permission blocked");
+      status("loopStatus","Chrome denied speech recognition. Allow Microphone for this HTTPS site in Chrome Site settings, then reload.");
+      updateButtons();
+      return;
+    }
+    scheduleRecognitionStart(700);
   }
 }
 function pauseAudioInput(){
@@ -359,7 +328,6 @@ window.addEventListener("beforeunload",()=>{
   listening=false;browserPaused=true;try{browserRecognition?.abort()}catch{}
   clearTimeout(recognitionRestartTimer);
   if(playerUrl)URL.revokeObjectURL(playerUrl);
-  microphoneStream?.getTracks?.().forEach(track=>track.stop());
   try{tts?.destroy?.()}catch{}
 });
 log("VoiceChanger ready · GitHub Pages build · Google/Chrome Speech Recognition + Pocket TTS voice cloning.");
