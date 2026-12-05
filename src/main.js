@@ -136,7 +136,7 @@ function readCorrectionList(key,fallback=[]){
  }catch{}
  return fallback;
 }
-let correctionMemory=readCorrectionList(CORRECTION_MEMORY_KEY,[{from:"que",to:"cute"}]);
+let correctionMemory=readCorrectionList(CORRECTION_MEMORY_KEY);
 let phraseCorrectionMemory=readCorrectionList(PHRASE_MEMORY_KEY);
 function preserveCase(source,target){
  if(source===source.toUpperCase())return target.toUpperCase();
