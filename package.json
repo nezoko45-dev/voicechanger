@@ -10,8 +10,9 @@
   },
   "dependencies": {
     "pocket-tts-js": "0.1.0",
-    "vosk-browser": "0.0.8",
     "vite": "^8.0.12"
   },
-  "engines": { "node": ">=20.19.0" }
+  "engines": {
+    "node": ">=20.19.0"
+  }
 }
