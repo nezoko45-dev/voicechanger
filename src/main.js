@@ -169,13 +169,11 @@ function chooseRecognitionText(result){
  return clean(selected.text);
 }
 async function handleRecognizedPhrase(rawPhrase){
- if(correctionSaveTimer){clearTimeout(correctionSaveTimer);correctionSaveTimer=null;learnEditedTranscript();}
  const phrase=autoCorrectText(rawPhrase);
  if(!phrase)return;
  if(phrase!==rawPhrase)log("Automatic spelling correction: "+rawPhrase+" → "+phrase);
  const existing=clean($("transcript").value);
  $("transcript").value=existing?existing+" "+phrase:phrase;
- generatedTranscriptSnapshot=$("transcript").value;
  updateButtons();
  if(tts&&voiceRef&&!speaking){
   try{await speak(phrase);}catch(error){status("loopStatus","Pocket TTS failed: "+error.message);log("Speech output error: "+(error.stack||error));}
@@ -209,10 +207,11 @@ async function loadVoskModel(){
     if(model.ready===true)finish();
     timeout=setTimeout(()=>finish(new Error("Vosk model loading timed out after 120 seconds. Check the connection and reload.")),120000);
    });
-   voskModel=model;voskModel.setLogLevel(-1);voskRecognizer=new voskModel.KaldiRecognizer(16000);voskRecognizer.setWords(true);\n   if(typeof voskRecognizer.setMaxAlternatives==="function"){voskRecognizer.setMaxAlternatives(5);log("Vosk N-best recognition enabled · up to 5 transcript alternatives.");}else{log("This Vosk build does not expose N-best alternatives; dictionary correction remains enabled.");}
+   voskModel=model;voskModel.setLogLevel(-1);voskRecognizer=new voskModel.KaldiRecognizer(16000);voskRecognizer.setWords(true);
+   if(typeof voskRecognizer.setMaxAlternatives==="function"){voskRecognizer.setMaxAlternatives(5);log("Vosk N-best recognition enabled · up to 5 transcript alternatives.");}else{log("This Vosk build does not expose N-best alternatives; dictionary correction remains enabled.");}
    voskRecognizer.on("partialresult",message=>{if(!listening||speaking)return;const partial=clean(message.result?.partial||"");$("liveInterim").textContent=partial?"Hearing: "+autoCorrectText(partial):"";});
    voskRecognizer.on("result",message=>{
-    if(!listening||speaking)return;const raw=clean(message.result?.text||"");$("liveInterim").textContent="";
+    if(!listening||speaking)return;const raw=chooseRecognitionText(message.result||{});$("liveInterim").textContent="";
     if(raw)void handleRecognizedPhrase(raw);
    });
    try{await loadSpellingDictionary();}catch(error){status("correctionStatus","Spell correction unavailable: "+error.message);log("Auto-correct dictionary error: "+error.message);}
