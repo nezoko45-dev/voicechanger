@@ -118,6 +118,10 @@ function enableChromeDictation(){
   browserRecognition=new SpeechRecognition();
   browserRecognition.lang="en-US";browserRecognition.continuous=true;browserRecognition.interimResults=true;browserRecognition.maxAlternatives=1;
   browserRecognition.onstart=()=>{
+    // Chrome's SpeechRecognition now owns the input; release the short
+    // getUserMedia permission-check stream to avoid opening the device twice.
+    microphoneStream?.getTracks?.().forEach(track=>track.stop());
+    microphoneStream=null;
     recognitionRestartDelay=500;
     badge("micBadge","Listening",true);
     status("loopStatus","Google Speech Recognition is listening. Speak naturally.");
@@ -185,9 +189,7 @@ async function openBrowserMicrophone(){
   if(microphoneStream?.getAudioTracks().some(track=>track.readyState==="live"))return microphoneStream;
   if(!navigator.mediaDevices?.getUserMedia)throw new Error("Microphone access is unavailable. Open VoiceChanger in Chrome on its HTTPS GitHub Pages address.");
   if(micCheckPromise)return micCheckPromise;
-  micCheckPromise=navigator.mediaDevices.getUserMedia({audio:{
-    echoCancellation:false,noiseSuppression:false,autoGainControl:false
-  }}).then(stream=>{
+  micCheckPromise=navigator.mediaDevices.getUserMedia({audio:true}).then(stream=>{
     microphoneStream=stream;
     const track=stream.getAudioTracks()[0];
     if(!track)throw new Error("Chrome opened the microphone but returned no audio track.");
