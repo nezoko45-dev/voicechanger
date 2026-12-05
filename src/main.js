@@ -127,9 +127,29 @@ function editDistance(a,b){
  }
  return previous[b.length];
 }
-function autoCorrectText(text){
- if(!spellingDictionary)return clean(text);
+const CORRECTION_MEMORY_KEY="voicechanger-correction-memory-v1";
+function loadCorrectionMemory(){
+ try{
+  const saved=JSON.parse(localStorage.getItem(CORRECTION_MEMORY_KEY)||"null");
+  if(Array.isArray(saved))return saved.filter(item=>item&&typeof item.from==="string"&&typeof item.to==="string"&&item.from.trim()&&item.to.trim());
+ }catch{}
+ return [{from:"que",to:"cute"}];
+}
+let correctionMemory=loadCorrectionMemory();
+function applyPersonalCorrections(text){
  return String(text||"").replace(/[A-Za-z]+(?:['’][A-Za-z]+)?/g,word=>{
+  const rule=correctionMemory.find(item=>item.from.trim().toLowerCase()===word.toLowerCase());
+  if(!rule)return word;
+  const to=rule.to.trim();
+  if(word===word.toUpperCase())return to.toUpperCase();
+  if(word[0]===word[0].toUpperCase())return to[0].toUpperCase()+to.slice(1);
+  return to;
+ });
+}
+function autoCorrectText(text){
+ const personalized=applyPersonalCorrections(clean(text));
+ if(!spellingDictionary)return personalized;
+ return personalized.replace(/[A-Za-z]+(?:['’][A-Za-z]+)?/g,word=>{
   if(word.length<4||spellingDictionary.check(word))return word;
   if(word[0]===word[0].toUpperCase()&&word[0]!==word[0].toLowerCase())return word;
   const suggestion=spellingDictionary.suggest(word,3)[0];
