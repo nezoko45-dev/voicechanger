@@ -159,20 +159,36 @@ function applyPersonalCorrections(text){
   return rule?preserveCase(word,rule.to.trim()):word;
  });
 }
-function saveContextCorrection(){
- const from=clean($("heardCorrection").value),to=clean($("intendedCorrection").value);
- if(!from||!to){status("correctionStatus","Enter both the phrase Vosk heard and the phrase you intended.");return;}
- if(from.toLowerCase()===to.toLowerCase()){status("correctionStatus","Those phrases are identical; enter a different correction.");return;}
+let generatedTranscriptSnapshot="";
+let correctionSaveTimer=null;
+function learnEditedTranscript(){
+ const before=generatedTranscriptSnapshot.trim(),after=clean($("transcript").value);
+ if(!before||!after||before===after){generatedTranscriptSnapshot=after;return;}
+ const source=before.split(/\\s+/),target=after.split(/\\s+/);
+ let prefix=0;
+ while(prefix<source.length&&prefix<target.length&&source[prefix].toLowerCase()===target[prefix].toLowerCase())prefix++;
+ let suffix=0;
+ while(suffix<source.length-prefix&&suffix<target.length-prefix&&source[source.length-1-suffix].toLowerCase()===target[target.length-1-suffix].toLowerCase())suffix++;
+ const context=2;
+ const fromStart=Math.max(0,prefix-context),toStart=Math.max(0,prefix-context);
+ const fromEnd=Math.min(source.length,source.length-suffix+context);
+ const toEnd=Math.min(target.length,target.length-suffix+context);
+ const from=source.slice(fromStart,fromEnd).join(" "),to=target.slice(toStart,toEnd).join(" ");
+ generatedTranscriptSnapshot=after;
+ if(!from||!to||from.toLowerCase()===to.toLowerCase())return;
  const existing=phraseCorrectionMemory.findIndex(item=>item.from.toLowerCase()===from.toLowerCase());
  if(existing>=0)phraseCorrectionMemory[existing]={from,to};else phraseCorrectionMemory.push({from,to});
  phraseCorrectionMemory=phraseCorrectionMemory.slice(-500);
- try{localStorage.setItem(PHRASE_MEMORY_KEY,JSON.stringify(phraseCorrectionMemory));}
- catch(error){status("correctionStatus","Could not save this correction in browser storage: "+error.message);return;}
- $("heardCorrection").value="";$("intendedCorrection").value="";
- status("correctionStatus",'Learned "'+from+'" → "'+to+'". This phrase-level correction will be applied to matching future dictation.');
- log('Learned context correction: "'+from+'" → "'+to+'".');
+ try{
+  localStorage.setItem(PHRASE_MEMORY_KEY,JSON.stringify(phraseCorrectionMemory));
+  status("correctionStatus",'Auto-learned your edit: "'+from+'" → "'+to+'". Saved in this browser.');
+  log('Automatically learned correction: "'+from+'" → "'+to+'".');
+ }catch(error){status("correctionStatus","Could not automatically save this correction: "+error.message);}
 }
-$("saveCorrection").addEventListener("click",saveContextCorrection);
+$("transcript").addEventListener("input",()=>{
+ clearTimeout(correctionSaveTimer);
+ correctionSaveTimer=setTimeout(learnEditedTranscript,700);
+});
 function autoCorrectText(text){
  const personalized=applyPersonalCorrections(applyContextCorrections(clean(text)));
  if(!spellingDictionary)return personalized;
@@ -193,6 +209,7 @@ async function handleRecognizedPhrase(rawPhrase){
  if(phrase!==rawPhrase)log("Auto-correct: "+rawPhrase+" → "+phrase);
  const existing=clean($("transcript").value);
  $("transcript").value=existing?existing+" "+phrase:phrase;
+ generatedTranscriptSnapshot=$("transcript").value;
  updateButtons();
  if(tts&&voiceRef&&!speaking){
   try{await speak(phrase);}catch(error){status("loopStatus","Pocket TTS failed: "+error.message);log("Speech output error: "+(error.stack||error));}
@@ -375,7 +392,7 @@ function wavBlob(samples,sampleRate){
 $("speakText").addEventListener("click",()=>speak($("transcript").value).catch(error=>{
   status("loopStatus","Pocket TTS failed: "+error.message);log("Speech output error: "+(error.stack||error));
 }));
-$("clearText").addEventListener("click",()=>{$("transcript").value="";lastSpeechTiming=null;updateButtons()});
+$("clearText").addEventListener("click",()=>{$("transcript").value="";generatedTranscriptSnapshot="";lastSpeechTiming=null;updateButtons()});
 window.addEventListener("beforeunload",()=>{
   listening=false;stopMicCapture();microphoneStream?.getTracks?.().forEach(track=>track.stop());microphoneStream=null;
   if(releaseVoskTabLock)releaseVoskTabLock();try{voskRecognizer?.remove?.();}catch{}try{voskModel?.terminate?.();}catch{}
