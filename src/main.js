@@ -1,9 +1,10 @@
 import { PocketTTS } from "pocket-tts-js";
+import Typo from "typo-js";
 let tts=null,voiceRef=null,voskModel=null,voskRecognizer=null;
 let listening=false,speaking=false,playerUrl=null,microphoneStream=null;
 let recognitionAudioContext=null,recognitionSource=null,recognitionProcessor=null,recognitionMute=null;
 let voskLoadPromise=null,voskTabLockHeld=false,releaseVoskTabLock=null;
-let ttsLoadPromise=null,lastSpeechTiming=null;
+let ttsLoadPromise=null,lastSpeechTiming=null,spellingDictionary=null,spellingLoadPromise=null;
 const $=id=>document.getElementById(id);
 const log=message=>{$("log").textContent+="\n"+message;$("log").scrollTop=$("log").scrollHeight};
 const status=(id,message)=>$(id).textContent=message;
@@ -95,35 +96,61 @@ async function cloneWav(){
 $("cloneVoice").addEventListener("click",cloneWav);
 
 const VOSK_MODEL_URL="https://fiddle-app.github.io/voice-models/vosk-model-small-en-us-0.15.tar.gz";
-const CORRECTIONS_KEY="voicechanger-vosk-corrections-v1";
-function readCorrections(){try{return JSON.parse(localStorage.getItem(CORRECTIONS_KEY)||"[]").filter(x=>x&&typeof x.from==="string"&&typeof x.to==="string"&&x.from.trim());}catch{return [];}}
-function parseCorrections(text){return String(text||"").split(/\r?\n/).map(line=>{const at=line.indexOf("=>");if(at<0)return null;const from=line.slice(0,at).trim(),to=line.slice(at+2).trim();return from&&to?{from,to}:null;}).filter(Boolean);}
-function applyCorrections(text){
- let result=String(text||"");
- for(const rule of readCorrections().sort((a,b)=>b.from.length-a.from.length)){
-  const escaped=rule.from.replace(/[.*+?^\${}()|[\]\\]/g,"\\$&");
-  result=result.replace(new RegExp("(^|\\b)"+escaped+"(?=\\b|$)","gi"),(match,prefix)=>{
-   const spoken=match.slice(prefix.length),first=spoken.charAt(0);
-   const replacement=(first&&first===first.toUpperCase()&&first!==first.toLowerCase())?rule.to.charAt(0).toUpperCase()+rule.to.slice(1):rule.to;
-   return prefix+replacement;
-  });
- }
- return clean(result);
+const SPELL_DICTIONARY_BASE="https://cdn.jsdelivr.net/npm/dictionary-en@4.0.0/";
+async function loadSpellingDictionary(){
+ if(spellingDictionary)return spellingDictionary;
+ if(spellingLoadPromise)return spellingLoadPromise;
+ spellingLoadPromise=(async()=>{
+  const [affResponse,dicResponse]=await Promise.all([
+   fetch(SPELL_DICTIONARY_BASE+"index.aff"),
+   fetch(SPELL_DICTIONARY_BASE+"index.dic")
+  ]);
+  if(!affResponse.ok||!dicResponse.ok)throw new Error("Could not download the English spelling dictionary.");
+  const [affData,wordsData]=await Promise.all([affResponse.text(),dicResponse.text()]);
+  spellingDictionary=new Typo("en_US",affData,wordsData);
+  if(!spellingDictionary.loaded)throw new Error("English spelling dictionary did not initialize.");
+  log("Automatic spell correction ready · English Hunspell dictionary loaded.");
+  status("correctionStatus","Automatic English spell correction is ready.");
+  return spellingDictionary;
+ })();
+ try{return await spellingLoadPromise;}finally{spellingLoadPromise=null;}
 }
-function initCorrectionEditor(){
- const editor=$("correctionRules");if(!editor)return;
- let rules=readCorrections();
- if(localStorage.getItem(CORRECTIONS_KEY)===null){
-  rules=[{from:"dammit",to:"damnit"}];
-  try{localStorage.setItem(CORRECTIONS_KEY,JSON.stringify(rules));}catch{}
+function editDistance(a,b){
+ const previous=Array.from({length:b.length+1},(_,i)=>i);
+ for(let i=1;i<=a.length;i++){
+  let diagonal=previous[0];previous[0]=i;
+  for(let j=1;j<=b.length;j++){
+   const above=previous[j],cost=a[i-1]===b[j-1]?0:1;
+   previous[j]=Math.min(previous[j]+1,previous[j-1]+1,diagonal+cost);
+   diagonal=above;
+  }
  }
- editor.value=rules.length?rules.map(x=>x.from+" => "+x.to).join("\n"):"";
- $("saveCorrections")?.addEventListener("click",()=>{
-  const parsed=parseCorrections(editor.value);
-  try{localStorage.setItem(CORRECTIONS_KEY,JSON.stringify(parsed));editor.value=parsed.map(x=>x.from+" => "+x.to).join("\n");status("correctionStatus","Saved "+parsed.length+" custom correction(s) on this device.");log("Saved "+parsed.length+" Vosk transcription correction(s).");}
-  catch(error){status("correctionStatus","Could not save corrections: "+error.message);}
+ return previous[b.length];
+}
+function autoCorrectText(text){
+ if(!spellingDictionary)return clean(text);
+ return String(text||"").replace(/[A-Za-z]+(?:['’][A-Za-z]+)?/g,word=>{
+  if(word.length<4||spellingDictionary.check(word))return word;
+  if(word[0]===word[0].toUpperCase()&&word[0]!==word[0].toLowerCase())return word;
+  const suggestion=spellingDictionary.suggest(word,3)[0];
+  if(!suggestion)return word;
+  const limit=word.length>=8?2:1;
+  if(editDistance(word.toLowerCase(),suggestion.toLowerCase())>limit)return word;
+  if(word===word.toUpperCase())return suggestion.toUpperCase();
+  if(word[0]===word[0].toUpperCase())return suggestion[0].toUpperCase()+suggestion.slice(1);
+  return suggestion;
  });
- status("correctionStatus",rules.length?"Loaded "+rules.length+" saved correction(s).":"Add corrections as: heard words => intended words");
+}
+async function handleRecognizedPhrase(rawPhrase){
+ const phrase=autoCorrectText(rawPhrase);
+ if(!phrase)return;
+ if(phrase!==rawPhrase)log("Auto-correct: "+rawPhrase+" → "+phrase);
+ const existing=clean($("transcript").value);
+ $("transcript").value=existing?existing+" "+phrase:phrase;
+ updateButtons();
+ if(tts&&voiceRef&&!speaking){
+  try{await speak(phrase);}catch(error){status("loopStatus","Pocket TTS failed: "+error.message);log("Speech output error: "+(error.stack||error));}
+ }
 }
 async function acquireVoskTabLock(){
  if(voskTabLockHeld)return;
@@ -154,11 +181,12 @@ async function loadVoskModel(){
     timeout=setTimeout(()=>finish(new Error("Vosk model loading timed out after 120 seconds. Check the connection and reload.")),120000);
    });
    voskModel=model;voskModel.setLogLevel(-1);voskRecognizer=new voskModel.KaldiRecognizer(16000);voskRecognizer.setWords(true);
-   voskRecognizer.on("partialresult",message=>{if(!listening||speaking)return;const partial=clean(message.result?.partial||"");$("liveInterim").textContent=partial?"Hearing: "+applyCorrections(partial):"";});
+   voskRecognizer.on("partialresult",message=>{if(!listening||speaking)return;const partial=clean(message.result?.partial||"");$("liveInterim").textContent=partial?"Hearing: "+autoCorrectText(partial):"";});
    voskRecognizer.on("result",message=>{
-    if(!listening||speaking)return;const raw=clean(message.result?.text||""),phrase=applyCorrections(raw);$("liveInterim").textContent="";
-    if(phrase){log("Vosk final: "+raw+" → "+phrase);void handleRecognizedPhrase(phrase);}
+    if(!listening||speaking)return;const raw=clean(message.result?.text||"");$("liveInterim").textContent="";
+    if(raw)void handleRecognizedPhrase(raw);
    });
+   try{await loadSpellingDictionary();}catch(error){status("correctionStatus","Spell correction unavailable: "+error.message);log("Auto-correct dictionary error: "+error.message);}
    badge("recognitionBadge","Vosk ready",true);status("recognitionStatus","Local Vosk model loaded. Dictation works offline after the first download.");log("Vosk model loaded; local recognizer initialized at 16 kHz.");
   }catch(error){try{model?.worker?.terminate();}catch{}voskModel=null;voskRecognizer=null;throw error;}
  })();
@@ -203,7 +231,7 @@ function pauseAudioInput(){}
 function resumeAudioInput(){}
 $("startMic").addEventListener("click",startListening);
 $("stopMic").addEventListener("click",stopListening);
-initCorrectionEditor();
+
 
 function stretchAudioWsola(input,targetLength,sampleRate){
   if(!input?.length||!targetLength||Math.abs(targetLength-input.length)<sampleRate*0.025)return input;
