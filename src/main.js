@@ -278,7 +278,9 @@ async function loadVoskModel(){
     if(!listening||speaking)return;const raw=chooseRecognitionText(message.result||{});
     if(raw)void handleRecognizedPhrase(raw);
    });
-   try{await loadSpellingDictionary();}catch(error){status("correctionStatus","Spell correction unavailable: "+error.message);log("Auto-correct dictionary error: "+error.message);}
+   const correctionLoads=await Promise.allSettled([loadSpellingDictionary(),loadContextModel()]);
+   if(correctionLoads[0].status==="rejected"){status("correctionStatus","English spelling correction unavailable: "+correctionLoads[0].reason.message);log("Auto-correct dictionary error: "+correctionLoads[0].reason.message);}
+   if(correctionLoads[1].status==="rejected"){status("correctionStatus","Context model unavailable; spelling correction and Vosk alternatives remain active.");log("Context model load error: "+correctionLoads[1].reason.message);}
    badge("recognitionBadge","Vosk ready",true);status("recognitionStatus","Local Vosk model loaded. Dictation works offline after the first download.");log("Vosk model loaded; local recognizer initialized at 16 kHz.");
   }catch(error){try{model?.worker?.terminate();}catch{}voskModel=null;voskRecognizer=null;throw error;}
  })();
