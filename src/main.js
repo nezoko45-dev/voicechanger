@@ -4,7 +4,7 @@ let tts=null,voiceRef=null,speechRecognition=null;
 let listening=false,speaking=false,playerUrl=null,microphoneStream=null;
 let finalizedTranscript="";
 let ttsLoadPromise=null,lastSpeechTiming=null,spellingDictionary=null,spellingLoadPromise=null;
-let recognitionRestartTimer=null,recognitionQueue=Promise.resolve();
+let recognitionRestartTimer=null,recognitionQueue=Promise.resolve(),edgeLocalRecognition=false;
 const $=id=>document.getElementById(id);
 const log=message=>{$("log").textContent+="\n"+message;$("log").scrollTop=$("log").scrollHeight};
 const status=(id,message)=>$(id).textContent=message;
@@ -173,21 +173,34 @@ async function handleRecognizedPhrase(rawPhrase){
 function edgeRecognitionConstructor(){
  return window.SpeechRecognition||window.webkitSpeechRecognition||null;
 }
-function startMicCapture(){
+async function startMicCapture(){
  const Recognition=edgeRecognitionConstructor();
  if(!Recognition)throw new Error("This browser does not support the Web Speech API. Open VoiceChanger in Microsoft Edge.");
  if(!/Edg\//.test(navigator.userAgent))throw new Error("Please open VoiceChanger in Microsoft Edge. Chrome cannot use Edge's recognition engine.");
+ edgeLocalRecognition=false;
+ if(typeof Recognition.available==="function"&&typeof Recognition.install==="function"){
+  try{
+   status("recognitionStatus","Checking whether Edge has its on-device English speech model…");
+   const availability=await Recognition.available({langs:["en-US"],processLocally:true});
+   if(availability==="available")edgeLocalRecognition=true;
+   else if(availability==="downloadable"||availability==="downloading"){
+    status("recognitionStatus","Installing Edge’s on-device English speech model…");
+    edgeLocalRecognition=await Recognition.install({langs:["en-US"],processLocally:true})===true;
+   }
+  }catch(error){log("Edge local model unavailable; using Edge online recognition: "+error.message);}
+ }
  speechRecognition=new Recognition();
  speechRecognition.lang="en-US";
+ if(edgeLocalRecognition)speechRecognition.processLocally=true;
  speechRecognition.continuous=true;
  speechRecognition.interimResults=true;
  speechRecognition.maxAlternatives=5;
  speechRecognition.onstart=()=>{
   badge("micBadge","Listening",true);
   badge("recognitionBadge","Edge ready",true);
-  status("recognitionStatus","Microsoft Edge speech recognition is active.");
+  status("recognitionStatus",edgeLocalRecognition?"Edge on-device speech recognition is active.":"Edge speech recognition is active (online service).");
   status("loopStatus","Edge is listening. Speak naturally; interim words appear as you talk.");
-  log("Microsoft Edge speech recognition started · en-US · continuous + interim results.");
+  log("Microsoft Edge speech recognition started · "+(edgeLocalRecognition?"on-device model":"Edge online service")+" · en-US · continuous + interim results.");
  };
  speechRecognition.onresult=event=>{
   if(!listening||speaking)return;
@@ -262,7 +275,7 @@ async function startListening(){
  try{
   await loadSpellingDictionary().catch(error=>log("Spelling dictionary unavailable; Edge transcript will be used as-is: "+error.message));
   if(!listening)return;
-  startMicCapture();
+  await startMicCapture();
  }catch(error){
   listening=false;stopMicCapture();
   badge("micBadge","Startup error");
