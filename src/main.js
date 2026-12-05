@@ -2,6 +2,7 @@ import { PocketTTS } from "pocket-tts-js";
 import Typo from "typo-js";
 let tts=null,voiceRef=null,voskModel=null,voskRecognizer=null;
 let listening=false,speaking=false,playerUrl=null,microphoneStream=null;
+let finalizedTranscript="";
 let recognitionAudioContext=null,recognitionSource=null,recognitionProcessor=null,recognitionMute=null;
 let voskLoadPromise=null,voskTabLockHeld=false,releaseVoskTabLock=null;
 let ttsLoadPromise=null,lastSpeechTiming=null,spellingDictionary=null,spellingLoadPromise=null;
@@ -168,12 +169,28 @@ function chooseRecognitionText(result){
  if(clean(selected.text)!==original)log("Vosk alternative ranking selected: "+clean(selected.text)+" (instead of "+original+").");
  return clean(selected.text);
 }
+function formatFinalSpeech(text){
+ let phrase=clean(text);
+ if(!phrase)return "";
+ phrase=phrase.charAt(0).toLocaleUpperCase("en-US")+phrase.slice(1);
+ if(!/[.!?…]$/.test(phrase))phrase+=".";
+ return phrase;
+}
+function renderInterimSpeech(rawPartial){
+ const partial=autoCorrectText(clean(rawPartial));
+ const combined=[finalizedTranscript,partial].filter(Boolean).join(finalizedTranscript&&partial?" ":"");
+ $("transcript").value=combined;
+ $("liveInterim").textContent=partial?"Listening · "+partial:"";
+ updateButtons();
+}
 async function handleRecognizedPhrase(rawPhrase){
- const phrase=autoCorrectText(rawPhrase);
- if(!phrase)return;
- if(phrase!==rawPhrase)log("Automatic spelling correction: "+rawPhrase+" → "+phrase);
- const existing=clean($("transcript").value);
- $("transcript").value=existing?existing+" "+phrase:phrase;
+ const corrected=autoCorrectText(rawPhrase);
+ if(!corrected)return;
+ if(corrected!==rawPhrase)log("Automatic spelling correction: "+rawPhrase+" → "+corrected);
+ const phrase=formatFinalSpeech(corrected);
+ finalizedTranscript=[finalizedTranscript,phrase].filter(Boolean).join(finalizedTranscript?" ":"");
+ $("transcript").value=finalizedTranscript;
+ $("liveInterim").textContent="";
  updateButtons();
  if(tts&&voiceRef&&!speaking){
   try{await speak(phrase);}catch(error){status("loopStatus","Pocket TTS failed: "+error.message);log("Speech output error: "+(error.stack||error));}
@@ -209,9 +226,9 @@ async function loadVoskModel(){
    });
    voskModel=model;voskModel.setLogLevel(-1);voskRecognizer=new voskModel.KaldiRecognizer(16000);voskRecognizer.setWords(true);
    if(typeof voskRecognizer.setMaxAlternatives==="function"){voskRecognizer.setMaxAlternatives(5);log("Vosk N-best recognition enabled · up to 5 transcript alternatives.");}else{log("This Vosk build does not expose N-best alternatives; dictionary correction remains enabled.");}
-   voskRecognizer.on("partialresult",message=>{if(!listening||speaking)return;const partial=clean(message.result?.partial||"");$("liveInterim").textContent=partial?"Hearing: "+autoCorrectText(partial):"";});
+   voskRecognizer.on("partialresult",message=>{if(!listening||speaking)return;renderInterimSpeech(message.result?.partial||"");});
    voskRecognizer.on("result",message=>{
-    if(!listening||speaking)return;const raw=chooseRecognitionText(message.result||{});$("liveInterim").textContent="";
+    if(!listening||speaking)return;const raw=chooseRecognitionText(message.result||{});
     if(raw)void handleRecognizedPhrase(raw);
    });
    try{await loadSpellingDictionary();}catch(error){status("correctionStatus","Spell correction unavailable: "+error.message);log("Auto-correct dictionary error: "+error.message);}
@@ -240,7 +257,7 @@ async function stopMicCapture(){
  if(recognitionAudioContext){const context=recognitionAudioContext;recognitionAudioContext=null;try{await context.close();}catch{}}
 }
 async function startListening(){
- if(listening)return;listening=true;badge("micBadge","Opening microphone…",true);status("loopStatus","Requesting microphone permission, then loading Vosk…");status("recognitionStatus","Vosk loads its local speech model when you start dictation.");updateButtons();
+ if(listening)return;finalizedTranscript=clean($("transcript").value);listening=true;badge("micBadge","Opening microphone…",true);status("loopStatus","Requesting microphone permission, then loading Vosk…");status("recognitionStatus","Vosk loads its local speech model when you start dictation.");updateButtons();
  try{
   if(!navigator.mediaDevices?.getUserMedia)throw new Error("Microphone access requires HTTPS in Chrome.");
   microphoneStream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
@@ -357,7 +374,7 @@ function wavBlob(samples,sampleRate){
 $("speakText").addEventListener("click",()=>speak($("transcript").value).catch(error=>{
   status("loopStatus","Pocket TTS failed: "+error.message);log("Speech output error: "+(error.stack||error));
 }));
-$("clearText").addEventListener("click",()=>{$("transcript").value="";lastSpeechTiming=null;updateButtons()});
+$("clearText").addEventListener("click",()=>{finalizedTranscript="";$("transcript").value="";$("liveInterim").textContent="";lastSpeechTiming=null;updateButtons()});
 window.addEventListener("beforeunload",()=>{
   listening=false;stopMicCapture();microphoneStream?.getTracks?.().forEach(track=>track.stop());microphoneStream=null;
   if(releaseVoskTabLock)releaseVoskTabLock();try{voskRecognizer?.remove?.();}catch{}try{voskModel?.terminate?.();}catch{}
