@@ -5,14 +5,13 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#0b1020">
   <script src="./coi-serviceworker.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/vosk-browser@0.0.8/dist/vosk.js"></script>
-  <title>VoiceChanger · Vosk + Pocket TTS</title>
+    <title>VoiceChanger · Edge Recognition + Pocket TTS</title>
   <link rel="stylesheet" href="./src/style.css">
 </head>
 <body>
   <main class="app">
     <header class="top"><div class="logo">VC</div><div><p class="kicker">MICROPHONE → VOICE CLONE</p><h1>VoiceChanger</h1></div><span class="privacy">LOCAL VOICE PROCESSING</span></header>
-    <section class="intro"><p class="kicker">LOCAL VOSK DICTATION · POCKET TTS</p><h2>Speak naturally.<br><span>Hear your cloned voice.</span></h2><p>Vosk transcribes your microphone locally, and Pocket TTS generates the recognized words using your selected WAV voice sample. Automatic English spell correction helps clean up misspelled words in Vosk transcripts.</p></section>
+    <section class="intro"><p class="kicker">EDGE SPEECH RECOGNITION · POCKET TTS</p><h2>Speak naturally.<br><span>Hear your cloned voice.</span></h2><p>Microsoft Edge recognizes your speech, and Pocket TTS generates the recognized words using your selected WAV voice sample. Automatic English spelling cleanup runs before speech generation.</p></section>
     <section class="panel">
       <div class="heading"><div><p class="kicker">01 / MODEL</p><h3>Pocket TTS engine</h3></div><span id="engineBadge" class="badge">Not loaded</span></div>
       <button id="loadEngine" class="primary">Load Pocket TTS</button>
@@ -27,14 +26,14 @@
       <p id="voiceStatus" class="status">Load Pocket TTS before cloning a voice.</p>
     </section>
     <section class="panel">
-      <div class="heading"><div><p class="kicker">03 / DICTATION ENGINE</p><h3>Vosk local recognition</h3></div><span id="recognitionBadge" class="badge">Not loaded</span></div>
-      <p class="muted">Vosk runs locally in Chrome. The small English model downloads on the first Start microphone attempt and is cached by the browser afterward. Internet is needed for that first download only.</p>
-      <p id="recognitionStatus" class="status">Vosk will load when you start the microphone.</p>
+      <div class="heading"><div><p class="kicker">03 / DICTATION ENGINE</p><h3>Microsoft Edge recognition</h3></div><span id="recognitionBadge" class="badge">Not loaded</span></div>
+      <p class="muted">Uses Microsoft Edge’s built-in Web Speech recognition. Open this page in Microsoft Edge and allow microphone access. Recognition is handled by Edge; no Vosk model download is required.</p>
+      <p id="recognitionStatus" class="status">Edge recognition starts when you press Start microphone.</p>
     </section>
     <section class="panel">
       <div class="heading"><div><p class="kicker">04 / AUTOMATIC CORRECTION</p><h3>Automatic speech correction</h3></div><span class="badge">Automatic</span></div>
-      <p class="muted">VoiceChanger checks the complete sentence with a compact on-device language model, compares Vosk recognition alternatives, and applies English spelling correction before sending the final phrase to Pocket TTS. The language model downloads on first use (about 45 MB) and is cached by Chrome. No manual corrections or training steps are required.</p>
-      <p id="correctionStatus" class="status">Context-aware correction loads when dictation starts. The first use downloads a compact language model; later uses rely on the browser cache.</p>
+      <p class="muted">VoiceChanger applies automatic English spelling cleanup to Edge’s final transcript before sending it to Pocket TTS. No manual corrections or training steps are required.</p>
+      <p id="correctionStatus" class="status">Automatic spelling cleanup loads when dictation starts.</p>
     </section>
     <section class="panel">
       <div class="heading"><div><p class="kicker">05 / LIVE VOICE LOOP</p><h3>Microphone dictation</h3></div><span id="micBadge" class="badge">Stopped</span></div>
@@ -43,12 +42,12 @@
       <textarea id="transcript" rows="4" placeholder="Recognized words will appear here…"></textarea>
       <p id="liveInterim" class="status live-interim" aria-live="polite"></p>
       <div class="controls"><button id="speakText" class="secondary" disabled>Speak text again</button><button id="clearText" class="quiet">Clear text</button></div>
-      <p id="loopStatus" class="status">Start Vosk dictation, load Pocket TTS, and clone a WAV voice for spoken replies.</p>
+      <p id="loopStatus" class="status">Start Edge dictation, load Pocket TTS, and clone a WAV voice for spoken replies.</p>
       <p id="latencyStatus" class="status">Synthesis timing is measured after each generated phrase.</p>
       <audio id="player" controls></audio>
     </section>
     <details class="panel"><summary>Diagnostics</summary><pre id="log">VoiceChanger starting.</pre></details>
-    <footer>Vosk and Pocket TTS run in this browser. Dictation audio is processed locally after the model download.</footer>
+    <footer>Edge handles speech recognition; Pocket TTS generates voice audio in this browser.</footer>
   </main>
   <script type="module" src="./src/main.js?v=automatic-correction-learning-2"></script>
 </body>
