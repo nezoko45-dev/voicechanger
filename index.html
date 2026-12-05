@@ -33,8 +33,8 @@
     </section>
     <section class="panel">
       <div class="heading"><div><p class="kicker">04 / AUTOMATIC CORRECTION</p><h3>Automatic speech correction</h3></div><span class="badge">Automatic</span></div>
-      <p class="muted">VoiceChanger automatically checks Vosk transcripts and compares up to five recognition alternatives when available. It prefers clearer English spellings before sending the phrase to Pocket TTS. No manual corrections or training steps are required.</p>
-      <p id="correctionStatus" class="status">Automatic Vosk transcript correction is enabled. N-best alternatives and English spelling checks are used when speech is finalized.</p>
+      <p class="muted">VoiceChanger checks the complete sentence with a compact on-device language model, compares Vosk recognition alternatives, and applies English spelling correction before sending the final phrase to Pocket TTS. The language model downloads on first use (about 45 MB) and is cached by Chrome. No manual corrections or training steps are required.</p>
+      <p id="correctionStatus" class="status">Context-aware correction loads when dictation starts. The first use downloads a compact language model; later uses rely on the browser cache.</p>
     </section>
     <section class="panel">
       <div class="heading"><div><p class="kicker">05 / LIVE VOICE LOOP</p><h3>Microphone dictation</h3></div><span id="micBadge" class="badge">Stopped</span></div>
