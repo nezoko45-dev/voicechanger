@@ -4,7 +4,7 @@ let tts=null,voiceRef=null,speechRecognition=null;
 let listening=false,speaking=false,playerUrl=null,microphoneStream=null;
 let finalizedTranscript="";
 let ttsLoadPromise=null,lastSpeechTiming=null,spellingDictionary=null,spellingLoadPromise=null;
-let recognitionRestartTimer=null,recognitionQueue=Promise.resolve(),edgeLocalRecognition=false;
+let recognitionRestartTimer=null,recognitionQueue=Promise.resolve();
 const $=id=>document.getElementById(id);
 const log=message=>{$("log").textContent+="\n"+message;$("log").scrollTop=$("log").scrollHeight};
 const status=(id,message)=>$(id).textContent=message;
@@ -14,7 +14,7 @@ const clean=value=>String(value||"").trim().replace(/\s+/g," ");
 function updateButtons(){
   $("voiceFile").disabled=!tts;
   $("cloneVoice").disabled=!tts||!$("voiceFile").files?.[0];
-  $("startMic").disabled=!(window.SpeechRecognition||window.webkitSpeechRecognition)||!(/Edg\//.test(navigator.userAgent))||listening;
+  $("startMic").disabled=!(window.SpeechRecognition||window.webkitSpeechRecognition)||!(/Chrome\\//.test(navigator.userAgent))||/Edg\\//.test(navigator.userAgent)||listening;
   $("stopMic").disabled=!listening;
   $("speakText").disabled=!tts||!voiceRef||speaking||!clean($("transcript").value);
 }
@@ -170,37 +170,24 @@ async function handleRecognizedPhrase(rawPhrase){
   try{await speak(phrase);}catch(error){status("loopStatus","Pocket TTS failed: "+error.message);log("Speech output error: "+(error.stack||error));}
  }
 }
-function edgeRecognitionConstructor(){
- return window.SpeechRecognition||window.webkitSpeechRecognition||null;
+function chromeRecognitionConstructor(){
+ return window.webkitSpeechRecognition||window.SpeechRecognition||null;
 }
-async function startMicCapture(){
- const Recognition=edgeRecognitionConstructor();
- if(!Recognition)throw new Error("This browser does not support the Web Speech API. Open VoiceChanger in Microsoft Edge.");
- if(!/Edg\//.test(navigator.userAgent))throw new Error("Please open VoiceChanger in Microsoft Edge. Chrome cannot use Edge's recognition engine.");
- edgeLocalRecognition=false;
- if(typeof Recognition.available==="function"&&typeof Recognition.install==="function"){
-  try{
-   status("recognitionStatus","Checking whether Edge has its on-device English speech model…");
-   const availability=await Recognition.available({langs:["en-US"],processLocally:true});
-   if(availability==="available")edgeLocalRecognition=true;
-   else if(availability==="downloadable"||availability==="downloading"){
-    status("recognitionStatus","Installing Edge’s on-device English speech model…");
-    edgeLocalRecognition=await Recognition.install({langs:["en-US"],processLocally:true})===true;
-   }
-  }catch(error){log("Edge local model unavailable; using Edge online recognition: "+error.message);}
- }
+function startMicCapture(){
+ const Recognition=chromeRecognitionConstructor();
+ if(!Recognition)throw new Error("Chrome speech recognition is unavailable. Update Google Chrome and try again.");
+ if(!/Chrome\\//.test(navigator.userAgent)||/Edg\\//.test(navigator.userAgent))throw new Error("Please open VoiceChanger in Google Chrome to use Chrome speech recognition.");
  speechRecognition=new Recognition();
  speechRecognition.lang="en-US";
- if(edgeLocalRecognition)speechRecognition.processLocally=true;
  speechRecognition.continuous=true;
  speechRecognition.interimResults=true;
  speechRecognition.maxAlternatives=5;
  speechRecognition.onstart=()=>{
   badge("micBadge","Listening",true);
-  badge("recognitionBadge","Edge ready",true);
-  status("recognitionStatus",edgeLocalRecognition?"Edge on-device speech recognition is active.":"Edge speech recognition is active (online service).");
-  status("loopStatus","Edge is listening. Speak naturally; interim words appear as you talk.");
-  log("Microsoft Edge speech recognition started · "+(edgeLocalRecognition?"on-device model":"Edge online service")+" · en-US · continuous + interim results.");
+  badge("recognitionBadge","Chrome ready",true);
+  status("recognitionStatus","Google Chrome speech recognition is active.");
+  status("loopStatus","Chrome is listening. Speak naturally; interim words appear as you talk.");
+  log("Google Chrome speech recognition started · en-US · continuous + interim results.");
  };
  speechRecognition.onresult=event=>{
   if(!listening||speaking)return;
@@ -225,26 +212,25 @@ async function startMicCapture(){
   }
  };
  speechRecognition.onerror=event=>{
-  log("Edge recognition event: "+event.error+(event.message?" · "+event.message:""));
+  log("Chrome recognition event: "+event.error+(event.message?" · "+event.message:""));
   if(event.error==="not-allowed"||event.error==="service-not-allowed"){
    listening=false;
    badge("micBadge","Permission blocked");
-   status("loopStatus","Edge speech recognition permission was denied. Allow microphone access for this site in Edge.");
+   status("loopStatus","Chrome speech recognition permission was denied. Allow microphone access for this site in Chrome.");
    updateButtons();
   }else if(event.error==="audio-capture"){
-   status("loopStatus","Edge could not access the microphone. Check the selected Windows input device.");
+   status("loopStatus","Chrome could not access the microphone. Check the selected Windows input device.");
   }else if(event.error!=="no-speech"&&event.error!=="aborted"){
-   status("loopStatus","Edge recognition issue: "+event.error+". It will try to restart automatically.");
+   status("loopStatus","Chrome recognition issue: "+event.error+". It will try to restart automatically.");
   }
  };
  speechRecognition.onend=()=>{
-  if(!listening)return;
-  if(speaking)return;
+  if(!listening||speaking)return;
   if(recognitionRestartTimer)clearTimeout(recognitionRestartTimer);
   recognitionRestartTimer=setTimeout(()=>{
    recognitionRestartTimer=null;
    if(!listening||speaking||!speechRecognition)return;
-   try{speechRecognition.start();}catch(error){log("Edge recognition restart deferred: "+error.message);}
+   try{speechRecognition.start();}catch(error){log("Chrome recognition restart deferred: "+error.message);}
   },250);
  };
  try{speechRecognition.start();}
@@ -261,26 +247,26 @@ function stopMicCapture(){
 }
 async function startListening(){
  if(listening)return;
- const Recognition=edgeRecognitionConstructor();
- if(!Recognition)throw new Error("Speech recognition is not available in this browser.");
- if(!/Edg\//.test(navigator.userAgent))throw new Error("Open this page in Microsoft Edge to use Edge speech recognition.");
+ const Recognition=chromeRecognitionConstructor();
+ if(!Recognition)throw new Error("Chrome speech recognition is not available. Open this page in Google Chrome.");
+ if(!/Chrome\\//.test(navigator.userAgent)||/Edg\\//.test(navigator.userAgent))throw new Error("Open this page in Google Chrome to use Chrome speech recognition.");
  finalizedTranscript=clean($("transcript").value);
  listening=true;
  badge("micBadge","Starting…",true);
  badge("recognitionBadge","Starting");
- status("loopStatus","Starting Microsoft Edge speech recognition…");
- status("recognitionStatus","Edge handles speech recognition; no Vosk model download is needed.");
- status("correctionStatus","Automatic English spelling cleanup is enabled after Edge recognition.");
+ status("loopStatus","Starting Google Chrome speech recognition…");
+ status("recognitionStatus","Chrome handles speech recognition; no Vosk model download is needed.");
+ status("correctionStatus","Automatic English spelling cleanup is enabled after Chrome recognition.");
  updateButtons();
  try{
-  await loadSpellingDictionary().catch(error=>log("Spelling dictionary unavailable; Edge transcript will be used as-is: "+error.message));
+  await loadSpellingDictionary().catch(error=>log("Spelling dictionary unavailable; Chrome transcript will be used as-is: "+error.message));
   if(!listening)return;
-  await startMicCapture();
+  startMicCapture();
  }catch(error){
   listening=false;stopMicCapture();
   badge("micBadge","Startup error");
-  status("loopStatus","Could not start Edge recognition: "+error.message);
-  log("Edge recognition startup error: "+error.name+": "+error.message);
+  status("loopStatus","Could not start Chrome recognition: "+error.message);
+  log("Chrome recognition startup error: "+error.name+": "+error.message);
   updateButtons();
  }
 }
@@ -365,7 +351,7 @@ async function speak(text){
       if(adjusted!==audio){audio=adjusted;timingNote=" · timing matched to microphone speech: "+timing.duration.toFixed(2)+" s ("+(ratio>=1?"slower ":"faster ")+Math.round(Math.abs(1-ratio)*100)+"%, pitch preserved)";}
       else timingNote=" · microphone speech duration "+timing.duration.toFixed(2)+" s; timing adjustment skipped to protect audio quality";
     }else{
-      timingNote=" · Edge recognition does not provide word timestamps; original speech timing unavailable";
+      timingNote=" · Chrome recognition does not provide word timestamps; original speech timing unavailable";
     }
     if(playerUrl)URL.revokeObjectURL(playerUrl);
     playerUrl=URL.createObjectURL(wavBlob(audio,tts.sampleRate));
@@ -380,7 +366,7 @@ async function speak(text){
     log("Pocket TTS generated complete phrase · "+samples+" samples · "+modelMs+" ms model time.");
   }finally{
     speaking=false;updateButtons();
-    if(listening){badge("micBadge","Listening",true);status("loopStatus","Edge is listening.");if(speechRecognition){if(recognitionRestartTimer)clearTimeout(recognitionRestartTimer);recognitionRestartTimer=setTimeout(()=>{recognitionRestartTimer=null;if(listening&&!speaking&&speechRecognition){try{speechRecognition.start();}catch(error){log("Edge recognition restart deferred: "+error.message);}}},300);}}
+    if(listening){badge("micBadge","Listening",true);status("loopStatus","Chrome is listening.");if(speechRecognition){if(recognitionRestartTimer)clearTimeout(recognitionRestartTimer);recognitionRestartTimer=setTimeout(()=>{recognitionRestartTimer=null;if(listening&&!speaking&&speechRecognition){try{speechRecognition.start();}catch(error){log("Chrome recognition restart deferred: "+error.message);}}},300);}}
     else badge("micBadge","Stopped");
   }
 }
@@ -402,4 +388,4 @@ window.addEventListener("beforeunload",()=>{
   try{tts?.destroy?.()}catch{}
 });
 updateButtons();
-log("VoiceChanger ready · Microsoft Edge speech recognition + Pocket TTS voice cloning.");
+log("VoiceChanger ready · Google Chrome speech recognition + Pocket TTS voice cloning.");
