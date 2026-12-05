@@ -1,7 +1,7 @@
 import { PocketTTS } from "pocket-tts-js";
 let tts=null,voiceRef=null,browserRecognition=null;
 let recognitionRestartTimer=null,recognitionRestartDelay=500;
-let listening=false,speaking=false,browserPaused=false,playerUrl=null;
+let listening=false,speaking=false,browserPaused=false,playerUrl=null,microphoneStream=null,recognitionStartWatchdog=null;
 let ttsLoadPromise=null,lastSpeechTiming=null;
 const $=id=>document.getElementById(id);
 const log=message=>{$("log").textContent+="\n"+message;$("log").scrollTop=$("log").scrollHeight};
@@ -93,19 +93,65 @@ async function cloneWav(){
 }
 $("cloneVoice").addEventListener("click",cloneWav);
 
+function clearRecognitionStartWatchdog(){
+  clearTimeout(recognitionStartWatchdog);
+  recognitionStartWatchdog=null;
+}
+function armRecognitionStartWatchdog(){
+  clearRecognitionStartWatchdog();
+  recognitionStartWatchdog=setTimeout(()=>{
+    if(!listening||browserPaused)return;
+    log("ERROR: Chrome did not send an onstart event within 10 seconds.");
+    microphoneStream?.getTracks?.().forEach(track=>track.stop());
+    microphoneStream=null;
+    listening=false;browserPaused=true;
+    try{browserRecognition?.abort()}catch{}
+    badge("micBadge","Start timed out");
+    status("loopStatus","Chrome speech recognition did not finish starting. Check Chrome Site settings → Microphone → Allow, select your headset mic in Windows, then press Start microphone again.");
+    updateButtons();
+  },10000);
+}
+function startRecognitionNow(){
+  if(!listening||browserPaused||!browserRecognition)return;
+  try{
+    browserRecognition.start();
+    armRecognitionStartWatchdog();
+    log("Google recognition start() requested.");
+  }catch(error){
+    log("Recognition start failed: "+error.name+" · "+error.message);
+    const retryDelay=recognitionRestartDelay;
+    recognitionRestartDelay=Math.min(4000,recognitionRestartDelay*2);
+    scheduleRecognitionStart(Math.max(700,Math.min(2500,retryDelay)));
+  }
+}
 function scheduleRecognitionStart(delay=350){
   if(!listening||browserPaused||speaking)return;
   clearTimeout(recognitionRestartTimer);
   recognitionRestartTimer=setTimeout(()=>{
     if(!listening||browserPaused||speaking||!browserRecognition)return;
-    try{browserRecognition.start();log("Google recognition start requested.");}
-    catch(error){
-      log("Recognition start is not ready yet: "+error.message+" Retrying.");
-      const retryDelay=recognitionRestartDelay;
-      recognitionRestartDelay=Math.min(4000,recognitionRestartDelay*2);
-      scheduleRecognitionStart(Math.max(500,Math.min(2500,retryDelay)));
-    }
+    startRecognitionNow();
   },delay);
+}
+function verifyMicrophoneInBackground(){
+  if(!navigator.mediaDevices?.getUserMedia){
+    log("Browser getUserMedia API unavailable; Chrome speech service must request the microphone itself.");
+    return;
+  }
+  navigator.mediaDevices.getUserMedia({audio:true}).then(stream=>{
+    microphoneStream=stream;
+    const track=stream.getAudioTracks()[0];
+    const settings=track?.getSettings?.()||{};
+    log("Microphone permission confirmed: "+(track?.label||"default input")+
+      (settings.sampleRate?" · "+settings.sampleRate+" Hz":"")+".");
+    if(!listening||browserPaused||!browserRecognition){
+      stream.getTracks().forEach(t=>t.stop());microphoneStream=null;
+    }
+  }).catch(error=>{
+    log("Microphone permission/device check failed: "+error.name+" · "+error.message);
+    if(listening&&!browserPaused){
+      status("loopStatus","Microphone check failed ("+error.name+"). Allow microphone access for this site in Chrome Site settings and check the Windows input device.");
+    }
+  });
 }
 function enableChromeDictation(){
   const SpeechRecognition=window.SpeechRecognition||window.webkitSpeechRecognition;
@@ -118,6 +164,9 @@ function enableChromeDictation(){
   browserRecognition=new SpeechRecognition();
   browserRecognition.lang="en-US";browserRecognition.continuous=true;browserRecognition.interimResults=true;browserRecognition.maxAlternatives=1;
   browserRecognition.onstart=()=>{
+    clearRecognitionStartWatchdog();
+    microphoneStream?.getTracks?.().forEach(track=>track.stop());
+    microphoneStream=null;
     recognitionRestartDelay=500;
     badge("micBadge","Listening",true);
     status("loopStatus","Google Speech Recognition is listening. Speak naturally.");
@@ -133,6 +182,7 @@ function enableChromeDictation(){
     $("liveInterim").textContent=clean(interim)?("Hearing: "+clean(interim)):"";
   };
   browserRecognition.onerror=event=>{
+    clearRecognitionStartWatchdog();
     log("Google Speech Recognition error: "+event.error+(event.message?" · "+event.message:""));
     if(event.error==="not-allowed"||event.error==="service-not-allowed"){
       listening=false;browserPaused=true;clearTimeout(recognitionRestartTimer);
@@ -151,6 +201,7 @@ function enableChromeDictation(){
     }
   };
   browserRecognition.onend=()=>{
+    clearRecognitionStartWatchdog();
     $("liveInterim").textContent="";
     if(!listening||browserPaused||speaking)return;
     const delay=recognitionRestartDelay;
@@ -184,26 +235,28 @@ async function handleRecognizedPhrase(rawText){
 function startListening(){
   if(listening||!browserRecognition)return;
   listening=true;browserPaused=false;recognitionRestartDelay=500;
-  clearTimeout(recognitionRestartTimer);
+  clearTimeout(recognitionRestartTimer);clearRecognitionStartWatchdog();
   badge("micBadge","Starting recognition…",true);
-  status("loopStatus","Starting Chrome speech recognition directly from your button click…");
+  status("loopStatus","Starting Chrome speech recognition and checking microphone permission…");
   updateButtons();
-  // IMPORTANT: call start() synchronously inside the user's click gesture.
-  // Awaiting getUserMedia first can consume Chrome's transient user activation,
-  // leaving SpeechRecognition started-looking but unable to deliver results.
+  // Both APIs are invoked synchronously in the click handler. Do not await
+  // getUserMedia before SpeechRecognition.start(), or Chrome may lose the
+  // transient user activation required by the speech service.
   try{
     browserRecognition.start();
-    log("Google recognition start() called synchronously from Start microphone click.");
+    armRecognitionStartWatchdog();
+    log("Google recognition start() called directly from the microphone button.");
+    verifyMicrophoneInBackground();
   }catch(error){
     log("Initial recognition start failed: "+error.name+" · "+error.message);
     if(error.name==="NotAllowedError"){
-      listening=false;browserPaused=true;
+      listening=false;browserPaused=true;clearRecognitionStartWatchdog();
       badge("micBadge","Permission blocked");
       status("loopStatus","Chrome denied speech recognition. Allow Microphone for this HTTPS site in Chrome Site settings, then reload.");
-      updateButtons();
-      return;
+      updateButtons();return;
     }
     scheduleRecognitionStart(700);
+    verifyMicrophoneInBackground();
   }
 }
 function pauseAudioInput(){
@@ -217,7 +270,8 @@ function resumeAudioInput(){
   scheduleRecognitionStart(500);
 }
 async function stopListening(){
-  listening=false;browserPaused=true;clearTimeout(recognitionRestartTimer);
+  listening=false;browserPaused=true;clearTimeout(recognitionRestartTimer);clearRecognitionStartWatchdog();
+  microphoneStream?.getTracks?.().forEach(track=>track.stop());microphoneStream=null;
   try{browserRecognition?.stop()}catch{}
   $("liveInterim").textContent="";
   badge("micBadge","Stopped");
@@ -326,7 +380,8 @@ $("speakText").addEventListener("click",()=>speak($("transcript").value).catch(e
 $("clearText").addEventListener("click",()=>{$("transcript").value="";lastSpeechTiming=null;updateButtons()});
 window.addEventListener("beforeunload",()=>{
   listening=false;browserPaused=true;try{browserRecognition?.abort()}catch{}
-  clearTimeout(recognitionRestartTimer);
+  clearTimeout(recognitionRestartTimer);clearRecognitionStartWatchdog();
+  microphoneStream?.getTracks?.().forEach(track=>track.stop());microphoneStream=null;
   if(playerUrl)URL.revokeObjectURL(playerUrl);
   try{tts?.destroy?.()}catch{}
 });
