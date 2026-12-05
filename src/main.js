@@ -401,4 +401,5 @@ window.addEventListener("beforeunload",()=>{
   if(playerUrl)URL.revokeObjectURL(playerUrl);
   try{tts?.destroy?.()}catch{}
 });
+updateButtons();
 log("VoiceChanger ready · Microsoft Edge speech recognition + Pocket TTS voice cloning.");
