@@ -357,7 +357,9 @@ async function speak(text){
     if(playerUrl)URL.revokeObjectURL(playerUrl);
     playerUrl=URL.createObjectURL(wavBlob(audio,tts.sampleRate));
     $("player").src=playerUrl;
+    const playbackEnded=new Promise(resolve=>$("player").addEventListener("ended",resolve,{once:true}));
     await $("player").play();
+    await playbackEnded;
     const modelMs=Math.round((metrics?.genTime||0)*1000);
     const firstMs=firstChunk?Math.round(firstChunk-started):Math.round(performance.now()-started);
     status("latencyStatus","First audio generated: "+firstMs+" ms · model synthesis: "+(modelMs||"n/a")+" ms · phrase duration: "+(audio.length/tts.sampleRate).toFixed(2)+" s"+timingNote+".");
@@ -365,7 +367,7 @@ async function speak(text){
     log("Pocket TTS generated complete phrase · "+samples+" samples · "+modelMs+" ms model time.");
   }finally{
     speaking=false;updateButtons();
-    if(listening){badge("micBadge","Listening",true);status("loopStatus","Edge is listening.");}
+    if(listening){badge("micBadge","Listening",true);status("loopStatus","Edge is listening.");if(speechRecognition){if(recognitionRestartTimer)clearTimeout(recognitionRestartTimer);recognitionRestartTimer=setTimeout(()=>{recognitionRestartTimer=null;if(listening&&!speaking&&speechRecognition){try{speechRecognition.start();}catch(error){log("Edge recognition restart deferred: "+error.message);}}},300);}}
     else badge("micBadge","Stopped");
   }
 }
