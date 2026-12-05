@@ -112,7 +112,12 @@ function applyCorrections(text){
 }
 function initCorrectionEditor(){
  const editor=$("correctionRules");if(!editor)return;
- const rules=readCorrections();editor.value=rules.length?rules.map(x=>x.from+" => "+x.to).join("\n"):"dammit => damnit";
+ let rules=readCorrections();
+ if(localStorage.getItem(CORRECTIONS_KEY)===null){
+  rules=[{from:"dammit",to:"damnit"}];
+  try{localStorage.setItem(CORRECTIONS_KEY,JSON.stringify(rules));}catch{}
+ }
+ editor.value=rules.length?rules.map(x=>x.from+" => "+x.to).join("\n"):"";
  $("saveCorrections")?.addEventListener("click",()=>{
   const parsed=parseCorrections(editor.value);
   try{localStorage.setItem(CORRECTIONS_KEY,JSON.stringify(parsed));editor.value=parsed.map(x=>x.from+" => "+x.to).join("\n");status("correctionStatus","Saved "+parsed.length+" custom correction(s) on this device.");log("Saved "+parsed.length+" Vosk transcription correction(s).");}
