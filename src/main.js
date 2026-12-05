@@ -127,87 +127,52 @@ function editDistance(a,b){
  }
  return previous[b.length];
 }
-const CORRECTION_MEMORY_KEY="voicechanger-correction-memory-v1";
-const PHRASE_MEMORY_KEY="voicechanger-context-corrections-v1";
-function readCorrectionList(key,fallback=[]){
- try{
-  const saved=JSON.parse(localStorage.getItem(key)||"null");
-  if(Array.isArray(saved))return saved.filter(item=>item&&typeof item.from==="string"&&typeof item.to==="string"&&item.from.trim()&&item.to.trim()).slice(0,500);
- }catch{}
- return fallback;
-}
-let correctionMemory=readCorrectionList(CORRECTION_MEMORY_KEY);
-let phraseCorrectionMemory=readCorrectionList(PHRASE_MEMORY_KEY);
 function preserveCase(source,target){
  if(source===source.toUpperCase())return target.toUpperCase();
  if(source[0]&&source[0]===source[0].toUpperCase())return target[0].toUpperCase()+target.slice(1);
  return target;
 }
-function applyContextCorrections(text){
- let result=String(text||"");
- const rules=[...phraseCorrectionMemory].sort((a,b)=>b.from.length-a.from.length);
- for(const rule of rules){
-  const escaped=rule.from.trim().replace(/[|\\{}()[\]^$+*?.-]/g,"\\$&");
-  const pattern=new RegExp("(^|[^A-Za-z0-9])("+escaped+")(?=$|[^A-Za-z0-9])","gi");
-  result=result.replace(pattern,(match,prefix,heard)=>prefix+preserveCase(heard,rule.to.trim()));
- }
- return result;
-}
-function applyPersonalCorrections(text){
- return String(text||"").replace(/[A-Za-z]+(?:['’][A-Za-z]+)?/g,word=>{
-  const rule=correctionMemory.find(item=>item.from.trim().toLowerCase()===word.toLowerCase());
-  return rule?preserveCase(word,rule.to.trim()):word;
- });
-}
-let generatedTranscriptSnapshot="";
-let correctionSaveTimer=null;
-function learnEditedTranscript(){
- const before=generatedTranscriptSnapshot.trim(),after=clean($("transcript").value);
- if(!before||!after||before===after){generatedTranscriptSnapshot=after;return;}
- const source=before.split(/\\s+/),target=after.split(/\\s+/);
- let prefix=0;
- while(prefix<source.length&&prefix<target.length&&source[prefix].toLowerCase()===target[prefix].toLowerCase())prefix++;
- let suffix=0;
- while(suffix<source.length-prefix&&suffix<target.length-prefix&&source[source.length-1-suffix].toLowerCase()===target[target.length-1-suffix].toLowerCase())suffix++;
- const context=2;
- const fromStart=Math.max(0,prefix-context),toStart=Math.max(0,prefix-context);
- const fromEnd=Math.min(source.length,source.length-suffix+context);
- const toEnd=Math.min(target.length,target.length-suffix+context);
- const from=source.slice(fromStart,fromEnd).join(" "),to=target.slice(toStart,toEnd).join(" ");
- generatedTranscriptSnapshot=after;
- if(!from||!to||from.toLowerCase()===to.toLowerCase())return;
- const existing=phraseCorrectionMemory.findIndex(item=>item.from.toLowerCase()===from.toLowerCase());
- if(existing>=0)phraseCorrectionMemory[existing]={from,to};else phraseCorrectionMemory.push({from,to});
- phraseCorrectionMemory=phraseCorrectionMemory.slice(-500);
- try{
-  localStorage.setItem(PHRASE_MEMORY_KEY,JSON.stringify(phraseCorrectionMemory));
-  status("correctionStatus",'Auto-learned your edit: "'+from+'" → "'+to+'". Saved in this browser.');
-  log('Automatically learned correction: "'+from+'" → "'+to+'".');
- }catch(error){status("correctionStatus","Could not automatically save this correction: "+error.message);}
-}
-$("transcript").addEventListener("input",()=>{
- clearTimeout(correctionSaveTimer);
- correctionSaveTimer=setTimeout(learnEditedTranscript,700);
-});
 function autoCorrectText(text){
- const personalized=applyPersonalCorrections(applyContextCorrections(clean(text)));
- if(!spellingDictionary)return personalized;
- return personalized.replace(/[A-Za-z]+(?:['’][A-Za-z]+)?/g,word=>{
-  if(word.length<4||spellingDictionary.check(word))return word;
+ const input=clean(text);
+ if(!spellingDictionary)return input;
+ return input.replace(/[A-Za-z]+(?:['’][A-Za-z]+)?/g,word=>{
+  if(word.length<3||spellingDictionary.check(word))return word;
   if(word[0]===word[0].toUpperCase()&&word[0]!==word[0].toLowerCase())return word;
-  const suggestion=spellingDictionary.suggest(word,3)[0];
-  if(!suggestion)return word;
-  const limit=word.length>=8?2:1;
-  if(editDistance(word.toLowerCase(),suggestion.toLowerCase())>limit)return word;
-  return preserveCase(word,suggestion);
+  const suggestions=spellingDictionary.suggest(word,5)||[];
+  const suggestion=suggestions.find(candidate=>editDistance(word.toLowerCase(),candidate.toLowerCase())<=(word.length>=8?2:1));
+  return suggestion?preserveCase(word,suggestion):word;
  });
 }
-
+function scoreRecognitionCandidate(candidate){
+ const raw=clean(candidate.text);
+ if(!raw)return -Infinity;
+ const words=raw.match(/[A-Za-z]+(?:['’][A-Za-z]+)?/g)||[];
+ let known=0,fixable=0,unfixable=0;
+ for(const word of words){
+  if(!spellingDictionary||spellingDictionary.check(word)){known++;continue;}
+  const suggestions=spellingDictionary.suggest(word,3)||[];
+  if(suggestions.some(item=>editDistance(word.toLowerCase(),item.toLowerCase())<=(word.length>=8?2:1)))fixable++;
+  else unfixable++;
+ }
+ const confidence=Math.max(0.0001,Math.min(1,Number(candidate.confidence)||0.0001));
+ return Math.log(confidence)*0.35+(known/Math.max(1,words.length))*0.9+(fixable/Math.max(1,words.length))*0.25-(unfixable/Math.max(1,words.length))*0.45;
+}
+function chooseRecognitionText(result){
+ const alternatives=Array.isArray(result?.alternatives)?result.alternatives:[];
+ if(!alternatives.length)return clean(result?.text||"");
+ const candidates=alternatives.filter(item=>item&&typeof item.text==="string");
+ if(result?.text&&!candidates.some(item=>clean(item.text)===clean(result.text)))candidates.push({text:result.text,confidence:result.confidence});
+ if(!candidates.length)return clean(result?.text||"");
+ candidates.sort((a,b)=>scoreRecognitionCandidate(b)-scoreRecognitionCandidate(a));
+ const selected=candidates[0],original=clean(result?.text||"");
+ if(clean(selected.text)!==original)log("Vosk alternative ranking selected: "+clean(selected.text)+" (instead of "+original+").");
+ return clean(selected.text);
+}
 async function handleRecognizedPhrase(rawPhrase){
  if(correctionSaveTimer){clearTimeout(correctionSaveTimer);correctionSaveTimer=null;learnEditedTranscript();}
  const phrase=autoCorrectText(rawPhrase);
  if(!phrase)return;
- if(phrase!==rawPhrase)log("Auto-correct: "+rawPhrase+" → "+phrase);
+ if(phrase!==rawPhrase)log("Automatic spelling correction: "+rawPhrase+" → "+phrase);
  const existing=clean($("transcript").value);
  $("transcript").value=existing?existing+" "+phrase:phrase;
  generatedTranscriptSnapshot=$("transcript").value;
@@ -244,7 +209,7 @@ async function loadVoskModel(){
     if(model.ready===true)finish();
     timeout=setTimeout(()=>finish(new Error("Vosk model loading timed out after 120 seconds. Check the connection and reload.")),120000);
    });
-   voskModel=model;voskModel.setLogLevel(-1);voskRecognizer=new voskModel.KaldiRecognizer(16000);voskRecognizer.setWords(true);
+   voskModel=model;voskModel.setLogLevel(-1);voskRecognizer=new voskModel.KaldiRecognizer(16000);voskRecognizer.setWords(true);\n   if(typeof voskRecognizer.setMaxAlternatives==="function"){voskRecognizer.setMaxAlternatives(5);log("Vosk N-best recognition enabled · up to 5 transcript alternatives.");}else{log("This Vosk build does not expose N-best alternatives; dictionary correction remains enabled.");}
    voskRecognizer.on("partialresult",message=>{if(!listening||speaking)return;const partial=clean(message.result?.partial||"");$("liveInterim").textContent=partial?"Hearing: "+autoCorrectText(partial):"";});
    voskRecognizer.on("result",message=>{
     if(!listening||speaking)return;const raw=clean(message.result?.text||"");$("liveInterim").textContent="";
