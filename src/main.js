@@ -1,11 +1,13 @@
 import { PocketTTS } from "pocket-tts-js";
 import Typo from "typo-js";
+import { pipeline } from "@huggingface/transformers";
 let tts=null,voiceRef=null,voskModel=null,voskRecognizer=null;
 let listening=false,speaking=false,playerUrl=null,microphoneStream=null;
 let finalizedTranscript="";
 let recognitionAudioContext=null,recognitionSource=null,recognitionProcessor=null,recognitionMute=null;
 let voskLoadPromise=null,voskTabLockHeld=false,releaseVoskTabLock=null;
 let ttsLoadPromise=null,lastSpeechTiming=null,spellingDictionary=null,spellingLoadPromise=null;
+let contextModel=null,contextModelPromise=null;
 const $=id=>document.getElementById(id);
 const log=message=>{$("log").textContent+="\n"+message;$("log").scrollTop=$("log").scrollHeight};
 const status=(id,message)=>$(id).textContent=message;
@@ -176,6 +178,51 @@ function formatFinalSpeech(text){
  if(!/[.!?…]$/.test(phrase))phrase+=".";
  return phrase;
 }
+
+async function loadContextModel(){
+ if(contextModel)return contextModel;
+ if(contextModelPromise)return contextModelPromise;
+ contextModelPromise=(async()=>{
+  status("correctionStatus","Loading compact on-device language model (first use downloads about 45 MB)…");
+  const fillMask=await pipeline("fill-mask","Xenova/albert-base-v2",{dtype:"q8",device:"wasm"});
+  contextModel=fillMask;
+  log("Context-aware language model ready · ALBERT fill-mask · quantized WASM · cached by the browser.");
+  status("correctionStatus","Context-aware sentence correction is ready · on-device language model + Vosk alternatives.");
+  return contextModel;
+ })();
+ try{return await contextModelPromise;}finally{contextModelPromise=null;}
+}
+function tokenSimilarity(a,b){
+ const x=a.toLowerCase(),y=b.toLowerCase();
+ return 1-editDistance(x,y)/Math.max(x.length,y.length,1);
+}
+async function contextCorrectText(text){
+ const input=clean(text);
+ if(!input)return input;
+ let model;
+ try{model=await loadContextModel();}catch(error){log("Context model unavailable; using spelling correction only: "+error.message);return autoCorrectText(input);}
+ const words=input.match(/[A-Za-z]+(?:['’][A-Za-z]+)?|[^A-Za-z]+/g)||[];
+ let changed=0;
+ for(let i=0;i<words.length&&changed<4;i++){
+  const word=words[i];
+  if(!/^[A-Za-z]{3,}$/.test(word))continue;
+  const left=words.slice(Math.max(0,i-5),i).join("").trim();
+  const right=words.slice(i+1,Math.min(words.length,i+6)).join("").trim();
+  const masked=(left+" [MASK] "+right).trim();
+  try{
+   const predictions=await model(masked,{top_k:20});
+   const candidates=(Array.isArray(predictions)?predictions:[]).map(item=>({word:String(item.token_str||"").trim().replace(/^##/,""),score:Number(item.score)||0})).filter(item=>/^[A-Za-z]{3,}$/.test(item.word));
+   const best=candidates.find(item=>tokenSimilarity(word,item.word)>=0.5&&item.word.toLowerCase()!==word.toLowerCase());
+   const currentIsKnown=spellingDictionary?.check(word)??true;
+   if(best&&best.score>=0.035&&(!currentIsKnown||best.score>=0.16)){
+    const old=word;words[i]=preserveCase(old,best.word);changed++;
+    log("Context correction: "+old+" → "+words[i]+" · model confidence "+best.score.toFixed(3));
+   }
+  }catch(error){log("Context correction skipped for '"+word+"': "+error.message);}
+ }
+ return autoCorrectText(words.join(""));
+}
+
 function renderInterimSpeech(rawPartial){
  const partial=autoCorrectText(clean(rawPartial));
  const combined=[finalizedTranscript,partial].filter(Boolean).join(finalizedTranscript&&partial?" ":"");
@@ -184,7 +231,7 @@ function renderInterimSpeech(rawPartial){
  updateButtons();
 }
 async function handleRecognizedPhrase(rawPhrase){
- const corrected=autoCorrectText(rawPhrase);
+ const corrected=await contextCorrectText(rawPhrase);
  if(!corrected)return;
  if(corrected!==rawPhrase)log("Automatic spelling correction: "+rawPhrase+" → "+corrected);
  const phrase=formatFinalSpeech(corrected);
