@@ -10,8 +10,8 @@
 </head>
 <body>
   <main class="app">
-    <header class="top"><div class="logo">VC</div><div><p class="kicker">MICROPHONE → VOICE CLONE</p><h1>VoiceChanger</h1></div><span class="privacy">Chrome SPEECH RECOGNITION</span></header>
-    <section class="intro"><p class="kicker">Chrome SPEECH RECOGNITION · POCKET TTS</p><h2>Speak naturally.<br><span>Hear your cloned voice.</span></h2><p>Google Chrome recognizes your speech, and Pocket TTS generates the recognized words using your selected WAV voice sample. Automatic English spelling cleanup runs before speech generation.</p></section>
+    <header class="top"><div class="logo">VC</div><div><p class="kicker">MICROPHONE → VOICE CLONE</p><h1>VoiceChanger</h1></div><span class="privacy">CHROME SPEECH RECOGNITION</span></header>
+    <section class="intro"><p class="kicker">CHROME SPEECH RECOGNITION · POCKET TTS</p><h2>Speak naturally.<br><span>Hear your cloned voice.</span></h2><p>Google Chrome recognizes your speech, and Pocket TTS generates the recognized words using your selected WAV voice sample. Automatic English spelling cleanup runs before speech generation.</p></section>
     <section class="panel">
       <div class="heading"><div><p class="kicker">01 / MODEL</p><h3>Pocket TTS engine</h3></div><span id="engineBadge" class="badge">Not loaded</span></div>
       <button id="loadEngine" class="primary">Load Pocket TTS</button>
@@ -27,7 +27,7 @@
     </section>
     <section class="panel">
       <div class="heading"><div><p class="kicker">03 / DICTATION ENGINE</p><h3>Google Chrome recognition</h3></div><span id="recognitionBadge" class="badge">Not loaded</span></div>
-      <p class="muted">Uses Google Chrome’s built-in SpeechRecognition API. Chrome uses its on-device English model when available; otherwise it uses Microsoft’s online speech service. Open this page in Google Chrome and allow microphone access.</p>
+      <p class="muted">Uses Google Chrome’s built-in SpeechRecognition API. Recognition may use Google’s online speech service; offline operation is not guaranteed. Open this page in Google Chrome and allow microphone access.</p>
       <p id="recognitionStatus" class="status">Chrome recognition starts when you press Start microphone.</p>
     </section>
     <section class="panel">
@@ -47,8 +47,8 @@
       <audio id="player" controls></audio>
     </section>
     <details class="panel"><summary>Diagnostics</summary><pre id="log">VoiceChanger starting.</pre></details>
-    <footer>Speech recognition uses Google Chrome. It stays on-device only when Chrome’s local model is available and installed; otherwise audio is sent to Microsoft’s speech service. Pocket TTS generates voice audio in this browser.</footer>
+    <footer>Speech recognition uses Google Chrome. Chrome recognition may send audio to Google’s speech service; offline operation is not guaranteed. Pocket TTS generates voice audio in this browser.</footer>
   </main>
-  <script type="module" src="./src/main.js?v=Chrome-recognition-1"></script>
+  <script type="module" src="./src/main.js?v=chrome-recognition-2"></script>
 </body>
 </html>
