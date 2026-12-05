@@ -5,13 +5,13 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#0b1020">
   <script src="./coi-serviceworker.js"></script>
-    <title>VoiceChanger · Edge Recognition + Pocket TTS</title>
+    <title>VoiceChanger · Chrome Recognition + Pocket TTS</title>
   <link rel="stylesheet" href="./src/style.css">
 </head>
 <body>
   <main class="app">
-    <header class="top"><div class="logo">VC</div><div><p class="kicker">MICROPHONE → VOICE CLONE</p><h1>VoiceChanger</h1></div><span class="privacy">EDGE SPEECH RECOGNITION</span></header>
-    <section class="intro"><p class="kicker">EDGE SPEECH RECOGNITION · POCKET TTS</p><h2>Speak naturally.<br><span>Hear your cloned voice.</span></h2><p>Microsoft Edge recognizes your speech, and Pocket TTS generates the recognized words using your selected WAV voice sample. Automatic English spelling cleanup runs before speech generation.</p></section>
+    <header class="top"><div class="logo">VC</div><div><p class="kicker">MICROPHONE → VOICE CLONE</p><h1>VoiceChanger</h1></div><span class="privacy">Chrome SPEECH RECOGNITION</span></header>
+    <section class="intro"><p class="kicker">Chrome SPEECH RECOGNITION · POCKET TTS</p><h2>Speak naturally.<br><span>Hear your cloned voice.</span></h2><p>Google Chrome recognizes your speech, and Pocket TTS generates the recognized words using your selected WAV voice sample. Automatic English spelling cleanup runs before speech generation.</p></section>
     <section class="panel">
       <div class="heading"><div><p class="kicker">01 / MODEL</p><h3>Pocket TTS engine</h3></div><span id="engineBadge" class="badge">Not loaded</span></div>
       <button id="loadEngine" class="primary">Load Pocket TTS</button>
@@ -26,13 +26,13 @@
       <p id="voiceStatus" class="status">Load Pocket TTS before cloning a voice.</p>
     </section>
     <section class="panel">
-      <div class="heading"><div><p class="kicker">03 / DICTATION ENGINE</p><h3>Microsoft Edge recognition</h3></div><span id="recognitionBadge" class="badge">Not loaded</span></div>
-      <p class="muted">Uses Microsoft Edge’s built-in SpeechRecognition API. Edge uses its on-device English model when available; otherwise it uses Microsoft’s online speech service. Open this page in Microsoft Edge and allow microphone access.</p>
-      <p id="recognitionStatus" class="status">Edge recognition starts when you press Start microphone.</p>
+      <div class="heading"><div><p class="kicker">03 / DICTATION ENGINE</p><h3>Google Chrome recognition</h3></div><span id="recognitionBadge" class="badge">Not loaded</span></div>
+      <p class="muted">Uses Google Chrome’s built-in SpeechRecognition API. Chrome uses its on-device English model when available; otherwise it uses Microsoft’s online speech service. Open this page in Google Chrome and allow microphone access.</p>
+      <p id="recognitionStatus" class="status">Chrome recognition starts when you press Start microphone.</p>
     </section>
     <section class="panel">
       <div class="heading"><div><p class="kicker">04 / AUTOMATIC CORRECTION</p><h3>Automatic speech correction</h3></div><span class="badge">Automatic</span></div>
-      <p class="muted">VoiceChanger applies automatic English spelling cleanup to Edge’s final transcript before sending it to Pocket TTS. No manual corrections or training steps are required.</p>
+      <p class="muted">VoiceChanger applies automatic English spelling cleanup to Chrome’s final transcript before sending it to Pocket TTS. No manual corrections or training steps are required.</p>
       <p id="correctionStatus" class="status">Automatic spelling cleanup loads when dictation starts.</p>
     </section>
     <section class="panel">
@@ -42,13 +42,13 @@
       <textarea id="transcript" rows="4" placeholder="Recognized words will appear here…"></textarea>
       <p id="liveInterim" class="status live-interim" aria-live="polite"></p>
       <div class="controls"><button id="speakText" class="secondary" disabled>Speak text again</button><button id="clearText" class="quiet">Clear text</button></div>
-      <p id="loopStatus" class="status">Start Edge dictation, load Pocket TTS, and clone a WAV voice for spoken replies.</p>
+      <p id="loopStatus" class="status">Start Chrome dictation, load Pocket TTS, and clone a WAV voice for spoken replies.</p>
       <p id="latencyStatus" class="status">Synthesis timing is measured after each generated phrase.</p>
       <audio id="player" controls></audio>
     </section>
     <details class="panel"><summary>Diagnostics</summary><pre id="log">VoiceChanger starting.</pre></details>
-    <footer>Speech recognition uses Microsoft Edge. It stays on-device only when Edge’s local model is available and installed; otherwise audio is sent to Microsoft’s speech service. Pocket TTS generates voice audio in this browser.</footer>
+    <footer>Speech recognition uses Google Chrome. It stays on-device only when Chrome’s local model is available and installed; otherwise audio is sent to Microsoft’s speech service. Pocket TTS generates voice audio in this browser.</footer>
   </main>
-  <script type="module" src="./src/main.js?v=edge-recognition-1"></script>
+  <script type="module" src="./src/main.js?v=Chrome-recognition-1"></script>
 </body>
 </html>
