@@ -95,7 +95,6 @@ async function cloneWav(){
 }
 $("cloneVoice").addEventListener("click",cloneWav);
 
-const VOSK_MODEL_URL="https://fiddle-app.github.io/voice-models/vosk-model-small-en-us-0.15.tar.gz";
 const SPELL_DICTIONARY_BASE="https://cdn.jsdelivr.net/npm/dictionary-en@4.0.0/";
 async function loadSpellingDictionary(){
  if(spellingDictionary)return spellingDictionary;
@@ -143,81 +142,12 @@ function autoCorrectText(text){
   return suggestion?preserveCase(word,suggestion):word;
  });
 }
-function scoreRecognitionCandidate(candidate){
- const raw=clean(candidate.text);
- if(!raw)return -Infinity;
- const words=raw.match(/[A-Za-z]+(?:['’][A-Za-z]+)?/g)||[];
- let known=0,fixable=0,unfixable=0;
- for(const word of words){
-  if(!spellingDictionary||spellingDictionary.check(word)){known++;continue;}
-  const suggestions=spellingDictionary.suggest(word,3)||[];
-  if(suggestions.some(item=>editDistance(word.toLowerCase(),item.toLowerCase())<=(word.length>=8?2:1)))fixable++;
-  else unfixable++;
- }
- const confidence=Math.max(0.0001,Math.min(1,Number(candidate.confidence)||0.0001));
- return Math.log(confidence)*0.35+(known/Math.max(1,words.length))*0.9+(fixable/Math.max(1,words.length))*0.25-(unfixable/Math.max(1,words.length))*0.45;
-}
-function chooseRecognitionText(result){
- const alternatives=Array.isArray(result?.alternatives)?result.alternatives:[];
- if(!alternatives.length)return clean(result?.text||"");
- const candidates=alternatives.filter(item=>item&&typeof item.text==="string");
- if(result?.text&&!candidates.some(item=>clean(item.text)===clean(result.text)))candidates.push({text:result.text,confidence:result.confidence});
- if(!candidates.length)return clean(result?.text||"");
- candidates.sort((a,b)=>scoreRecognitionCandidate(b)-scoreRecognitionCandidate(a));
- const selected=candidates[0],original=clean(result?.text||"");
- if(clean(selected.text)!==original)log("Vosk alternative ranking selected: "+clean(selected.text)+" (instead of "+original+").");
- return clean(selected.text);
-}
 function formatFinalSpeech(text){
  let phrase=clean(text);
  if(!phrase)return "";
  phrase=phrase.charAt(0).toLocaleUpperCase("en-US")+phrase.slice(1);
  if(!/[.!?…]$/.test(phrase))phrase+=".";
  return phrase;
-}
-
-async function loadContextModel(){
- if(contextModel)return contextModel;
- if(contextModelPromise)return contextModelPromise;
- contextModelPromise=(async()=>{
-  status("correctionStatus","Loading compact on-device language model (first use downloads about 45 MB)…");
-  const fillMask=await pipeline("fill-mask","Xenova/albert-base-v2",{dtype:"q8",device:"wasm"});
-  contextModel=fillMask;
-  log("Context-aware language model ready · ALBERT fill-mask · quantized WASM · cached by the browser.");
-  status("correctionStatus","Context-aware sentence correction is ready · on-device language model + Vosk alternatives.");
-  return contextModel;
- })();
- try{return await contextModelPromise;}finally{contextModelPromise=null;}
-}
-function tokenSimilarity(a,b){
- const x=a.toLowerCase(),y=b.toLowerCase();
- return 1-editDistance(x,y)/Math.max(x.length,y.length,1);
-}
-async function contextCorrectText(text){
- const input=clean(text);
- if(!input)return input;
- let model;
- try{model=await loadContextModel();}catch(error){log("Context model unavailable; using spelling correction only: "+error.message);return autoCorrectText(input);}
- const words=input.match(/[A-Za-z]+(?:['’][A-Za-z]+)?|[^A-Za-z]+/g)||[];
- let changed=0;
- for(let i=0;i<words.length&&changed<4;i++){
-  const word=words[i];
-  if(!/^[A-Za-z]{3,}$/.test(word))continue;
-  const left=words.slice(Math.max(0,i-5),i).join("").trim();
-  const right=words.slice(i+1,Math.min(words.length,i+6)).join("").trim();
-  const masked=(left+" [MASK] "+right).trim();
-  try{
-   const predictions=await model(masked,{top_k:20});
-   const candidates=(Array.isArray(predictions)?predictions:[]).map(item=>({word:String(item.token_str||"").trim().replace(/^##/,""),score:Number(item.score)||0})).filter(item=>/^[A-Za-z]{3,}$/.test(item.word));
-   const best=candidates.find(item=>tokenSimilarity(word,item.word)>=0.5&&item.word.toLowerCase()!==word.toLowerCase());
-   const currentIsKnown=spellingDictionary?.check(word)??true;
-   if(best&&best.score>=0.035&&(!currentIsKnown||best.score>=0.16)){
-    const old=word;words[i]=preserveCase(old,best.word);changed++;
-    log("Context correction: "+old+" → "+words[i]+" · model confidence "+best.score.toFixed(3));
-   }
-  }catch(error){log("Context correction skipped for '"+word+"': "+error.message);}
- }
- return autoCorrectText(words.join(""));
 }
 
 function renderInterimSpeech(rawPartial){
@@ -246,7 +176,7 @@ function edgeRecognitionConstructor(){
 function startMicCapture(){
  const Recognition=edgeRecognitionConstructor();
  if(!Recognition)throw new Error("This browser does not support the Web Speech API. Open VoiceChanger in Microsoft Edge.");
- if(!/Edg\\//.test(navigator.userAgent))throw new Error("Please open VoiceChanger in Microsoft Edge. Chrome cannot use Edge's recognition engine.");
+ if(!/Edg\//.test(navigator.userAgent))throw new Error("Please open VoiceChanger in Microsoft Edge. Chrome cannot use Edge's recognition engine.");
  speechRecognition=new Recognition();
  speechRecognition.lang="en-US";
  speechRecognition.continuous=true;
@@ -320,7 +250,7 @@ async function startListening(){
  if(listening)return;
  const Recognition=edgeRecognitionConstructor();
  if(!Recognition)throw new Error("Speech recognition is not available in this browser.");
- if(!/Edg\\//.test(navigator.userAgent))throw new Error("Open this page in Microsoft Edge to use Edge speech recognition.");
+ if(!/Edg\//.test(navigator.userAgent))throw new Error("Open this page in Microsoft Edge to use Edge speech recognition.");
  finalizedTranscript=clean($("transcript").value);
  listening=true;
  badge("micBadge","Starting…",true);
@@ -398,7 +328,7 @@ function stretchAudioWsola(input,targetLength,sampleRate){
 async function speak(text){
   const sentence=clean(text);
   if(!sentence||!tts||!voiceRef||speaking)return;
-  speaking=true;updateButtons();badge("micBadge","Generating voice",true);
+  speaking=true;try{speechRecognition?.stop();}catch{}updateButtons();badge("micBadge","Generating voice",true);
   const started=performance.now(),chunks=[];
   const timing=lastSpeechTiming;lastSpeechTiming=null;
   let firstChunk=0;
@@ -435,7 +365,7 @@ async function speak(text){
     log("Pocket TTS generated complete phrase · "+samples+" samples · "+modelMs+" ms model time.");
   }finally{
     speaking=false;updateButtons();
-    if(listening){badge("micBadge","Listening",true);status("loopStatus","Vosk is listening locally.");}
+    if(listening){badge("micBadge","Listening",true);status("loopStatus","Edge is listening.");}
     else badge("micBadge","Stopped");
   }
 }
