@@ -358,7 +358,7 @@ function wavBlob(samples,sampleRate){
 $("speakText").addEventListener("click",()=>speak($("transcript").value).catch(error=>{
   status("loopStatus","Pocket TTS failed: "+error.message);log("Speech output error: "+(error.stack||error));
 }));
-$("clearText").addEventListener("click",()=>{$("transcript").value="";generatedTranscriptSnapshot="";lastSpeechTiming=null;updateButtons()});
+$("clearText").addEventListener("click",()=>{$("transcript").value="";lastSpeechTiming=null;updateButtons()});
 window.addEventListener("beforeunload",()=>{
   listening=false;stopMicCapture();microphoneStream?.getTracks?.().forEach(track=>track.stop());microphoneStream=null;
   if(releaseVoskTabLock)releaseVoskTabLock();try{voskRecognizer?.remove?.();}catch{}try{voskModel?.terminate?.();}catch{}
