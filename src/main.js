@@ -128,6 +128,27 @@ function editDistance(a,b){
  return previous[b.length];
 }
 const CORRECTION_MEMORY_KEY="voicechanger-correction-memory-v1";
+const PHRASE_MEMORY_KEY="voicechanger-context-corrections-v1";
+function readCorrectionList(key,fallback=[]){
+ try{
+  const saved=JSON.parse(localStorage.getItem(key)||"null");
+  if(Array.isArray(saved))return saved.filter(item=>item&&typeof item.from==="string"&&typeof item.to==="string"&&item.from.trim()&&item.to.trim()).slice(0,500);
+ }catch{}
+ return fallback;
+}
+let correctionMemory=readCorrectionList(CORRECTION_MEMORY_KEY,[{from:"que",to:"cute"}]);
+let phraseCorrectionMemory=readCorrectionList(PHRASE_MEMORY_KEY);
+function preserveCase(source,target){
+ if(source===source.toUpperCase())return target.toUpperCase();
+ if(source[0]===source[0]?.toUpperCase())return target[0].toUpperCase()+target.slice(1);
+ return target;
+}
+function applyContextCorrections(text){
+ let result=String(text||"");
+ // Longer phrase examples run first so the surrounding words disambiguate similar-sounding words.
+ const rules=[...phraseCorrectionMemory].sort((a,b)=>b.from.length-a.from.length);
+ for(const rule of rules){
+  const escaped=rule.from.trim().replace(/[.*+?^${}()|[\]\\]/g,"\\const CORRECTION_MEMORY_KEY="voicechanger-correction-memory-v1";
 function loadCorrectionMemory(){
  try{
   const saved=JSON.parse(localStorage.getItem(CORRECTION_MEMORY_KEY)||"null");
@@ -147,7 +168,35 @@ function applyPersonalCorrections(text){
  });
 }
 function autoCorrectText(text){
- const personalized=applyPersonalCorrections(clean(text));
+ const personalized=applyPersonalCorrections(clean(text));");
+  const pattern=new RegExp("(^|[^\\p{L}\\p{N}])("+escaped+")(?=$|[^\\p{L}\\p{N}])","giu");
+  result=result.replace(pattern,(match,prefix,heard)=>prefix+preserveCase(heard,rule.to.trim()));
+ }
+ return result;
+}
+function applyPersonalCorrections(text){
+ return String(text||"").replace(/[A-Za-z]+(?:['’][A-Za-z]+)?/g,word=>{
+  const rule=correctionMemory.find(item=>item.from.trim().toLowerCase()===word.toLowerCase());
+  if(!rule)return word;
+  return preserveCase(word,rule.to.trim());
+ });
+}
+function saveContextCorrection(){
+ const from=clean($("heardCorrection").value),to=clean($("intendedCorrection").value);
+ if(!from||!to){status("correctionStatus","Enter both the phrase Vosk heard and the phrase you intended.");return;}
+ if(from.toLowerCase()===to.toLowerCase()){status("correctionStatus","Those phrases are already identical; enter a different correction.");return;}
+ const existing=phraseCorrectionMemory.findIndex(item=>item.from.toLowerCase()===from.toLowerCase());
+ if(existing>=0)phraseCorrectionMemory[existing]={from,to};else phraseCorrectionMemory.push({from,to});
+ phraseCorrectionMemory=phraseCorrectionMemory.slice(-500);
+ try{localStorage.setItem(PHRASE_MEMORY_KEY,JSON.stringify(phraseCorrectionMemory));}
+ catch(error){status("correctionStatus","Could not save this correction in browser storage: "+error.message);return;}
+ $("heardCorrection").value="";$("intendedCorrection").value="";
+ status("correctionStatus",'Learned "'+from+'" → "'+to+'". This phrase-level rule will be used in future dictation.');
+ log('Learned context correction: "'+from+'" → "'+to+'".');
+}
+$("saveCorrection").addEventListener("click",saveContextCorrection);
+function autoCorrectText(text){
+ const personalized=applyPersonalCorrections(applyContextCorrections(clean(text)));
  if(!spellingDictionary)return personalized;
  return personalized.replace(/[A-Za-z]+(?:['’][A-Za-z]+)?/g,word=>{
   if(word.length<4||spellingDictionary.check(word))return word;
