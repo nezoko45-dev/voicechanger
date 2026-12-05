@@ -1,7 +1,7 @@
 import { PocketTTS } from "pocket-tts-js";
 let tts=null,voiceRef=null,browserRecognition=null;
 let recognitionRestartTimer=null,recognitionRestartDelay=500;
-let listening=false,speaking=false,browserPaused=false,inputPaused=false,playerUrl=null;
+let listening=false,speaking=false,browserPaused=false,playerUrl=null;
 let ttsLoadPromise=null,lastSpeechTiming=null;
 const $=id=>document.getElementById(id);
 const log=message=>{$("log").textContent+="\n"+message;$("log").scrollTop=$("log").scrollHeight};
@@ -93,16 +93,75 @@ async function cloneWav(){
 }
 $("cloneVoice").addEventListener("click",cloneWav);
 
+function scheduleRecognitionStart(delay=350){
+  if(!listening||browserPaused||speaking)return;
+  clearTimeout(recognitionRestartTimer);
+  recognitionRestartTimer=setTimeout(()=>{
+    if(!listening||browserPaused||speaking||!browserRecognition)return;
+    try{browserRecognition.start();log("Google recognition start requested.");}
+    catch(error){
+      log("Recognition start is not ready yet: "+error.message+" Retrying.");
+      const retryDelay=recognitionRestartDelay;
+      recognitionRestartDelay=Math.min(4000,recognitionRestartDelay*2);
+      scheduleRecognitionStart(Math.max(500,Math.min(2500,retryDelay)));
+    }
+  },delay);
+}
 function enableChromeDictation(){
   const SpeechRecognition=window.SpeechRecognition||window.webkitSpeechRecognition;
-  if(!SpeechRecognition){badge("recognitionBadge","Unsupported");status("recognitionStatus","Google/Chrome Speech Recognition is unavailable. Open this page in desktop Google Chrome.");log("Chrome Speech Recognition API is not available.");return;}
+  if(!SpeechRecognition){
+    badge("recognitionBadge","Unsupported");
+    status("recognitionStatus","Chrome Speech Recognition is unavailable in this browser session. Use desktop Google Chrome.");
+    log("SpeechRecognition API missing: window.SpeechRecognition and window.webkitSpeechRecognition are unavailable.");
+    return;
+  }
   browserRecognition=new SpeechRecognition();
   browserRecognition.lang="en-US";browserRecognition.continuous=true;browserRecognition.interimResults=true;browserRecognition.maxAlternatives=1;
-  browserRecognition.onstart=()=>{recognitionRestartDelay=500;badge("micBadge","Listening",true);status("loopStatus","Google Speech Recognition is listening. Speak naturally.");log("Google Speech Recognition started.");};
-  browserRecognition.onresult=event=>{let interim="";for(let i=event.resultIndex;i<event.results.length;i++){const result=event.results[i],phrase=clean(result[0]?.transcript||"");if(result.isFinal&&phrase)handleRecognizedPhrase(phrase);else interim+=phrase+" ";}$("liveInterim").textContent=clean(interim)?("Hearing: "+clean(interim)):"";};
-  browserRecognition.onerror=event=>{log("Google Speech Recognition error: "+event.error);if(event.error==="not-allowed"||event.error==="service-not-allowed"||event.error==="audio-capture"){listening=false;browserPaused=true;badge("micBadge","Permission blocked");status("loopStatus","Recognition was blocked ("+event.error+"). Check Chrome microphone permissions, then press Start microphone.");updateButtons();}else if(event.error==="network"){status("loopStatus","Google recognition connection interrupted. Reconnecting automatically…");}else if(event.error==="no-speech"){log("No speech detected; automatic restart will follow.");}};
-  browserRecognition.onend=()=>{if(!listening||speaking||browserPaused)return;const delay=recognitionRestartDelay;recognitionRestartDelay=Math.min(4000,recognitionRestartDelay*2);log("Recognition ended; restarting in "+delay+" ms.");clearTimeout(recognitionRestartTimer);recognitionRestartTimer=setTimeout(()=>{if(!listening||speaking||browserPaused)return;try{browserRecognition.start();}catch(error){log("Recognition restart attempt failed: "+error.message);recognitionRestartTimer=setTimeout(()=>{if(!listening||speaking||browserPaused)return;try{browserRecognition.start();}catch(retryError){log("Recognition retry failed: "+retryError.message);}},Math.min(4000,recognitionRestartDelay));}},delay);};
-  badge("recognitionBadge","Google ready",true);status("recognitionStatus","Google/Chrome Speech Recognition is ready. It uses Chrome's online recognition service; no local dictation model is required.");log("Google/Chrome Speech Recognition initialized · automatic restart enabled.");updateButtons();
+  browserRecognition.onstart=()=>{
+    recognitionRestartDelay=500;
+    badge("micBadge","Listening",true);
+    status("loopStatus","Google Speech Recognition is listening. Speak naturally.");
+    log("Google Speech Recognition session started.");
+  };
+  browserRecognition.onresult=event=>{
+    let interim="";
+    for(let i=event.resultIndex;i<event.results.length;i++){
+      const result=event.results[i],phrase=clean(result[0]?.transcript||"");
+      if(result.isFinal&&phrase){log("Final recognition result: "+phrase);void handleRecognizedPhrase(phrase);}
+      else if(phrase)interim+=phrase+" ";
+    }
+    $("liveInterim").textContent=clean(interim)?("Hearing: "+clean(interim)):"";
+  };
+  browserRecognition.onerror=event=>{
+    log("Google Speech Recognition error: "+event.error+(event.message?" · "+event.message:""));
+    if(event.error==="not-allowed"||event.error==="service-not-allowed"){
+      listening=false;browserPaused=true;clearTimeout(recognitionRestartTimer);
+      badge("micBadge","Permission blocked");
+      status("loopStatus","Chrome blocked speech recognition. Allow microphone access for this site in Chrome site settings, then press Start microphone.");
+      updateButtons();
+    }else if(event.error==="audio-capture"){
+      listening=false;browserPaused=true;clearTimeout(recognitionRestartTimer);
+      badge("micBadge","Microphone unavailable");
+      status("loopStatus","Chrome could not access a microphone. Check your Windows input device and Chrome microphone permissions.");
+      updateButtons();
+    }else if(event.error==="network"){
+      status("loopStatus","Google speech service connection failed. Check your internet connection; Chrome will retry automatically.");
+    }else if(event.error==="no-speech"){
+      log("No speech detected; automatic restart will follow.");
+    }
+  };
+  browserRecognition.onend=()=>{
+    $("liveInterim").textContent="";
+    if(!listening||browserPaused||speaking)return;
+    const delay=recognitionRestartDelay;
+    recognitionRestartDelay=Math.min(4000,recognitionRestartDelay*2);
+    log("Recognition session ended; restarting in "+delay+" ms.");
+    scheduleRecognitionStart(delay);
+  };
+  badge("recognitionBadge","Google ready",true);
+  status("recognitionStatus","Chrome online speech recognition is ready. Press Start microphone and allow microphone access when prompted.");
+  log("Google/Chrome Speech Recognition initialized · guarded automatic restart enabled.");
+  updateButtons();
 }
 enableChromeDictation();
 
@@ -110,7 +169,6 @@ async function handleRecognizedPhrase(rawText){
   const phrase=clean(rawText);
   if(!phrase)return;
   $("liveInterim").textContent="";
-  lastSpeechTiming=null;
   $("transcript").value=clean($("transcript").value+" "+phrase);
   updateButtons();
   log("Google recognized: "+phrase);
@@ -120,20 +178,36 @@ async function handleRecognizedPhrase(rawText){
     catch(error){log("Pocket TTS playback error: "+(error.stack||error));status("loopStatus","Speech output failed: "+error.message)}
     finally{resumeAudioInput()}
   }else{
-    lastSpeechTiming=null;
     status("loopStatus","Dictation received. Load Pocket TTS and clone a WAV to hear the cloned voice.");
   }
 }
-
 async function startListening(){
   if(listening||!browserRecognition)return;
-  try{listening=true;browserPaused=false;clearTimeout(recognitionRestartTimer);browserRecognition.start();badge("micBadge","Starting…",true);status("loopStatus","Starting Google Speech Recognition…");updateButtons();}
-  catch(error){listening=false;badge("micBadge","Start failed");status("loopStatus","Could not start Google dictation: "+error.message);log("Recognition start error: "+error.message);updateButtons();}
+  listening=true;browserPaused=false;recognitionRestartDelay=500;
+  clearTimeout(recognitionRestartTimer);
+  badge("micBadge","Starting…",true);
+  status("loopStatus","Starting Google Speech Recognition…");
+  updateButtons();
+  scheduleRecognitionStart(0);
 }
-
-function pauseAudioInput(){if(inputPaused)return;inputPaused=true;if(browserRecognition){browserPaused=true;clearTimeout(recognitionRestartTimer);try{browserRecognition.stop()}catch{}}}
-function resumeAudioInput(){if(!inputPaused)return;inputPaused=false;if(browserRecognition&&listening){browserPaused=false;clearTimeout(recognitionRestartTimer);try{browserRecognition.start()}catch(error){log("Google recognition resume: "+error.message)}}}
-async function stopListening(){listening=false;browserPaused=true;inputPaused=false;clearTimeout(recognitionRestartTimer);if(browserRecognition)try{browserRecognition.stop()}catch{}$("liveInterim").textContent="";badge("micBadge","Stopped");status("loopStatus","Google Speech Recognition stopped.");updateButtons();}
+function pauseAudioInput(){
+  if(browserPaused)return;
+  browserPaused=true;clearTimeout(recognitionRestartTimer);
+  try{browserRecognition?.stop()}catch(error){log("Recognition stop request: "+error.message)}
+}
+function resumeAudioInput(){
+  if(!listening)return;
+  browserPaused=false;
+  scheduleRecognitionStart(500);
+}
+async function stopListening(){
+  listening=false;browserPaused=true;clearTimeout(recognitionRestartTimer);
+  try{browserRecognition?.stop()}catch{}
+  $("liveInterim").textContent="";
+  badge("micBadge","Stopped");
+  status("loopStatus","Google Speech Recognition stopped.");
+  updateButtons();
+}
 $("startMic").addEventListener("click",startListening);
 $("stopMic").addEventListener("click",stopListening);
 
@@ -181,8 +255,6 @@ function stretchAudioWsola(input,targetLength,sampleRate){
 async function speak(text){
   const sentence=clean(text);
   if(!sentence||!tts||!voiceRef||speaking)return;
-  const shouldResume=listening&&!inputPaused;
-  if(shouldResume)pauseAudioInput();
   speaking=true;updateButtons();badge("micBadge","Generating voice",true);
   const started=performance.now(),chunks=[];
   const timing=lastSpeechTiming;lastSpeechTiming=null;
@@ -220,7 +292,6 @@ async function speak(text){
     log("Pocket TTS generated complete phrase · "+samples+" samples · "+modelMs+" ms model time.");
   }finally{
     speaking=false;updateButtons();
-    if(shouldResume)resumeAudioInput();
     if(listening){badge("micBadge","Listening",true);status("loopStatus","Google Speech Recognition is listening.");}
     else badge("micBadge","Stopped");
   }
@@ -238,7 +309,7 @@ $("speakText").addEventListener("click",()=>speak($("transcript").value).catch(e
 }));
 $("clearText").addEventListener("click",()=>{$("transcript").value="";lastSpeechTiming=null;updateButtons()});
 window.addEventListener("beforeunload",()=>{
-  listening=false;try{browserRecognition?.abort()}catch{}
+  listening=false;browserPaused=true;try{browserRecognition?.abort()}catch{}
   clearTimeout(recognitionRestartTimer);
   if(playerUrl)URL.revokeObjectURL(playerUrl);
   try{tts?.destroy?.()}catch{}
