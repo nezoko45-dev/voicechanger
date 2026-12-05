@@ -204,6 +204,7 @@ function autoCorrectText(text){
 }
 
 async function handleRecognizedPhrase(rawPhrase){
+ if(correctionSaveTimer){clearTimeout(correctionSaveTimer);correctionSaveTimer=null;learnEditedTranscript();}
  const phrase=autoCorrectText(rawPhrase);
  if(!phrase)return;
  if(phrase!==rawPhrase)log("Auto-correct: "+rawPhrase+" → "+phrase);
