@@ -10,7 +10,8 @@
   },
   "dependencies": {
     "pocket-tts-js": "0.1.0",
-    "vite": "^8.0.12"
+    "vite": "^8.0.12",
+    "typo-js": "^2.0.0"
   },
   "engines": {
     "node": ">=20.19.0"
