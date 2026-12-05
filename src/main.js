@@ -14,7 +14,7 @@ const clean=value=>String(value||"").trim().replace(/\s+/g," ");
 function updateButtons(){
   $("voiceFile").disabled=!tts;
   $("cloneVoice").disabled=!tts||!$("voiceFile").files?.[0];
-  $("startMic").disabled=!(window.SpeechRecognition||window.webkitSpeechRecognition)||!(/Chrome\\//.test(navigator.userAgent))||/Edg\\//.test(navigator.userAgent)||listening;
+  $("startMic").disabled=!(window.SpeechRecognition||window.webkitSpeechRecognition)||!(/Chrome\//.test(navigator.userAgent))||/Edg\\//.test(navigator.userAgent)||listening;
   $("stopMic").disabled=!listening;
   $("speakText").disabled=!tts||!voiceRef||speaking||!clean($("transcript").value);
 }
@@ -176,7 +176,7 @@ function chromeRecognitionConstructor(){
 function startMicCapture(){
  const Recognition=chromeRecognitionConstructor();
  if(!Recognition)throw new Error("Chrome speech recognition is unavailable. Update Google Chrome and try again.");
- if(!/Chrome\\//.test(navigator.userAgent)||/Edg\\//.test(navigator.userAgent))throw new Error("Please open VoiceChanger in Google Chrome to use Chrome speech recognition.");
+ if(!/Chrome\//.test(navigator.userAgent)||/Edg\\//.test(navigator.userAgent))throw new Error("Please open VoiceChanger in Google Chrome to use Chrome speech recognition.");
  speechRecognition=new Recognition();
  speechRecognition.lang="en-US";
  speechRecognition.continuous=true;
@@ -249,7 +249,7 @@ async function startListening(){
  if(listening)return;
  const Recognition=chromeRecognitionConstructor();
  if(!Recognition)throw new Error("Chrome speech recognition is not available. Open this page in Google Chrome.");
- if(!/Chrome\\//.test(navigator.userAgent)||/Edg\\//.test(navigator.userAgent))throw new Error("Open this page in Google Chrome to use Chrome speech recognition.");
+ if(!/Chrome\//.test(navigator.userAgent)||/Edg\\//.test(navigator.userAgent))throw new Error("Open this page in Google Chrome to use Chrome speech recognition.");
  finalizedTranscript=clean($("transcript").value);
  listening=true;
  badge("micBadge","Starting…",true);
@@ -274,7 +274,7 @@ async function stopListening(){
  listening=false;stopMicCapture();
  $("liveInterim").textContent="";
  badge("micBadge","Stopped");
- status("loopStatus","Edge speech recognition stopped.");
+ status("loopStatus","Chrome speech recognition stopped.");
  updateButtons();
 }
 function pauseAudioInput(){}
