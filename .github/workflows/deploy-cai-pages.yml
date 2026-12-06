@@ -1,4 +1,4 @@
-name: Deploy CAI Speech Controls Pages
+name: Deploy Character.AI Controller Pages
 on:
   workflow_dispatch:
   push:
@@ -8,32 +8,49 @@ on:
     paths:
       - "cai-speech-bridge/**"
       - "c-ai-pages/**"
+      - "docs/**"
       - ".github/workflows/deploy-cai-pages.yml"
+
 permissions:
   contents: read
   pages: write
   id-token: write
+
 concurrency:
-  group: cai-pages
+  group: cai-controller-pages
   cancel-in-progress: true
+
 jobs:
   deploy:
+    runs-on: ubuntu-latest
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
-    runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/configure-pages@v5
-      - name: Prepare Pages site
-        shell: pwsh
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Prepare site
         run: |
-          New-Item -ItemType Directory -Force -Path public | Out-Null
-          if (Test-Path 'c-ai-pages') { Copy-Item -Path 'c-ai-pages' -Destination 'public/c-ai-pages' -Recurse -Force }
-          if (Test-Path 'cai-speech-bridge') { Copy-Item -Path 'cai-speech-bridge' -Destination 'public/cai-speech-bridge' -Recurse -Force }
-          New-Item -ItemType File -Force -Path 'public/.nojekyll' | Out-Null
-      - uses: actions/upload-pages-artifact@v3
+          set -euo pipefail
+          mkdir -p public
+          test -f cai-speech-bridge/index.html
+          cp -R cai-speech-bridge public/cai-speech-bridge
+          if [ -d c-ai-pages ]; then
+            cp -R c-ai-pages public/c-ai-pages
+          fi
+          touch public/.nojekyll
+          echo "Prepared site files:"
+          find public -maxdepth 3 -type f -print
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
         with:
           path: public
-      - id: deployment
+
+      - name: Deploy to GitHub Pages
+        id: deployment
         uses: actions/deploy-pages@v4
