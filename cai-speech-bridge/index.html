@@ -8,7 +8,7 @@
 </style>
 </head>
 <body><main class="app">
-<h1>💬 Character.AI Controller</h1><p class="sub">Dictate with Microsoft Edge speech recognition, send to Character.AI, then play the reply aloud.</p>
+<h1>💬 Character.AI Controller</h1><p class="sub">Dictate with Microsoft Edge speech recognition, send to Character.AI, then use Character.AI’s main Voice toggle.</p>
 <section class="panel"><h2>Connection</h2><div class="row"><button id="check">Check EXE</button><span id="indicator"><i class="dot"></i>Not connected</span></div><p id="status" class="status">Start CAI-Bridge.exe, then check the connection.</p></section>
 <section class="panel"><h2>Edge voice dictation</h2><div class="row"><button class="record" id="dictate">🎙 Start dictation</button><button id="stopDictation" disabled>Stop listening</button><label class="switch"><input id="autoSend" type="checkbox" checked><span>Automatically send after a pause</span></label></div><p id="speechStatus" class="hint">Open this page in Microsoft Edge to use Edge speech recognition. Allow microphone access when prompted.</p></section>
 <section class="panel"><h2>Send a message</h2><textarea id="message" placeholder="Speak or type your message to Character.AI…"></textarea><div class="row" style="margin-top:12px"><button class="primary" id="send">Send message ↗</button><button id="clear">Clear</button></div><p class="hint">After sending, the EXE waits for the reply to finish, then clicks Character.AI’s main Voice toggle—no SVG selector needed.</p></section>
@@ -28,7 +28,7 @@ $('open').onclick=async()=>{try{const j=await request('/open',{});show(j.message
 $('auto').onchange=async()=>{try{const j=await request('/voice/auto',{enabled:$('auto').checked});show(j.message,true)}catch(e){$('auto').checked=!$('auto').checked;show(e.message)}};
 const SpeechRecognition=window.SpeechRecognition||window.webkitSpeechRecognition;
 let recognition=null,listening=false,finalText='',sendTimer=null,restartTimer=null,shouldRestart=false,isSending=false;
-const isEdge=/Edg\\//.test(navigator.userAgent);
+const isEdge=/Edg\//.test(navigator.userAgent);
 if(!SpeechRecognition){
  $('dictate').disabled=true;
  $('speechStatus').textContent='Speech recognition is unavailable in this browser. Open this page in the latest Microsoft Edge and allow microphone access.';
