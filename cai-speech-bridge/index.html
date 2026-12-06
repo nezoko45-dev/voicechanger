@@ -1,29 +1,54 @@
 <!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="Send Character.AI messages through a local Windows helper and automatically cycle voice mode while idle.">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="Dictate and send Character.AI messages using Edge speech recognition and a local Windows helper.">
 <title>Character.AI Message Controller</title>
 <style>
-:root{color-scheme:dark}*{box-sizing:border-box}body{margin:0;min-height:100vh;background:#0b1020;color:#edf2ff;font:15px/1.5 system-ui,-apple-system,Segoe UI,sans-serif;display:grid;place-items:center;padding:24px}.app{width:min(720px,100%)}h1{font-size:clamp(25px,5vw,36px);margin:0 0 6px}.sub{color:#9ba9c5;margin:0 0 22px}.panel{background:#141d33;border:1px solid #2a3858;border-radius:18px;padding:20px;margin:14px 0;box-shadow:0 12px 40px #0003}.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}button{border:0;border-radius:11px;padding:12px 17px;background:#293958;color:white;font-weight:650;cursor:pointer}button.primary{background:#526df5}button:disabled{opacity:.5;cursor:not-allowed}textarea{width:100%;min-height:130px;resize:vertical;background:#0c1427;color:#fff;border:1px solid #344464;border-radius:12px;padding:14px;font:inherit;outline:none}textarea:focus{border-color:#8093ff}.status{white-space:pre-wrap;background:#0c1427;border-radius:10px;padding:12px;color:#b9c8e6;min-height:48px;overflow-wrap:anywhere}.dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:#e2a34c;margin-right:8px}.dot.ok{background:#45d49a}.hint{color:#91a1bf;font-size:13px}.switch{display:flex;align-items:center;gap:9px}.switch input{width:18px;height:18px;accent-color:#657bff}.foot{color:#71809e;font-size:12px;text-align:center;margin-top:20px}
+:root{color-scheme:dark}*{box-sizing:border-box}body{margin:0;min-height:100vh;background:#0b1020;color:#edf2ff;font:15px/1.5 system-ui,-apple-system,Segoe UI,sans-serif;display:grid;place-items:center;padding:24px}.app{width:min(760px,100%)}h1{font-size:clamp(25px,5vw,36px);margin:0 0 6px}.sub{color:#9ba9c5;margin:0 0 22px}.panel{background:#141d33;border:1px solid #2a3858;border-radius:18px;padding:20px;margin:14px 0;box-shadow:0 12px 40px #0003}.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}button{border:0;border-radius:11px;padding:12px 17px;background:#293958;color:white;font-weight:650;cursor:pointer}button.primary{background:#526df5}button.record{background:#a83f63}button:disabled{opacity:.5;cursor:not-allowed}textarea{width:100%;min-height:130px;resize:vertical;background:#0c1427;color:#fff;border:1px solid #344464;border-radius:12px;padding:14px;font:inherit;outline:none}textarea:focus{border-color:#8093ff}.status{white-space:pre-wrap;background:#0c1427;border-radius:10px;padding:12px;color:#b9c8e6;min-height:48px;overflow-wrap:anywhere}.dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:#e2a34c;margin-right:8px}.dot.ok{background:#45d49a}.hint{color:#91a1bf;font-size:13px}.switch{display:flex;align-items:center;gap:9px}.switch input{width:18px;height:18px;accent-color:#657bff}.foot{color:#71809e;font-size:12px;text-align:center;margin-top:20px}
 </style>
 </head>
 <body><main class="app">
-<h1>💬 Character.AI Controller</h1><p class="sub">Send messages from this page to Character.AI through your Windows helper.</p>
+<h1>💬 Character.AI Controller</h1><p class="sub">Dictate with Microsoft Edge speech recognition, send to Character.AI, then play the reply aloud.</p>
 <section class="panel"><h2>Connection</h2><div class="row"><button id="check">Check EXE</button><span id="indicator"><i class="dot"></i>Not connected</span></div><p id="status" class="status">Start CAI-Bridge.exe, then check the connection.</p></section>
-<section class="panel"><h2>Send a message</h2><textarea id="message" placeholder="Type your message to Character.AI…"></textarea><div class="row" style="margin-top:12px"><button class="primary" id="send">Send message ↗</button><button id="clear">Clear</button></div><p class="hint">The EXE will focus the Character.AI tab, enter your message, and submit it.</p></section>
-<section class="panel"><h2>Automatic voice cycling</h2><div class="row"><label class="switch"><input id="auto" type="checkbox" checked><span>Enable automatic voice toggle</span></label><span class="hint">5-second idle interval</span></div><p class="hint">When no message is being sent, the EXE alternates the Character.AI voice toggle ON and OFF every five seconds. Cycling pauses while a message is being handled.</p><div class="row"><button id="toggle">Toggle voice now</button><button id="open">Open Character.AI in Chrome</button></div></section>
-<div class="foot">Messages are sent through your own local EXE. This page does not store your chats.</div>
+<section class="panel"><h2>Edge voice dictation</h2><div class="row"><button class="record" id="dictate">🎙 Start dictation</button><button id="stopDictation" disabled>Stop listening</button><label class="switch"><input id="autoSend" type="checkbox" checked><span>Automatically send after a pause</span></label></div><p id="speechStatus" class="hint">Open this page in Microsoft Edge to use Edge speech recognition. Allow microphone access when prompted.</p></section>
+<section class="panel"><h2>Send a message</h2><textarea id="message" placeholder="Speak or type your message to Character.AI…"></textarea><div class="row" style="margin-top:12px"><button class="primary" id="send">Send message ↗</button><button id="clear">Clear</button></div><p class="hint">After sending, the EXE waits for the reply and activates its accessible “Play voice” control—no SVG selector needed.</p></section>
+<section class="panel"><h2>Automatic voice cycling</h2><div class="row"><label class="switch"><input id="auto" type="checkbox" checked><span>Enable automatic voice toggle</span></label><span class="hint">5-second idle interval</span></div><p class="hint">When no message is being handled, the EXE alternates the Character.AI voice toggle ON and OFF every five seconds.</p><div class="row"><button id="toggle">Toggle voice now</button><button id="open">Open Character.AI in Chrome</button></div></section>
+<div class="foot">Messages are sent through your own local EXE. Dictation uses your browser's speech service.</div>
 </main>
 <script>
-const $=id=>document.getElementById(id);const base='http://127.0.0.1:8788';
+const $=id=>document.getElementById(id),base='http://127.0.0.1:8788';
 async function request(path,body){const r=await fetch(base+path,{method:body===undefined?'GET':'POST',headers:body===undefined?{}:{'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});let j={};try{j=await r.json()}catch{}if(!r.ok||j.ok===false)throw Error(j.error||'EXE returned HTTP '+r.status);return j}
 function show(message,ok=false){$('status').textContent=message;$('indicator').innerHTML='<i class="dot '+(ok?'ok':'')+'"></i>'+(ok?'Connected':'Not connected')}
 async function check(){try{const j=await request('/status');show(j.message+'\nVoice cycling: '+(j.autoVoice?'ON':'OFF')+'\nState: '+(j.busy?'Busy':'Idle'),true);$('auto').checked=!!j.autoVoice}catch(e){show(e.message)}}
-$('check').onclick=check;$('send').onclick=async()=>{const text=$('message').value.trim();if(!text)return; $('send').disabled=true;try{const j=await request('/message',{text});show(j.message||'Message sent to Character.AI.',true);$('message').value=''}catch(e){show('Send failed: '+e.message)}finally{$('send').disabled=false}};
-$('message').addEventListener('keydown',e=>{if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)){e.preventDefault();$('send').click()}});
+async function sendMessage(text){text=(text??$('message').value).trim();if(!text)return;$('send').disabled=true;try{const j=await request('/message',{text});show(j.message||'Message sent. Waiting for voice playback.',true);$('message').value=''}catch(e){show('Send failed: '+e.message)}finally{$('send').disabled=false}}
+$('check').onclick=check;$('send').onclick=()=>sendMessage();$('message').addEventListener('keydown',e=>{if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)){e.preventDefault();sendMessage()}});
 $('clear').onclick=()=>$('message').value='';
 $('toggle').onclick=async()=>{try{const j=await request('/voice/toggle',{});show(j.message||'Voice toggle clicked.',true)}catch(e){show(e.message)}};
 $('open').onclick=async()=>{try{const j=await request('/open',{});show(j.message||'Character.AI opened.',true)}catch(e){show(e.message)}};
 $('auto').onchange=async()=>{try{const j=await request('/voice/auto',{enabled:$('auto').checked});show(j.message,true)}catch(e){$('auto').checked=!$('auto').checked;show(e.message)}};
+const SpeechRecognition=window.SpeechRecognition||window.webkitSpeechRecognition;
+let recognition=null,listening=false,finalText='',sendTimer=null;
+const isEdge=/Edg\//.test(navigator.userAgent);
+if(!SpeechRecognition){$('dictate').disabled=true;$('speechStatus').textContent='Speech recognition is not available in this browser. Open this page in Microsoft Edge.'}
+else if(!isEdge){$('speechStatus').textContent='This browser exposes speech recognition, but Edge mode is intended for Microsoft Edge. Open this page in Edge for Edge recognition.'}
+function startDictation(){
+ if(!SpeechRecognition)return;
+ if(!isEdge){$('speechStatus').textContent='Please open this page in Microsoft Edge, then press Start dictation.';return}
+ if(recognition&&listening)return;
+ recognition=new SpeechRecognition();recognition.lang='en-US';recognition.continuous=true;recognition.interimResults=true;recognition.maxAlternatives=1;
+ finalText='';$('message').value='';
+ recognition.onstart=()=>{listening=true;$('dictate').disabled=true;$('stopDictation').disabled=false;$('speechStatus').textContent='Listening… speak naturally. Recognition will restart if Edge ends the session.'};
+ recognition.onresult=e=>{
+  let interim='';
+  for(let i=e.resultIndex;i<e.results.length;i++){const phrase=e.results[i][0].transcript;if(e.results[i].isFinal){finalText+=(finalText?' ':'')+phrase.trim();}else interim+=phrase}
+  $('message').value=(finalText+(interim?' '+interim:'')).trim();
+  if(finalText&&$('autoSend').checked){clearTimeout(sendTimer);sendTimer=setTimeout(async()=>{if(!listening)return;const text=finalText.trim();finalText='';if(text){recognition.stop();await sendMessage(text)}},1100)}
+ };
+ recognition.onerror=e=>{$('speechStatus').textContent='Speech recognition: '+e.error+(e.error==='not-allowed'?' — allow microphone access in Edge settings.':'')};
+ recognition.onend=()=>{listening=false;$('dictate').disabled=false;$('stopDictation').disabled=true;if($('autoSend').checked&&finalText.trim()){const text=finalText.trim();finalText='';sendMessage(text)}else if($('speechStatus').textContent.startsWith('Listening')){$('speechStatus').textContent='Recognition paused. Press Start dictation to resume.'}};
+ try{recognition.start()}catch(e){$('speechStatus').textContent='Could not start recognition: '+e.message}
+}
+$('dictate').onclick=startDictation;
+$('stopDictation').onclick=()=>{clearTimeout(sendTimer);if(recognition)recognition.stop();listening=false;$('speechStatus').textContent='Dictation stopped.'};
 check();setInterval(check,10000);
 </script></body></html>
