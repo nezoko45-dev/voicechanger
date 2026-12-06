@@ -8,11 +8,11 @@
 </style>
 </head>
 <body><main class="app">
-<h1>💬 Character.AI Controller</h1><p class="sub">Dictate with Microsoft Chrome speech recognition, send to Character.AI, then use Character.AI’s main Voice toggle.</p>
+<h1>💬 Character.AI Controller</h1><p class="sub">Dictate with Google Chrome speech recognition, send to Character.AI, then use Character.AI’s main Voice toggle.</p>
 <section class="panel"><h2>Connection</h2><div class="row"><button id="check">Check EXE</button><span id="indicator"><i class="dot"></i>Not connected</span></div><p id="status" class="status">Start CAI-Bridge.exe, then check the connection.</p></section>
-<section class="panel"><h2>Chrome voice dictation</h2><div class="row"><button class="record" id="dictate">🎙 Start dictation</button><button id="stopDictation" disabled>Stop listening</button><label class="switch"><input id="autoSend" type="checkbox" checked><span>Automatically send after a pause</span></label></div><p id="speechStatus" class="hint">Open this page in Google Chrome to use Chrome speech recognition. Allow microphone access when prompted.</p></section>
+<section class="panel"><h2>Chrome voice dictation</h2><div class="row"><button class="record" id="dictate">🎙 Start dictation</button><button id="stopDictation" disabled>Stop listening</button><label class="switch"><input id="autoSend" type="checkbox" checked><span>Auto-send after 2.5 seconds of silence (keeps listening)</span></label></div><p id="speechStatus" class="hint">Open this page in Google Chrome to use Chrome speech recognition. Allow microphone access when prompted.</p></section>
 <section class="panel"><h2>Send a message</h2><textarea id="message" placeholder="Speak or type your message to Character.AI…"></textarea><div class="row" style="margin-top:12px"><button class="primary" id="send">Send message ↗</button><button id="clear">Clear</button></div><p class="hint">After sending, the EXE waits for the reply to finish, then clicks Character.AI’s main Voice toggle—no SVG selector needed.</p></section>
-<section class="panel"><h2>Automatic voice cycling</h2><div class="row"><label class="switch"><input id="auto" type="checkbox" checked><span>Enable automatic voice toggle</span></label><span class="hint">5-second idle interval</span></div><p class="hint">When no message is being handled, the EXE alternates the Character.AI voice toggle ON and OFF every five seconds.</p><div class="row"><button id="toggle">Toggle voice now</button><button id="open">Open Character.AI in Google Chrome</button></div></section>
+<section class="panel"><h2>Automatic voice cycling</h2><div class="row"><label class="switch"><input id="auto" type="checkbox" checked><span>Enable automatic voice toggle</span></label><span class="hint">5-second idle interval</span></div><p class="hint">When no message is being handled, the EXE alternates the Character.AI voice toggle ON and OFF every five seconds.</p><div class="row"><button id="toggle">Toggle voice now</button><button id="open">Open Character.AI in Microsoft Edge</button></div></section>
 <div class="foot">Messages are sent through your own local EXE. Dictation uses Chrome's speech service.</div>
 </main>
 <script>
@@ -27,7 +27,7 @@ $('toggle').onclick=async()=>{try{const j=await request('/voice/toggle',{});show
 $('open').onclick=async()=>{try{const j=await request('/open',{});show(j.message||'Character.AI opened.',true)}catch(e){show(e.message)}};
 $('auto').onchange=async()=>{try{const j=await request('/voice/auto',{enabled:$('auto').checked});show(j.message,true)}catch(e){$('auto').checked=!$('auto').checked;show(e.message)}};
 const SpeechRecognition=window.SpeechRecognition||window.webkitSpeechRecognition;
-let recognition=null,listening=false,finalText='',sendTimer=null,restartTimer=null,shouldRestart=false,isSending=false;
+let recognition=null,listening=false,finalText='',interimText='',sendTimer=null,restartTimer=null,shouldRestart=false;\nlet sendQueue=[],queueRunning=false;
 const isChrome=/Chrome\//.test(navigator.userAgent)&&!/Edg\//.test(navigator.userAgent);
 if(!SpeechRecognition){
  $('dictate').disabled=true;
@@ -45,7 +45,7 @@ function setSpeechButtons(active){
 function scheduleRecognitionRestart(delay=500){
  clearTimeout(restartTimer);
  restartTimer=setTimeout(()=>{
-  if(!shouldRestart||isSending||listening||!recognition)return;
+  if(!shouldRestart||listening||!recognition)return;
   try{recognition.start()}catch(e){
    $('speechStatus').textContent='Restarting Chrome recognition…';
    scheduleRecognitionRestart(900);
@@ -53,17 +53,19 @@ function scheduleRecognitionRestart(delay=500){
  },delay);
 }
 async function sendRecognizedText(text){
- if(!text||isSending)return;
- isSending=true;
- clearTimeout(sendTimer);
+ if(!text)return;
+ sendQueue.push(text);
+ if(queueRunning)return;
+ queueRunning=true;
  try{
-  if(recognition&&listening)recognition.stop();
-  await sendMessage(text);
-  if($('message').value.trim()===text.trim())$('message').value='';
- }finally{
-  isSending=false;
-  if(shouldRestart)scheduleRecognitionRestart(650);
- }
+  while(sendQueue.length){
+   const next=sendQueue.shift();
+   try{
+    const j=await request('/message',{text:next});
+    show(j.message||'Message sent.',true);
+   }catch(e){show('Auto-send failed: '+e.message)}
+  }
+ }finally{queueRunning=false}
 }
 function createRecognition(){
  recognition=new SpeechRecognition();
@@ -82,13 +84,13 @@ function createRecognition(){
    if(e.results[i].isFinal&&phrase)finalText+=(finalText?' ':'')+phrase;
    else if(phrase)interim+=(interim?' ':'')+phrase;
   }
-  $('message').value=(finalText+(interim?' '+interim:'')).trim();
+  interimText=interim;\n  $('message').value=(finalText+(interim?' '+interim:'')).trim();
   if(finalText&&$('autoSend').checked){
    clearTimeout(sendTimer);
    sendTimer=setTimeout(()=>{
     const text=finalText.trim();
-    if(text){finalText='';sendRecognizedText(text)}
-   },1100);
+    if(text){finalText='';$('message').value=interimText;sendRecognizedText(text)}
+   },2500);
   }
  };
  recognition.onerror=e=>{
