@@ -28,7 +28,7 @@ $('open').onclick=async()=>{try{const j=await request('/open',{});show(j.message
 $('auto').onchange=async()=>{try{const j=await request('/voice/auto',{enabled:$('auto').checked});show(j.message,true)}catch(e){$('auto').checked=!$('auto').checked;show(e.message)}};
 const SpeechRecognition=window.SpeechRecognition||window.webkitSpeechRecognition;
 let recognition=null,listening=false,finalText='',sendTimer=null,restartTimer=null,shouldRestart=false,isSending=false;
-const isChrome=/Chrome\\//.test(navigator.userAgent)&&!/Edg\\//.test(navigator.userAgent);
+const isChrome=/Chrome\//.test(navigator.userAgent)&&!/Edg\//.test(navigator.userAgent);
 if(!SpeechRecognition){
  $('dictate').disabled=true;
  $('speechStatus').textContent='Speech recognition is unavailable in this browser. Open this page in the latest Google Chrome and allow microphone access.';
