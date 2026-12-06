@@ -248,7 +248,7 @@ internal sealed class ControllerForm : Form
     private async Task<string> ToggleVoiceAsync()
     {
         await EnsureChromeAsync();
-        return await WithCdpAsync(async (ws, token) =>
+        return await WithCdpAsync<string>(async (ws, token) =>
         {
             const string expression = """
                 (() => {
