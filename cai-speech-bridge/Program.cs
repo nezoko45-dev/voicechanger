@@ -109,7 +109,7 @@ internal sealed class ControllerForm : Form
             else if (path == "/open")
             {
                 await EnsureChromeAsync();
-                result = new { ok = true, message = "Character.AI is open in the controller Edge profile." };
+                result = new { ok = true, message = "Character.AI is open in the controller Chrome profile." };
             }
             else if (path == "/message" || path == "/transcript")
             {
@@ -331,7 +331,15 @@ internal sealed class ControllerForm : Form
         string? chromeExe = FindChromePath();
         if (chromeExe == null) throw new InvalidOperationException("Google Chrome was not found.");
         Directory.CreateDirectory(_profile);
-        string args = $"--remote-debugging-port={CdpPort} --remote-allow-origins=* --user-data-dir=\"{_profile}\" https://character.ai/";
+        // Keep Chrome responsive when minimized or running in the background.
+        // Disable background timer throttling, renderer backgrounding, occlusion throttling,
+        // intensive wake-up throttling, and automatic tab discarding.
+        string args = $"--remote-debugging-port={CdpPort} --remote-allow-origins=* " +
+                      "--disable-background-timer-throttling " +
+                      "--disable-renderer-backgrounding " +
+                      "--disable-backgrounding-occluded-windows " +
+                      "--disable-features=IntensiveWakeUpThrottling,CalculateNativeWinOcclusion,TabDiscarding " +
+                      $"--user-data-dir=\"{_profile}\" https://character.ai/";
         Process.Start(new ProcessStartInfo(chromeExe, args) { UseShellExecute = false });
         for (int i = 0; i < 30; i++)
         {
