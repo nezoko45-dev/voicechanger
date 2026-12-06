@@ -122,10 +122,10 @@ internal sealed class ControllerForm : Form
                 {
                     _busy = true;
                     _lastActivity = DateTime.UtcNow;
-                    bool played = await SendMessageAsync(text);
+                    bool voiceToggled = await SendMessageAsync(text);
                     _lastActivity = DateTime.UtcNow;
                     Log("Sent message (" + text.Length + " characters).");
-                    result = new { ok = true, message = played ? "Message sent. Clicked Play voice on the new reply." : "Message sent, but the new reply Play voice control was not detected." };
+                    result = new { ok = true, message = voiceToggled ? "Message sent. Clicked Character.AI main Voice toggle after the reply finished." : "Message sent, but the reply did not finish or the Voice toggle was not found." };
                 }
                 finally { _busy = false; _lastActivity = DateTime.UtcNow; _messageLock.Release(); }
             }
