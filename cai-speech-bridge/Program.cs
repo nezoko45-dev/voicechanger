@@ -192,7 +192,77 @@ internal sealed class ControllerForm : Form
         }
     }
 
-    private async Task<bool> SendMessageAsync(string message)
+    using System.Diagnostics;
+using System.IO;
+using System.Net.Http;
+using System.Net;
+using System.Net.WebSockets;
+using System.Text;
+using System.Text.Json;
+using System.Windows.Forms;
+
+internal static class Program
+{
+    [STAThread]
+    private static void Main()
+    {
+        ApplicationConfiguration.Initialize();
+        Application.Run(new ControllerForm());
+    }
+}
+
+internal sealed class ControllerForm : Form
+{
+    private const int Port = 8788;
+    private const int CdpPort = 9222;
+    private const int IdleIntervalMs = 5000;
+    private readonly HttpListener _server = new();
+    private readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(5) };
+    private readonly TextBox _log = new() { Multiline = true, ReadOnly = true, Dock = DockStyle.Fill, ScrollBars = ScrollBars.Vertical };
+    private readonly SemaphoreSlim _messageLock = new(1, 1);
+    private readonly CancellationTokenSource _shutdown = new();
+    private readonly string _profile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CAI-Message-Controller", "ChromeProfile");
+    private bool _busy;
+    private bool _autoVoice = true;
+    private DateTime _lastActivity = DateTime.UtcNow;
+    private bool _voiceParity;
+
+    public ControllerForm()
+    {
+        Text = "Character.AI Message Controller";
+        Width = 650; Height = 390;
+        Controls.Add(_log);
+        Shown += async (_, _) =>
+        {
+            try
+            {
+                _server.Prefixes.Add($"http://127.0.0.1:{Port}/");
+                _server.Start();
+                Log($"Local bridge ready at http://127.0.0.1:{Port}");
+                Log("Starting Chrome automation service.");
+                _ = Task.Run(ServerLoop);
+                _ = Task.Run(VoiceLoop);
+                await EnsureChromeAsync();
+            }
+            catch (Exception ex) { Log("Startup: " + ex.Message); }
+        };
+        FormClosing += (_, _) =>
+        {
+            _shutdown.Cancel();
+            try { _server.Close(); } catch { }
+            _http.Dispose();
+        };
+    }
+
+    private void Log(string message)
+    {
+        string line = DateTime.Now.ToString("HH:mm:ss") + "  " + message + Environment.NewLine;
+        try
+        {
+            if (IsHandleCreated && !IsDisposed)
+                BeginInvoke(new Action(() => { if (!IsDisposed) _log.AppendText(line); }));
+        }
+       private async Task<bool> SendMessageAsync(string message)
     {
         await EnsureChromeAsync();
         return await WithCdpAsync<bool>(async (ws, token) =>
@@ -220,31 +290,15 @@ internal sealed class ControllerForm : Form
                 """.Replace("__TEXT__", JsonSerializer.Serialize(message));
             string status = await EvaluateAsync(ws, expression, token);
             if (status != "READY") throw new InvalidOperationException("Could not find the Character.AI message box. Open a chat first.");
-            const string voiceCountExpression = """
-                (() => [...document.querySelectorAll('button,[role="button"]')].filter(b => {
-                  const r=b.getBoundingClientRect();
-                  const label=[b.getAttribute('aria-label'),b.getAttribute('title'),b.innerText,b.textContent].filter(Boolean).join(' ').trim();
-                  return r.width>0 && r.height>0 && /^play voice$/i.test(label);
-                }).length)()
-                """;
-            int initialVoiceCount = int.TryParse(await EvaluateAsync(ws, voiceCountExpression, token), out var initialCount) ? initialCount : 0;
             await SendCdpAsync(ws, "Input.dispatchKeyEvent", new { type = "keyDown", key = "Enter", code = "Enter", windowsVirtualKeyCode = 13 }, token);
             await SendCdpAsync(ws, "Input.dispatchKeyEvent", new { type = "keyUp", key = "Enter", code = "Enter", windowsVirtualKeyCode = 13 }, token);
             await Task.Delay(500, token);
-            return await WaitForReplyAndPlayVoiceAsync(ws, token, initialVoiceCount);
+            return await WaitForReplyAndToggleVoiceAsync(ws, token);
         });
     }
 
-    private async Task<bool> WaitForReplyAndPlayVoiceAsync(ClientWebSocket ws, CancellationToken token, int initialCount)
+    private async Task<bool> WaitForReplyAndToggleVoiceAsync(ClientWebSocket ws, CancellationToken token)
     {
-        const string countExpression = """
-            (() => [...document.querySelectorAll('button,[role="button"]')]
-              .filter(b => {
-                const r=b.getBoundingClientRect();
-                const label=[b.getAttribute('aria-label'),b.getAttribute('title'),b.innerText,b.textContent].filter(Boolean).join(' ').trim();
-                return r.width>0 && r.height>0 && /^play voice$/i.test(label);
-              }).length)()
-            """;
         bool sawGenerating = false;
         DateTime started = DateTime.UtcNow;
         while ((DateTime.UtcNow - started).TotalSeconds < 100)
@@ -259,29 +313,39 @@ internal sealed class ControllerForm : Form
                 """;
             string state = await EvaluateAsync(ws, stateExpression, token);
             if (state == "GENERATING") sawGenerating = true;
-            string countText = await EvaluateAsync(ws, countExpression, token);
-            int count = int.TryParse(countText, out var current) ? current : 0;
-            if ((count > initialCount && (sawGenerating || (DateTime.UtcNow - started).TotalSeconds > 3)) ||
-                (sawGenerating && state == "IDLE" && count > initialCount))
+            if (sawGenerating && state == "IDLE")
             {
-                const string clickExpression = """
+                await Task.Delay(900, token);
+                const string toggleExpression = """
                     (() => {
-                      const matches=[...document.querySelectorAll('button,[role="button"]')]
+                      const candidates=[...document.querySelectorAll('button,[role="button"]')]
                         .filter(b=>{
                           const r=b.getBoundingClientRect();
+                          if(!r.width||!r.height||b.disabled) return false;
                           const label=[b.getAttribute('aria-label'),b.getAttribute('title'),b.innerText,b.textContent].filter(Boolean).join(' ').trim();
-                          return r.width>0 && r.height>0 && !b.disabled && /^play voice$/i.test(label);
+                          return /voice/i.test(label) && !/^play voice$/i.test(label) && !/play voice/i.test(label);
+                        })
+                        .sort((a,b)=>{
+                          const label=x=>[x.getAttribute('aria-label'),x.getAttribute('title'),x.innerText,x.textContent].filter(Boolean).join(' ').trim();
+                          const score=x=>/toggle voice|voice mode|voice chat|voice/i.test(label(x))?0:1;
+                          return score(a)-score(b);
                         });
-                      if(!matches.length) return 'NOT_FOUND';
-                      matches[matches.length-1].click();
-                      return 'PLAYED';
+                      if(!candidates.length) return 'NO_VOICE_TOGGLE';
+                      const b=candidates[0];
+                      const label=[b.getAttribute('aria-label'),b.getAttribute('title'),b.innerText,b.textContent].filter(Boolean).join(' ').trim();
+                      b.click();
+                      return label || 'Voice toggle';
                     })()
                     """;
-                string clicked = await EvaluateAsync(ws, clickExpression, token);
-                if (clicked == "PLAYED") return true;
+                string label = await EvaluateAsync(ws, toggleExpression, token);
+                if (label == "NO_VOICE_TOGGLE")
+                    throw new InvalidOperationException("The reply finished, but the main Character.AI Voice toggle was not found.");
+                Log("Reply finished; clicked main Voice toggle: " + label);
+                return true;
             }
-            await Task.Delay(700, token);
+            await Task.Delay(650, token);
         }
+        Log("Timed out waiting for Character.AI to finish its reply; Voice toggle was not clicked.");
         return false;
     }
 
