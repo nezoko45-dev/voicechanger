@@ -176,6 +176,7 @@ internal sealed class ControllerForm : Form
                 try
                 {
                     if (!_autoVoice || _busy || (DateTime.UtcNow - _lastActivity).TotalMilliseconds < IdleIntervalMs) continue;
+                    if (!await IsCharacterIdleAsync()) { _lastActivity = DateTime.UtcNow; continue; }
                     _busy = true;
                     string label = await ToggleVoiceAsync();
                     _voiceParity = !_voiceParity;
@@ -220,6 +221,24 @@ internal sealed class ControllerForm : Form
             await SendCdpAsync(ws, "Input.dispatchKeyEvent", new { type = "keyDown", key = "Enter", code = "Enter", windowsVirtualKeyCode = 13 }, token);
             await SendCdpAsync(ws, "Input.dispatchKeyEvent", new { type = "keyUp", key = "Enter", code = "Enter", windowsVirtualKeyCode = 13 }, token);
             await Task.Delay(500, token);
+        });
+    }
+
+    private async Task<bool> IsCharacterIdleAsync()
+    {
+        if (await GetCaiTargetAsync() == null) return false;
+        return await WithCdpAsync(async (ws, token) =>
+        {
+            const string expression = """
+                (() => {
+                  const labels=[...document.querySelectorAll('button,[role="button"]')]
+                    .map(b=>[b.getAttribute('aria-label'),b.getAttribute('title'),b.innerText,b.textContent].filter(Boolean).join(' '));
+                  const generating=labels.some(t=>/stop generating|stop response|stop generation|cancel response|cancel generation/i.test(t));
+                  const playing=[...document.querySelectorAll('audio,video')].some(m=>!m.paused&&!m.ended&&m.currentTime>0);
+                  return generating||playing?'BUSY':'IDLE';
+                })()
+                """;
+            return await EvaluateAsync(ws, expression, token) == "IDLE";
         });
     }
 
