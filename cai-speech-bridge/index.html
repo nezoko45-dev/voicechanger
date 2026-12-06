@@ -103,7 +103,6 @@ function createRecognition(){
  };
  recognition.onend=()=>{
   setSpeechButtons(false);
-  if(isSending)return;
   if(shouldRestart){
    if($('autoSend').checked&&finalText.trim()){
     const text=finalText.trim();finalText='';$('message').value=interimText;
