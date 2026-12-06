@@ -195,7 +195,7 @@ internal sealed class ControllerForm : Form
     private async Task<bool> SendMessageAsync(string message)
     {
         await EnsureChromeAsync();
-        await WithCdpAsync<bool>(async (ws, token) =>
+        return await WithCdpAsync<bool>(async (ws, token) =>
         {
             string expression = """
                 (() => {
