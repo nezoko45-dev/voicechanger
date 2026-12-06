@@ -194,7 +194,6 @@ internal sealed class ControllerForm : Form
         await EnsureChromeAsync();
         await WithCdpAsync(async (ws, token) =>
         {
-            string json = JsonSerializer.Serialize(message);
             string expression = """
                 (() => {
                   const wanted = [...document.querySelectorAll('textarea,[contenteditable="true"],[role="textbox"]')]
@@ -203,7 +202,7 @@ internal sealed class ControllerForm : Form
                     .sort((a,b) => ((/message|chat|say something/.test(b.hint)?10:0) - (/message|chat|say something/.test(a.hint)?10:0)) || (b.e.getBoundingClientRect().width-a.e.getBoundingClientRect().width));
                   if (!wanted.length) return 'NO_INPUT';
                   const e=wanted[0].e; e.focus();
-                  const text=""" + json + """;
+                  const text=__TEXT__;
                   if (e.isContentEditable || e.getAttribute('contenteditable')==='true') {
                     e.innerText=text;
                   } else {
@@ -215,7 +214,7 @@ internal sealed class ControllerForm : Form
                   e.dispatchEvent(new Event('change',{bubbles:true}));
                   return 'READY';
                 })()
-                """;
+                """.Replace("__TEXT__", JsonSerializer.Serialize(message));
             string status = await EvaluateAsync(ws, expression, token);
             if (status != "READY") throw new InvalidOperationException("Could not find the Character.AI message box. Open a chat first.");
             await SendCdpAsync(ws, "Input.dispatchKeyEvent", new { type = "keyDown", key = "Enter", code = "Enter", windowsVirtualKeyCode = 13 }, token);
