@@ -27,7 +27,8 @@ $('toggle').onclick=async()=>{try{const j=await request('/voice/toggle',{});show
 $('open').onclick=async()=>{try{const j=await request('/open',{});show(j.message||'Character.AI opened.',true)}catch(e){show(e.message)}};
 $('auto').onchange=async()=>{try{const j=await request('/voice/auto',{enabled:$('auto').checked});show(j.message,true)}catch(e){$('auto').checked=!$('auto').checked;show(e.message)}};
 const SpeechRecognition=window.SpeechRecognition||window.webkitSpeechRecognition;
-let recognition=null,listening=false,finalText='',interimText='',sendTimer=null,restartTimer=null,shouldRestart=false;\nlet sendQueue=[],queueRunning=false;
+let recognition=null,listening=false,finalText='',interimText='',sendTimer=null,restartTimer=null,shouldRestart=false;
+let sendQueue=[],queueRunning=false;
 const isChrome=/Chrome\//.test(navigator.userAgent)&&!/Edg\//.test(navigator.userAgent);
 if(!SpeechRecognition){
  $('dictate').disabled=true;
@@ -84,7 +85,8 @@ function createRecognition(){
    if(e.results[i].isFinal&&phrase)finalText+=(finalText?' ':'')+phrase;
    else if(phrase)interim+=(interim?' ':'')+phrase;
   }
-  interimText=interim;\n  $('message').value=(finalText+(interim?' '+interim:'')).trim();
+  interimText=interim;
+  $('message').value=(finalText+(interim?' '+interim:'')).trim();
   if(finalText&&$('autoSend').checked){
    clearTimeout(sendTimer);
    sendTimer=setTimeout(()=>{
