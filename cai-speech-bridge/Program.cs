@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.IO;
 using System.Net.Http;
 using System.Net;
 using System.Net.WebSockets;
@@ -228,7 +229,7 @@ internal sealed class ControllerForm : Form
     private async Task<bool> IsCharacterIdleAsync()
     {
         if (await GetCaiTargetAsync() == null) return false;
-        return await WithCdpAsync(async (ws, token) =>
+        return await WithCdpAsync<bool>(async (ws, token) =>
         {
             const string expression = """
                 (() => {
@@ -302,7 +303,7 @@ internal sealed class ControllerForm : Form
     private async Task<T> WithCdpAsync<T>(Func<ClientWebSocket, CancellationToken, Task<T>> action)
     {
         var target = await GetCaiTargetAsync() ?? throw new InvalidOperationException("Character.AI tab not found. Click Open Character.AI and open a chat.");
-        string wsUrl = target.Value.GetProperty("webSocketDebuggerUrl").GetString()!;
+        string wsUrl = target.GetProperty("webSocketDebuggerUrl").GetString()!;
         using var ws = new ClientWebSocket();
         ws.Options.SetRequestHeader("Origin", "http://localhost");
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(_shutdown.Token);
