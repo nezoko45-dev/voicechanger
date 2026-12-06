@@ -290,8 +290,7 @@ internal sealed class ControllerForm : Form
                   const labels=[...document.querySelectorAll('button,[role="button"]')]
                     .map(b=>[b.getAttribute('aria-label'),b.getAttribute('title'),b.innerText,b.textContent].filter(Boolean).join(' '));
                   const generating=labels.some(t=>/stop generating|stop response|stop generation|cancel response|cancel generation/i.test(t));
-                  const playing=[...document.querySelectorAll('audio,video')].some(m=>!m.paused&&!m.ended&&m.currentTime>0);
-                  return generating||playing?'BUSY':'IDLE';
+                  return generating?'BUSY':'IDLE';
                 })()
                 """;
             return await EvaluateAsync(ws, expression, token) == "IDLE";
