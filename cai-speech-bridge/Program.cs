@@ -178,7 +178,7 @@ internal sealed class ControllerForm : Form
                 try
                 {
                     if (!_autoVoice || _busy || (DateTime.UtcNow - _lastActivity).TotalMilliseconds < IdleIntervalMs) continue;
-                    if (!await IsCharacterIdleAsync()) { _lastActivity = DateTime.UtcNow; continue; }
+                    if (!await IsCharacterIdleAsync()) continue;
                     _busy = true;
                     string label = await ToggleVoiceAsync();
                     _voiceParity = !_voiceParity;
