@@ -27,7 +27,7 @@ internal sealed class ControllerForm : Form
     private readonly TextBox _log = new() { Multiline = true, ReadOnly = true, Dock = DockStyle.Fill, ScrollBars = ScrollBars.Vertical };
     private readonly SemaphoreSlim _messageLock = new(1, 1);
     private readonly CancellationTokenSource _shutdown = new();
-    private readonly string _profile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CAI-Message-Controller", "EdgeProfile");
+    private readonly string _profile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CAI-Message-Controller", "ChromeProfile");
     private bool _busy;
     private bool _autoVoice = true;
     private DateTime _lastActivity = DateTime.UtcNow;
@@ -45,10 +45,10 @@ internal sealed class ControllerForm : Form
                 _server.Prefixes.Add($"http://127.0.0.1:{Port}/");
                 _server.Start();
                 Log($"Local bridge ready at http://127.0.0.1:{Port}");
-                Log("Starting Edge automation service.");
+                Log("Starting Chrome automation service.");
                 _ = Task.Run(ServerLoop);
                 _ = Task.Run(VoiceLoop);
-                await EnsureEdgeAsync();
+                await EnsureChromeAsync();
             }
             catch (Exception ex) { Log("Startup: " + ex.Message); }
         };
@@ -108,7 +108,7 @@ internal sealed class ControllerForm : Form
                 result = new { ok = true, message = "CAI Bridge is running.", busy = _busy, autoVoice = _autoVoice };
             else if (path == "/open")
             {
-                await EnsureEdgeAsync();
+                await EnsureChromeAsync();
                 result = new { ok = true, message = "Character.AI is open in the controller Edge profile." };
             }
             else if (path == "/message" || path == "/transcript")
@@ -194,7 +194,7 @@ internal sealed class ControllerForm : Form
 
     private async Task<bool> SendMessageAsync(string message)
     {
-        await EnsureEdgeAsync();
+        await EnsureChromeAsync();
         return await WithCdpAsync<bool>(async (ws, token) =>
         {
             string expression = """
@@ -299,7 +299,7 @@ internal sealed class ControllerForm : Form
 
     private async Task<string> ToggleVoiceAsync()
     {
-        await EnsureEdgeAsync();
+        await EnsureChromeAsync();
         return await WithCdpAsync<string>(async (ws, token) =>
         {
             const string expression = """
@@ -325,20 +325,20 @@ internal sealed class ControllerForm : Form
         });
     }
 
-    private async Task EnsureEdgeAsync()
+    private async Task EnsureChromeAsync()
     {
         if (await GetCaiTargetAsync() != null) return;
-        string? edgeExe = FindEdgePath();
-        if (edgeExe == null) throw new InvalidOperationException("Microsoft Edge was not found.");
+        string? chromeExe = FindChromePath();
+        if (chromeExe == null) throw new InvalidOperationException("Google Chrome was not found.");
         Directory.CreateDirectory(_profile);
         string args = $"--remote-debugging-port={CdpPort} --remote-allow-origins=* --user-data-dir=\"{_profile}\" https://character.ai/";
-        Process.Start(new ProcessStartInfo(edgeExe, args) { UseShellExecute = false });
+        Process.Start(new ProcessStartInfo(chromeExe, args) { UseShellExecute = false });
         for (int i = 0; i < 30; i++)
         {
             await Task.Delay(500);
-            if (await GetCaiTargetAsync() != null) { Log("Connected to Character.AI in Microsoft Edge."); return; }
+            if (await GetCaiTargetAsync() != null) { Log("Connected to Character.AI in Google Chrome."); return; }
         }
-        throw new InvalidOperationException("Microsoft Edge started, but its Character.AI tab was not detected. Complete sign-in and open a character chat.");
+        throw new InvalidOperationException("Google Chrome started, but its Character.AI tab was not detected. Complete sign-in and open a character chat.");
     }
 
     private async Task<JsonElement?> GetCaiTargetAsync()
@@ -380,7 +380,7 @@ internal sealed class ControllerForm : Form
         while (true)
         {
             var part = await ws.ReceiveAsync(buffer, token);
-            if (part.MessageType == WebSocketMessageType.Close) throw new IOException("Edge DevTools connection closed.");
+            if (part.MessageType == WebSocketMessageType.Close) throw new IOException("Chrome DevTools connection closed.");
             stream.Write(buffer, 0, part.Count);
             if (!part.EndOfMessage) continue;
             using var message = JsonDocument.Parse(stream.ToArray());
@@ -404,13 +404,13 @@ internal sealed class ControllerForm : Form
         return text.GetString() ?? "";
     }
 
-    private static string? FindEdgePath()
+    private static string? FindChromePath()
     {
         string[] paths =
         {
-            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), "Microsoft", "Edge", "Application", "msedge.exe"),
-            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Microsoft", "Edge", "Application", "msedge.exe"),
-            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Microsoft", "Edge", "Application", "msedge.exe")
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Google", "Chrome", "Application", "chrome.exe"),
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), "Google", "Chrome", "Application", "chrome.exe"),
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Google", "Chrome", "Application", "chrome.exe")
         };
         return paths.FirstOrDefault(File.Exists);
     }
