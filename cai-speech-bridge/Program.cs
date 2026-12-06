@@ -220,14 +220,22 @@ internal sealed class ControllerForm : Form
                 """.Replace("__TEXT__", JsonSerializer.Serialize(message));
             string status = await EvaluateAsync(ws, expression, token);
             if (status != "READY") throw new InvalidOperationException("Could not find the Character.AI message box. Open a chat first.");
+            const string voiceCountExpression = """
+                (() => [...document.querySelectorAll('button,[role="button"]')].filter(b => {
+                  const r=b.getBoundingClientRect();
+                  const label=[b.getAttribute('aria-label'),b.getAttribute('title'),b.innerText,b.textContent].filter(Boolean).join(' ').trim();
+                  return r.width>0 && r.height>0 && /^play voice$/i.test(label);
+                }).length)()
+                """;
+            int initialVoiceCount = int.TryParse(await EvaluateAsync(ws, voiceCountExpression, token), out var initialCount) ? initialCount : 0;
             await SendCdpAsync(ws, "Input.dispatchKeyEvent", new { type = "keyDown", key = "Enter", code = "Enter", windowsVirtualKeyCode = 13 }, token);
             await SendCdpAsync(ws, "Input.dispatchKeyEvent", new { type = "keyUp", key = "Enter", code = "Enter", windowsVirtualKeyCode = 13 }, token);
             await Task.Delay(500, token);
-            return await WaitForReplyAndPlayVoiceAsync(ws, token);
+            return await WaitForReplyAndPlayVoiceAsync(ws, token, initialVoiceCount);
         });
     }
 
-    private async Task<bool> WaitForReplyAndPlayVoiceAsync(ClientWebSocket ws, CancellationToken token)
+    private async Task<bool> WaitForReplyAndPlayVoiceAsync(ClientWebSocket ws, CancellationToken token, int initialCount)
     {
         const string countExpression = """
             (() => [...document.querySelectorAll('button,[role="button"]')]
@@ -237,7 +245,6 @@ internal sealed class ControllerForm : Form
                 return r.width>0 && r.height>0 && /^play voice$/i.test(label);
               }).length)()
             """;
-        int initialCount = int.TryParse(await EvaluateAsync(ws, countExpression, token), out var n) ? n : 0;
         bool sawGenerating = false;
         DateTime started = DateTime.UtcNow;
         while ((DateTime.UtcNow - started).TotalSeconds < 100)
@@ -255,7 +262,7 @@ internal sealed class ControllerForm : Form
             string countText = await EvaluateAsync(ws, countExpression, token);
             int count = int.TryParse(countText, out var current) ? current : 0;
             if ((count > initialCount && (sawGenerating || (DateTime.UtcNow - started).TotalSeconds > 3)) ||
-                (sawGenerating && state == "IDLE" && count > 0))
+                (sawGenerating && state == "IDLE" && count > initialCount))
             {
                 const string clickExpression = """
                     (() => {
@@ -359,7 +366,7 @@ internal sealed class ControllerForm : Form
         using var ws = new ClientWebSocket();
         ws.Options.SetRequestHeader("Origin", "http://localhost");
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(_shutdown.Token);
-        timeout.CancelAfter(TimeSpan.FromSeconds(15));
+        timeout.CancelAfter(TimeSpan.FromSeconds(120));
         await ws.ConnectAsync(new Uri(wsUrl), timeout.Token);
         return await action(ws, timeout.Token);
     }
