@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches:
-      - feature/cai-voice-audio-monitor
+      - feature/cai-message-voice-controller
     paths:
       - "cai-speech-bridge/**"
       - "c-ai-pages/**"
@@ -24,8 +24,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/configure-pages@v5
+      - name: Prepare Pages site
+        run: |
+          mkdir -p public
+          if [ -d c-ai-pages ]; then cp -R c-ai-pages public/c-ai-pages; fi
+          if [ -d cai-speech-bridge ]; then cp -R cai-speech-bridge public/cai-speech-bridge; fi
+          touch public/.nojekyll
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: c-ai-pages
+          path: public
       - id: deployment
         uses: actions/deploy-pages@v4
