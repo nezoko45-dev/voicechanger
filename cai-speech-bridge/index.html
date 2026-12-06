@@ -95,7 +95,7 @@ function createRecognition(){
  };
  recognition.onerror=e=>{
   $('speechStatus').textContent='Speech recognition: '+e.error+
-   (e.error==='not-allowed'||e.error==='service-not-allowed'?' — allow microphone and speech access for this site in Edge settings.':'');
+   (e.error==='not-allowed'||e.error==='service-not-allowed'?' — allow microphone and speech access for this site in Chrome settings.':'');
   if(e.error==='not-allowed'||e.error==='service-not-allowed'||e.error==='audio-capture'){
    shouldRestart=false;
    setSpeechButtons(false);
@@ -106,12 +106,11 @@ function createRecognition(){
   if(isSending)return;
   if(shouldRestart){
    if($('autoSend').checked&&finalText.trim()){
-    const text=finalText.trim();finalText='';
+    const text=finalText.trim();finalText='';$('message').value=interimText;
     sendRecognizedText(text);
-   }else{
-    $('speechStatus').textContent='Recognition paused; reconnecting microphone…';
-    scheduleRecognitionRestart(500);
    }
+   $('speechStatus').textContent='Recognition session ended; reconnecting microphone…';
+   scheduleRecognitionRestart(500);
   }else if($('speechStatus').textContent.startsWith('Listening')){
    $('speechStatus').textContent='Dictation stopped.';
   }
@@ -119,7 +118,7 @@ function createRecognition(){
 }
 function startDictation(){
  if(!SpeechRecognition)return;
- if(listening||isSending)return;
+ if(listening)return;
  shouldRestart=true;
  finalText='';
  $('message').value='';
