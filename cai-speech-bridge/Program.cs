@@ -253,7 +253,7 @@ internal sealed class ControllerForm : Form
                           const r=b.getBoundingClientRect();
                           if(!r.width||!r.height||b.disabled||!b.querySelector('svg')) return false;
                           const label=[b.getAttribute('aria-label'),b.getAttribute('title'),b.innerText,b.textContent].filter(Boolean).join(' ').trim();
-                          if(/play\\s*voice|listen|replay|audio playback/i.test(label)) return false;
+                          if(/play.?voice|listen|replay|audio playback/i.test(label)) return false;
                           return /voice/i.test(label);
                         })
                         .sort((a,b)=>{
@@ -310,7 +310,7 @@ internal sealed class ControllerForm : Form
                       const r=b.getBoundingClientRect();
                       if(!r.width||!r.height||b.disabled||!b.querySelector('svg')) return false;
                       const label=[b.getAttribute('aria-label'),b.getAttribute('title'),b.innerText,b.textContent].filter(Boolean).join(' ').trim();
-                      return /voice/i.test(label) && !/play\\s*voice|listen|replay|audio playback/i.test(label);
+                      return /voice/i.test(label) && !/play.?voice|listen|replay|audio playback/i.test(label);
                     })
                     .map(b=>({b,label:[b.getAttribute('aria-label'),b.getAttribute('title'),b.innerText,b.textContent].filter(Boolean).join(' ').trim()}))
                     .sort((a,b)=>a.label.length-b.label.length);
