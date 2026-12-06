@@ -27,28 +27,109 @@ $('toggle').onclick=async()=>{try{const j=await request('/voice/toggle',{});show
 $('open').onclick=async()=>{try{const j=await request('/open',{});show(j.message||'Character.AI opened.',true)}catch(e){show(e.message)}};
 $('auto').onchange=async()=>{try{const j=await request('/voice/auto',{enabled:$('auto').checked});show(j.message,true)}catch(e){$('auto').checked=!$('auto').checked;show(e.message)}};
 const SpeechRecognition=window.SpeechRecognition||window.webkitSpeechRecognition;
-let recognition=null,listening=false,finalText='',sendTimer=null,shouldRestart=false;
-const isEdge=/Edg\//.test(navigator.userAgent);
-if(!SpeechRecognition){$('dictate').disabled=true;$('speechStatus').textContent='Speech recognition is not available in this browser. Open this page in Microsoft Edge.'}
-else if(!isEdge){$('speechStatus').textContent='This browser exposes speech recognition, but Edge mode is intended for Microsoft Edge. Open this page in Edge for Edge recognition.'}
-function startDictation(){
- if(!SpeechRecognition)return;
- if(!isEdge){$('speechStatus').textContent='Please open this page in Microsoft Edge, then press Start dictation.';return}
- if(recognition&&listening)return;
- recognition=new SpeechRecognition();shouldRestart=true;recognition.lang='en-US';recognition.continuous=true;recognition.interimResults=true;recognition.maxAlternatives=1;
- finalText='';$('message').value='';
- recognition.onstart=()=>{listening=true;$('dictate').disabled=true;$('stopDictation').disabled=false;$('speechStatus').textContent='Listening… speak naturally. Recognition will restart if Edge ends the session.'};
+let recognition=null,listening=false,finalText='',sendTimer=null,restartTimer=null,shouldRestart=false,isSending=false;
+const isEdge=/Edg\\//.test(navigator.userAgent);
+if(!SpeechRecognition){
+ $('dictate').disabled=true;
+ $('speechStatus').textContent='Speech recognition is unavailable in this browser. Open this page in the latest Microsoft Edge and allow microphone access.';
+}else{
+ $('speechStatus').textContent=isEdge
+  ?'Microsoft Edge detected. Press Start dictation and allow microphone access.'
+  :'Speech recognition is available. Microsoft Edge is recommended for this page.';
+}
+function setSpeechButtons(active){
+ listening=active;
+ $('dictate').disabled=active;
+ $('stopDictation').disabled=!active;
+}
+function scheduleRecognitionRestart(delay=500){
+ clearTimeout(restartTimer);
+ restartTimer=setTimeout(()=>{
+  if(!shouldRestart||isSending||listening||!recognition)return;
+  try{recognition.start()}catch(e){
+   $('speechStatus').textContent='Restarting Edge recognition…';
+   scheduleRecognitionRestart(900);
+  }
+ },delay);
+}
+async function sendRecognizedText(text){
+ if(!text||isSending)return;
+ isSending=true;
+ clearTimeout(sendTimer);
+ try{
+  if(recognition&&listening)recognition.stop();
+  await sendMessage(text);
+  if($('message').value.trim()===text.trim())$('message').value='';
+ }finally{
+  isSending=false;
+  if(shouldRestart)scheduleRecognitionRestart(650);
+ }
+}
+function createRecognition(){
+ recognition=new SpeechRecognition();
+ recognition.lang='en-US';
+ recognition.continuous=true;
+ recognition.interimResults=true;
+ recognition.maxAlternatives=1;
+ recognition.onstart=()=>{
+  setSpeechButtons(true);
+  $('speechStatus').textContent='Listening in '+(isEdge?'Microsoft Edge':'your browser')+'… recognition will restart if the session ends.';
+ };
  recognition.onresult=e=>{
   let interim='';
-  for(let i=e.resultIndex;i<e.results.length;i++){const phrase=e.results[i][0].transcript;if(e.results[i].isFinal){finalText+=(finalText?' ':'')+phrase.trim();}else interim+=phrase}
+  for(let i=e.resultIndex;i<e.results.length;i++){
+   const phrase=(e.results[i][0]?.transcript||'').trim();
+   if(e.results[i].isFinal&&phrase)finalText+=(finalText?' ':'')+phrase;
+   else if(phrase)interim+=(interim?' ':'')+phrase;
+  }
   $('message').value=(finalText+(interim?' '+interim:'')).trim();
-  if(finalText&&$('autoSend').checked){clearTimeout(sendTimer);sendTimer=setTimeout(async()=>{if(!listening)return;const text=finalText.trim();finalText='';if(text){shouldRestart=false;recognition.stop();await sendMessage(text)}},1100)}
+  if(finalText&&$('autoSend').checked){
+   clearTimeout(sendTimer);
+   sendTimer=setTimeout(()=>{
+    const text=finalText.trim();
+    if(text){finalText='';sendRecognizedText(text)}
+   },1100);
+  }
  };
- recognition.onerror=e=>{$('speechStatus').textContent='Speech recognition: '+e.error+(e.error==='not-allowed'?' — allow microphone access in Edge settings.':'')};
- recognition.onend=()=>{listening=false;$('dictate').disabled=false;$('stopDictation').disabled=true;if($('autoSend').checked&&finalText.trim()){const text=finalText.trim();finalText='';shouldRestart=false;sendMessage(text)}else if(shouldRestart){$('speechStatus').textContent='Edge recognition paused briefly; restarting…';setTimeout(()=>{if(shouldRestart&&recognition){try{recognition.start()}catch{}}},400)}else if($('speechStatus').textContent.startsWith('Listening')){$('speechStatus').textContent='Dictation stopped.'}};
- try{recognition.start()}catch(e){$('speechStatus').textContent='Could not start recognition: '+e.message}
+ recognition.onerror=e=>{
+  $('speechStatus').textContent='Speech recognition: '+e.error+
+   (e.error==='not-allowed'||e.error==='service-not-allowed'?' — allow microphone and speech access for this site in Edge settings.':'');
+  if(e.error==='not-allowed'||e.error==='service-not-allowed'||e.error==='audio-capture'){
+   shouldRestart=false;
+   setSpeechButtons(false);
+  }
+ };
+ recognition.onend=()=>{
+  setSpeechButtons(false);
+  if(isSending)return;
+  if(shouldRestart){
+   if($('autoSend').checked&&finalText.trim()){
+    const text=finalText.trim();finalText='';
+    sendRecognizedText(text);
+   }else{
+    $('speechStatus').textContent='Recognition paused; reconnecting microphone…';
+    scheduleRecognitionRestart(500);
+   }
+  }else if($('speechStatus').textContent.startsWith('Listening')){
+   $('speechStatus').textContent='Dictation stopped.';
+  }
+ };
+}
+function startDictation(){
+ if(!SpeechRecognition)return;
+ if(listening||isSending)return;
+ shouldRestart=true;
+ finalText='';
+ $('message').value='';
+ createRecognition();
+ try{recognition.start()}
+ catch(e){$('speechStatus').textContent='Could not start recognition: '+e.message;setSpeechButtons(false)}
 }
 $('dictate').onclick=startDictation;
-$('stopDictation').onclick=()=>{clearTimeout(sendTimer);shouldRestart=false;if(recognition)recognition.stop();listening=false;$('speechStatus').textContent='Dictation stopped.'};
-check();setInterval(check,10000);
+$('stopDictation').onclick=()=>{
+ shouldRestart=false;clearTimeout(sendTimer);clearTimeout(restartTimer);
+ if(recognition&&listening)recognition.stop();
+ setSpeechButtons(false);
+ $('speechStatus').textContent='Dictation stopped.';
+};
 </script></body></html>
