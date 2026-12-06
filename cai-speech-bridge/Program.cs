@@ -192,77 +192,7 @@ internal sealed class ControllerForm : Form
         }
     }
 
-    using System.Diagnostics;
-using System.IO;
-using System.Net.Http;
-using System.Net;
-using System.Net.WebSockets;
-using System.Text;
-using System.Text.Json;
-using System.Windows.Forms;
-
-internal static class Program
-{
-    [STAThread]
-    private static void Main()
-    {
-        ApplicationConfiguration.Initialize();
-        Application.Run(new ControllerForm());
-    }
-}
-
-internal sealed class ControllerForm : Form
-{
-    private const int Port = 8788;
-    private const int CdpPort = 9222;
-    private const int IdleIntervalMs = 5000;
-    private readonly HttpListener _server = new();
-    private readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(5) };
-    private readonly TextBox _log = new() { Multiline = true, ReadOnly = true, Dock = DockStyle.Fill, ScrollBars = ScrollBars.Vertical };
-    private readonly SemaphoreSlim _messageLock = new(1, 1);
-    private readonly CancellationTokenSource _shutdown = new();
-    private readonly string _profile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CAI-Message-Controller", "ChromeProfile");
-    private bool _busy;
-    private bool _autoVoice = true;
-    private DateTime _lastActivity = DateTime.UtcNow;
-    private bool _voiceParity;
-
-    public ControllerForm()
-    {
-        Text = "Character.AI Message Controller";
-        Width = 650; Height = 390;
-        Controls.Add(_log);
-        Shown += async (_, _) =>
-        {
-            try
-            {
-                _server.Prefixes.Add($"http://127.0.0.1:{Port}/");
-                _server.Start();
-                Log($"Local bridge ready at http://127.0.0.1:{Port}");
-                Log("Starting Chrome automation service.");
-                _ = Task.Run(ServerLoop);
-                _ = Task.Run(VoiceLoop);
-                await EnsureChromeAsync();
-            }
-            catch (Exception ex) { Log("Startup: " + ex.Message); }
-        };
-        FormClosing += (_, _) =>
-        {
-            _shutdown.Cancel();
-            try { _server.Close(); } catch { }
-            _http.Dispose();
-        };
-    }
-
-    private void Log(string message)
-    {
-        string line = DateTime.Now.ToString("HH:mm:ss") + "  " + message + Environment.NewLine;
-        try
-        {
-            if (IsHandleCreated && !IsDisposed)
-                BeginInvoke(new Action(() => { if (!IsDisposed) _log.AppendText(line); }));
-        }
-       private async Task<bool> SendMessageAsync(string message)
+    private async Task<bool> SendMessageAsync(string message)
     {
         await EnsureChromeAsync();
         return await WithCdpAsync<bool>(async (ws, token) =>
@@ -323,7 +253,7 @@ internal sealed class ControllerForm : Form
                           const r=b.getBoundingClientRect();
                           if(!r.width||!r.height||b.disabled) return false;
                           const label=[b.getAttribute('aria-label'),b.getAttribute('title'),b.innerText,b.textContent].filter(Boolean).join(' ').trim();
-                          return /voice/i.test(label) && !/^play voice$/i.test(label) && !/play voice/i.test(label);
+                          return /voice/i.test(label) && !/play voice/i.test(label);
                         })
                         .sort((a,b)=>{
                           const label=x=>[x.getAttribute('aria-label'),x.getAttribute('title'),x.innerText,x.textContent].filter(Boolean).join(' ').trim();
