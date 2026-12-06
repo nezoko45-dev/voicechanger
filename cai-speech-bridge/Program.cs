@@ -20,7 +20,7 @@ internal static class Program
 internal sealed class ControllerForm : Form
 {
     private const int Port = 8788;
-    private const int CdpPort = 9222;
+    private const int CdpPort = 9223;
     private const int IdleIntervalMs = 5000;
     private readonly HttpListener _server = new();
     private readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(5) };
@@ -324,11 +324,11 @@ internal sealed class ControllerForm : Form
     private async Task EnsureEdgeAsync()
     {
         if (await GetCaiTargetAsync() != null) return;
-        string? chrome = FindEdgePath();
-        if (chrome == null) throw new InvalidOperationException("Microsoft Edge was not found.");
+        string? edgeExe = FindEdgePath();
+        if (edgeExe == null) throw new InvalidOperationException("Microsoft Edge was not found.");
         Directory.CreateDirectory(_profile);
         string args = $"--remote-debugging-port={CdpPort} --remote-allow-origins=* --user-data-dir=\"{_profile}\" https://character.ai/";
-        Process.Start(new ProcessStartInfo(chrome, args) { UseShellExecute = false });
+        Process.Start(new ProcessStartInfo(edgeExe, args) { UseShellExecute = false });
         for (int i = 0; i < 30; i++)
         {
             await Task.Delay(500);
