@@ -195,7 +195,7 @@ internal sealed class ControllerForm : Form
     private async Task SendMessageAsync(string message)
     {
         await EnsureChromeAsync();
-        await WithCdpAsync(async (ws, token) =>
+        await WithCdpAsync<bool>(async (ws, token) =>
         {
             string expression = """
                 (() => {
@@ -223,6 +223,7 @@ internal sealed class ControllerForm : Form
             await SendCdpAsync(ws, "Input.dispatchKeyEvent", new { type = "keyDown", key = "Enter", code = "Enter", windowsVirtualKeyCode = 13 }, token);
             await SendCdpAsync(ws, "Input.dispatchKeyEvent", new { type = "keyUp", key = "Enter", code = "Enter", windowsVirtualKeyCode = 13 }, token);
             await Task.Delay(500, token);
+            return true;
         });
     }
 
