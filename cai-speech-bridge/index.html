@@ -1,19 +1,19 @@
 <!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="Dictate and send Character.AI messages using Edge speech recognition and a local Windows helper.">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="Dictate and send Character.AI messages using Chrome speech recognition and a local Windows helper.">
 <title>Character.AI Message Controller</title>
 <style>
 :root{color-scheme:dark}*{box-sizing:border-box}body{margin:0;min-height:100vh;background:#0b1020;color:#edf2ff;font:15px/1.5 system-ui,-apple-system,Segoe UI,sans-serif;display:grid;place-items:center;padding:24px}.app{width:min(760px,100%)}h1{font-size:clamp(25px,5vw,36px);margin:0 0 6px}.sub{color:#9ba9c5;margin:0 0 22px}.panel{background:#141d33;border:1px solid #2a3858;border-radius:18px;padding:20px;margin:14px 0;box-shadow:0 12px 40px #0003}.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}button{border:0;border-radius:11px;padding:12px 17px;background:#293958;color:white;font-weight:650;cursor:pointer}button.primary{background:#526df5}button.record{background:#a83f63}button:disabled{opacity:.5;cursor:not-allowed}textarea{width:100%;min-height:130px;resize:vertical;background:#0c1427;color:#fff;border:1px solid #344464;border-radius:12px;padding:14px;font:inherit;outline:none}textarea:focus{border-color:#8093ff}.status{white-space:pre-wrap;background:#0c1427;border-radius:10px;padding:12px;color:#b9c8e6;min-height:48px;overflow-wrap:anywhere}.dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:#e2a34c;margin-right:8px}.dot.ok{background:#45d49a}.hint{color:#91a1bf;font-size:13px}.switch{display:flex;align-items:center;gap:9px}.switch input{width:18px;height:18px;accent-color:#657bff}.foot{color:#71809e;font-size:12px;text-align:center;margin-top:20px}
 </style>
 </head>
 <body><main class="app">
-<h1>💬 Character.AI Controller</h1><p class="sub">Dictate with Microsoft Edge speech recognition, send to Character.AI, then use Character.AI’s main Voice toggle.</p>
+<h1>💬 Character.AI Controller</h1><p class="sub">Dictate with Microsoft Chrome speech recognition, send to Character.AI, then use Character.AI’s main Voice toggle.</p>
 <section class="panel"><h2>Connection</h2><div class="row"><button id="check">Check EXE</button><span id="indicator"><i class="dot"></i>Not connected</span></div><p id="status" class="status">Start CAI-Bridge.exe, then check the connection.</p></section>
-<section class="panel"><h2>Edge voice dictation</h2><div class="row"><button class="record" id="dictate">🎙 Start dictation</button><button id="stopDictation" disabled>Stop listening</button><label class="switch"><input id="autoSend" type="checkbox" checked><span>Automatically send after a pause</span></label></div><p id="speechStatus" class="hint">Open this page in Microsoft Edge to use Edge speech recognition. Allow microphone access when prompted.</p></section>
+<section class="panel"><h2>Chrome voice dictation</h2><div class="row"><button class="record" id="dictate">🎙 Start dictation</button><button id="stopDictation" disabled>Stop listening</button><label class="switch"><input id="autoSend" type="checkbox" checked><span>Automatically send after a pause</span></label></div><p id="speechStatus" class="hint">Open this page in Google Chrome to use Chrome speech recognition. Allow microphone access when prompted.</p></section>
 <section class="panel"><h2>Send a message</h2><textarea id="message" placeholder="Speak or type your message to Character.AI…"></textarea><div class="row" style="margin-top:12px"><button class="primary" id="send">Send message ↗</button><button id="clear">Clear</button></div><p class="hint">After sending, the EXE waits for the reply to finish, then clicks Character.AI’s main Voice toggle—no SVG selector needed.</p></section>
-<section class="panel"><h2>Automatic voice cycling</h2><div class="row"><label class="switch"><input id="auto" type="checkbox" checked><span>Enable automatic voice toggle</span></label><span class="hint">5-second idle interval</span></div><p class="hint">When no message is being handled, the EXE alternates the Character.AI voice toggle ON and OFF every five seconds.</p><div class="row"><button id="toggle">Toggle voice now</button><button id="open">Open Character.AI in Microsoft Edge</button></div></section>
-<div class="foot">Messages are sent through your own local EXE. Dictation uses your browser's speech service.</div>
+<section class="panel"><h2>Automatic voice cycling</h2><div class="row"><label class="switch"><input id="auto" type="checkbox" checked><span>Enable automatic voice toggle</span></label><span class="hint">5-second idle interval</span></div><p class="hint">When no message is being handled, the EXE alternates the Character.AI voice toggle ON and OFF every five seconds.</p><div class="row"><button id="toggle">Toggle voice now</button><button id="open">Open Character.AI in Google Chrome</button></div></section>
+<div class="foot">Messages are sent through your own local EXE. Dictation uses Chrome's speech service.</div>
 </main>
 <script>
 const $=id=>document.getElementById(id),base='http://127.0.0.1:8788';
@@ -31,11 +31,11 @@ let recognition=null,listening=false,finalText='',sendTimer=null,restartTimer=nu
 const isEdge=/Edg\//.test(navigator.userAgent);
 if(!SpeechRecognition){
  $('dictate').disabled=true;
- $('speechStatus').textContent='Speech recognition is unavailable in this browser. Open this page in the latest Microsoft Edge and allow microphone access.';
+ $('speechStatus').textContent='Speech recognition is unavailable in this browser. Open this page in the latest Google Chrome and allow microphone access.';
 }else{
- $('speechStatus').textContent=isEdge
-  ?'Microsoft Edge detected. Press Start dictation and allow microphone access.'
-  :'Speech recognition is available. Microsoft Edge is recommended for this page.';
+ $('speechStatus').textContent=isChrome
+  ?'Google Chrome detected. Press Start dictation and allow microphone access.'
+  :'Speech recognition is available. Google Chrome is recommended for this page.';
 }
 function setSpeechButtons(active){
  listening=active;
@@ -47,7 +47,7 @@ function scheduleRecognitionRestart(delay=500){
  restartTimer=setTimeout(()=>{
   if(!shouldRestart||isSending||listening||!recognition)return;
   try{recognition.start()}catch(e){
-   $('speechStatus').textContent='Restarting Edge recognition…';
+   $('speechStatus').textContent='Restarting Chrome recognition…';
    scheduleRecognitionRestart(900);
   }
  },delay);
@@ -73,7 +73,7 @@ function createRecognition(){
  recognition.maxAlternatives=1;
  recognition.onstart=()=>{
   setSpeechButtons(true);
-  $('speechStatus').textContent='Listening in '+(isEdge?'Microsoft Edge':'your browser')+'… recognition will restart if the session ends.';
+  $('speechStatus').textContent='Listening in '+(isChrome?'Google Chrome':'your browser')+'… recognition will restart if the session ends.';
  };
  recognition.onresult=e=>{
   let interim='';
