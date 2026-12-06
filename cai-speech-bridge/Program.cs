@@ -1,15 +1,8 @@
-using System;
-using System.Collections.Generic;
 using System.Diagnostics;
-using System.IO;
-using System.Linq;
 using System.Net;
-using System.Runtime.InteropServices;
+using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
-using System.Threading;
-using System.Threading.Tasks;
-using System.Windows.Automation;
 using System.Windows.Forms;
 
 internal static class Program
@@ -17,220 +10,331 @@ internal static class Program
     [STAThread]
     private static void Main()
     {
-        using var mutex = new Mutex(true, @"Local\PocketWebToolsWatchdog", out bool created);
-        if (!created) { MessageBox.Show("The PocketWebTools Chrome Watchdog is already running."); return; }
         ApplicationConfiguration.Initialize();
-        Application.Run(new WatchdogForm());
+        Application.Run(new ControllerForm());
     }
 }
 
-sealed class WatchdogForm : Form
+internal sealed class ControllerForm : Form
 {
-    const string TargetUrl = "https://pocketweb.tools/voice-cloning";
-    const int SW_RESTORE = 9, SW_SHOWMINNOACTIVE = 7, SW_SHOWNOACTIVATE = 4;
-    const uint SWP_NOZORDER = 0x0004, SWP_NOACTIVATE = 0x0010;
-    readonly HttpListener server = new();
-    readonly System.Windows.Forms.Timer minimizeTimer = new() { Interval = 1000 };
-    readonly TextBox log = new() { Multiline = true, ReadOnly = true, Dock = DockStyle.Fill, ScrollBars = ScrollBars.Vertical };
-    readonly string logPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PocketWebToolsWatchdog", "watchdog.log");
-    IntPtr chromeWindow = IntPtr.Zero;
-    bool chromeStarted;
+    private const int Port = 8788;
+    private const int CdpPort = 9222;
+    private const int IdleIntervalMs = 5000;
+    private readonly HttpListener _server = new();
+    private readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(5) };
+    private readonly TextBox _log = new() { Multiline = true, ReadOnly = true, Dock = DockStyle.Fill, ScrollBars = ScrollBars.Vertical };
+    private readonly SemaphoreSlim _messageLock = new(1, 1);
+    private readonly CancellationTokenSource _shutdown = new();
+    private readonly string _profile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CAI-Message-Controller", "ChromeProfile");
+    private bool _busy;
+    private bool _autoVoice = true;
+    private DateTime _lastActivity = DateTime.UtcNow;
+    private bool _voiceParity;
 
-    public WatchdogForm()
+    public ControllerForm()
     {
-        Text = "PocketWebTools Chrome Watchdog";
-        Width = 560; Height = 300;
-        Controls.Add(log);
-        minimizeTimer.Tick += (_, _) => { minimizeTimer.Stop(); MinimizeChrome(); };
+        Text = "Character.AI Message Controller";
+        Width = 650; Height = 390;
+        Controls.Add(_log);
         Shown += async (_, _) =>
         {
             try
             {
-                server.Prefixes.Add("http://127.0.0.1:8788/");
-                server.Start();
-                Log("Watchdog ready at http://127.0.0.1:8788");
-                Log("The extension controls dictation, text entry, Generate Speech, and playback.");
-                while (server.IsListening)
-                {
-                    var context = await server.GetContextAsync();
-                    _ = Task.Run(() => Handle(context));
-                }
+                _server.Prefixes.Add($"http://127.0.0.1:{Port}/");
+                _server.Start();
+                Log($"Local bridge ready at http://127.0.0.1:{Port}");
+                Log("Starting Chrome automation service.");
+                _ = Task.Run(ServerLoop);
+                _ = Task.Run(VoiceLoop);
+                await EnsureChromeAsync();
             }
-            catch (Exception ex) { Log("Server error: " + ex.Message); }
+            catch (Exception ex) { Log("Startup: " + ex.Message); }
         };
-        FormClosing += (_, _) => { minimizeTimer.Stop(); server.Close(); };
-    }
-
-    void Log(string message)
-    {
-        string line = DateTime.Now.ToString("HH:mm:ss ") + message + Environment.NewLine;
-        try { Directory.CreateDirectory(Path.GetDirectoryName(logPath)!); File.AppendAllText(logPath, line); } catch { }
-        try { if (IsHandleCreated && !IsDisposed) BeginInvoke(new Action(() => { if (!IsDisposed) log.AppendText(line); })); } catch { }
-    }
-
-    async Task Handle(HttpListenerContext c)
-    {
-        var r = c.Response;
-        string origin = c.Request.Headers["Origin"] ?? "";
-        if (origin.StartsWith("chrome-extension://", StringComparison.OrdinalIgnoreCase))
+        FormClosing += (_, _) =>
         {
-            r.Headers["Access-Control-Allow-Origin"] = origin;
-            r.Headers["Vary"] = "Origin";
-        }
-        r.Headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS";
-        r.Headers["Access-Control-Allow-Headers"] = "Content-Type";
-        r.Headers["Access-Control-Allow-Private-Network"] = "true";
+            _shutdown.Cancel();
+            try { _server.Close(); } catch { }
+            _http.Dispose();
+        };
+    }
+
+    private void Log(string message)
+    {
+        string line = DateTime.Now.ToString("HH:mm:ss") + "  " + message + Environment.NewLine;
         try
         {
-            if (c.Request.HttpMethod == "OPTIONS") { r.StatusCode = 204; return; }
-            string requestedPath = c.Request.Url?.AbsolutePath ?? "/";
-            string path = requestedPath switch
-            {
-                "/status" or "/watchdog" or "/watchdog/health" => "/watchdog/status",
-                "/open" or "/watchdog/start" or "/watchdog/launch" => "/watchdog/open",
-                "/show" or "/watchdog/restore" or "/watchdog/activate" => "/watchdog/show",
-                "/minimize" or "/watchdog/hide" or "/watchdog/close" => "/watchdog/minimize",
-                "/watchdog/uia/dump" or "/watchdog/dump" or "/uiautomation/dump" => "/uia/dump",
-                _ => requestedPath
-            };
+            if (IsHandleCreated && !IsDisposed)
+                BeginInvoke(new Action(() => { if (!IsDisposed) _log.AppendText(line); }));
+        }
+        catch { }
+    }
+
+    private async Task ServerLoop()
+    {
+        while (!_shutdown.IsCancellationRequested && _server.IsListening)
+        {
+            HttpListenerContext context;
+            try { context = await _server.GetContextAsync(); }
+            catch { break; }
+            _ = Task.Run(() => HandleAsync(context));
+        }
+    }
+
+    private async Task HandleAsync(HttpListenerContext context)
+    {
+        var req = context.Request;
+        var res = context.Response;
+        string origin = req.Headers["Origin"] ?? "";
+        bool allowed = origin == "https://nezoko45-dev.github.io" ||
+                       origin == "http://localhost:8000" ||
+                       origin == "http://127.0.0.1:8000";
+        if (allowed)
+        {
+            res.Headers["Access-Control-Allow-Origin"] = origin;
+            res.Headers["Vary"] = "Origin";
+        }
+        res.Headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS";
+        res.Headers["Access-Control-Allow-Headers"] = "Content-Type";
+        res.Headers["Access-Control-Allow-Private-Network"] = "true";
+        res.Headers["Cache-Control"] = "no-store";
+        try
+        {
+            if (req.HttpMethod == "OPTIONS") { res.StatusCode = 204; return; }
             object result;
-            if (path == "/" || path == "/favicon.ico")
+            string path = req.Url?.AbsolutePath ?? "/";
+            if (path == "/status")
+                result = new { ok = true, message = "CAI Bridge is running.", busy = _busy, autoVoice = _autoVoice };
+            else if (path == "/open")
             {
-                result = new
-                {
-                    ok = true,
-                    service = "PocketWebTools Chrome Watchdog",
-                    message = "Watchdog is running. The Chrome extension uses the API endpoints below.",
-                    endpoints = new[] { "/watchdog/status", "/watchdog/open", "/watchdog/show", "/watchdog/minimize", "/uia/dump" }
-                };
+                await EnsureChromeAsync();
+                result = new { ok = true, message = "Character.AI is open in the controller Chrome profile." };
             }
-            else if (path == "/watchdog/status") result = new { ok = true, chromeStarted, chromeWindow = chromeWindow != IntPtr.Zero };
-            else if (path == "/watchdog/open") { await OpenChrome(); result = new { ok = true, message = "Regular Chrome opened." }; }
-            else if (path == "/watchdog/show") { ShowChrome(); result = new { ok = true, message = "Chrome shown without activating it." }; }
-            else if (path == "/watchdog/minimize") { minimizeTimer.Stop(); minimizeTimer.Start(); result = new { ok = true, message = "Chrome will minimize in one second." }; }
-            else if (path == "/uia/dump") result = new { ok = true, controls = DumpChromeAccessibilityTree() };
+            else if (path == "/message" || path == "/transcript")
+            {
+                using var doc = await JsonDocument.ParseAsync(req.InputStream);
+                string text = doc.RootElement.TryGetProperty("text", out var value) ? value.GetString() ?? "" : "";
+                if (string.IsNullOrWhiteSpace(text)) throw new InvalidOperationException("Message is empty.");
+                if (text.Length > 12000) throw new InvalidOperationException("Message is too long (12,000 character limit).");
+                await _messageLock.WaitAsync();
+                try
+                {
+                    _busy = true;
+                    _lastActivity = DateTime.UtcNow;
+                    await SendMessageAsync(text);
+                    _lastActivity = DateTime.UtcNow;
+                    Log("Sent message (" + text.Length + " characters).");
+                    result = new { ok = true, message = "Message sent to Character.AI." };
+                }
+                finally { _busy = false; _lastActivity = DateTime.UtcNow; _messageLock.Release(); }
+            }
+            else if (path == "/voice/toggle")
+            {
+                _busy = true;
+                try { string label = await ToggleVoiceAsync(); _lastActivity = DateTime.UtcNow; result = new { ok = true, message = "Clicked Character.AI voice control: " + label }; }
+                finally { _busy = false; _lastActivity = DateTime.UtcNow; }
+            }
+            else if (path == "/voice/auto")
+            {
+                using var doc = await JsonDocument.ParseAsync(req.InputStream);
+                _autoVoice = doc.RootElement.TryGetProperty("enabled", out var value) && value.GetBoolean();
+                _lastActivity = DateTime.UtcNow;
+                Log("Automatic voice cycling " + (_autoVoice ? "enabled." : "disabled."));
+                result = new { ok = true, message = "Automatic voice cycling " + (_autoVoice ? "enabled." : "disabled.") };
+            }
             else
             {
-                r.StatusCode = 404;
-                if (requestedPath != "/favicon.ico") Log("Unknown endpoint requested: " + requestedPath + " (" + c.Request.HttpMethod + ")");
-                result = new { ok = false, error = "Unknown watchdog endpoint: " + requestedPath, supported = new[] { "/watchdog/status", "/watchdog/open", "/watchdog/show", "/watchdog/minimize", "/uia/dump" } };
+                res.StatusCode = 404;
+                result = new { ok = false, error = "Unknown endpoint: " + path };
             }
-            r.ContentType = "application/json; charset=utf-8";
+            res.ContentType = "application/json; charset=utf-8";
             byte[] bytes = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(result));
-            r.ContentLength64 = bytes.Length;
-            await r.OutputStream.WriteAsync(bytes);
+            res.ContentLength64 = bytes.Length;
+            await res.OutputStream.WriteAsync(bytes);
         }
         catch (Exception ex)
         {
-            r.StatusCode = 500;
+            res.StatusCode = 500;
             byte[] bytes = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new { ok = false, error = ex.Message }));
-            r.ContentLength64 = bytes.Length;
-            await r.OutputStream.WriteAsync(bytes);
-            Log("Request failed: " + ex.Message);
+            res.ContentType = "application/json; charset=utf-8";
+            res.ContentLength64 = bytes.Length;
+            try { await res.OutputStream.WriteAsync(bytes); } catch { }
+            Log("Request error: " + ex.Message);
         }
-        finally { r.Close(); }
+        finally { try { res.Close(); } catch { } }
     }
 
-    async Task OpenChrome()
+    private async Task VoiceLoop()
     {
-        if (FindChromeWindow() == IntPtr.Zero)
+        while (!_shutdown.IsCancellationRequested)
         {
-            string? path = FindChromePath();
-            if (path == null) throw new Exception("Google Chrome was not found.");
-            Process.Start(new ProcessStartInfo(path) { UseShellExecute = true, Arguments = "--new-window " + TargetUrl });
-            chromeStarted = true;
-            Log("Opened Voice Cloning in the user's regular Chrome profile.");
-            await Task.Delay(1200);
-        }
-        chromeWindow = FindChromeWindow();
-        ShowChrome();
-    }
-
-    void ShowChrome()
-    {
-        chromeWindow = FindChromeWindow();
-        if (chromeWindow == IntPtr.Zero) { _ = OpenChrome(); return; }
-        ShowWindow(chromeWindow, SW_SHOWNOACTIVATE);
-        Log("Chrome restored for the next dictation cycle.");
-    }
-
-    void MinimizeChrome()
-    {
-        chromeWindow = FindChromeWindow();
-        if (chromeWindow != IntPtr.Zero)
-        {
-            ShowWindow(chromeWindow, SW_SHOWMINNOACTIVE);
-            Log("Chrome minimized after TTS playback.");
-        }
-    }
-
-    string[] DumpChromeAccessibilityTree()
-    {
-        chromeWindow = FindChromeWindow();
-        if (chromeWindow == IntPtr.Zero) return Array.Empty<string>();
-        var output = new List<string>();
-        try
-        {
-            AutomationElement root = AutomationElement.FromHandle(chromeWindow);
-            var walker = TreeWalker.ControlViewWalker;
-            void Visit(AutomationElement node, int depth)
+            try
             {
-                if (output.Count >= 180 || depth > 12) return;
+                await Task.Delay(250, _shutdown.Token);
+                if (!_autoVoice || _busy || (DateTime.UtcNow - _lastActivity).TotalMilliseconds < IdleIntervalMs)
+                    continue;
+                if (!await _messageLock.WaitAsync(0)) continue;
                 try
                 {
-                    string name = node.Current.Name ?? "";
-                    string type = node.Current.ControlType?.ProgrammaticName ?? "";
-                    string automationId = node.Current.AutomationId ?? "";
-                    if (!string.IsNullOrWhiteSpace(name) || type.Contains("Button") || type.Contains("Edit"))
-                        output.Add(new string(' ', depth * 2) + type + " | " + name + " | id=" + automationId);
-                    AutomationElement? child = walker.GetFirstChild(node);
-                    while (child != null && output.Count < 180)
-                    {
-                        Visit(child, depth + 1);
-                        child = walker.GetNextSibling(child);
-                    }
+                    if (!_autoVoice || _busy || (DateTime.UtcNow - _lastActivity).TotalMilliseconds < IdleIntervalMs) continue;
+                    _busy = true;
+                    string label = await ToggleVoiceAsync();
+                    _voiceParity = !_voiceParity;
+                    _lastActivity = DateTime.UtcNow;
+                    Log("Idle voice cycle toggled " + (_voiceParity ? "ON" : "OFF") + " (" + label + ").");
                 }
-                catch { }
+                catch (Exception ex) { _lastActivity = DateTime.UtcNow; Log("Idle voice toggle: " + ex.Message); }
+                finally { _busy = false; _messageLock.Release(); }
             }
-            Visit(root, 0);
+            catch (OperationCanceledException) { break; }
         }
-        catch (Exception ex) { output.Add("UIAutomation dump error: " + ex.Message); }
-        Log("Captured " + output.Count + " Chrome UIAutomation controls.");
-        return output.ToArray();
     }
 
-    static string? FindChromePath()
+    private async Task SendMessageAsync(string message)
     {
-        string[] paths = {
-            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Google\\Chrome\\Application\\chrome.exe"),
-            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), "Google\\Chrome\\Application\\chrome.exe"),
-            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Google\\Chrome\\Application\\chrome.exe")
+        await EnsureChromeAsync();
+        await WithCdpAsync(async (ws, token) =>
+        {
+            string json = JsonSerializer.Serialize(message);
+            string expression = """
+                (() => {
+                  const wanted = [...document.querySelectorAll('textarea,[contenteditable="true"],[role="textbox"]')]
+                    .filter(e => { const r=e.getBoundingClientRect(); return r.width>0 && r.height>0 && !e.disabled; })
+                    .map(e => ({e, hint: ((e.getAttribute('placeholder')||'')+' '+(e.getAttribute('aria-label')||'')+' '+(e.getAttribute('data-placeholder')||'')).toLowerCase()}))
+                    .sort((a,b) => ((/message|chat|say something/.test(b.hint)?10:0) - (/message|chat|say something/.test(a.hint)?10:0)) || (b.e.getBoundingClientRect().width-a.e.getBoundingClientRect().width));
+                  if (!wanted.length) return 'NO_INPUT';
+                  const e=wanted[0].e; e.focus();
+                  const text=""" + json + """;
+                  if (e.isContentEditable || e.getAttribute('contenteditable')==='true') {
+                    e.innerText=text;
+                  } else {
+                    const proto=e.tagName==='TEXTAREA'?HTMLTextAreaElement.prototype:HTMLInputElement.prototype;
+                    const setter=Object.getOwnPropertyDescriptor(proto,'value')?.set;
+                    if(setter) setter.call(e,text); else e.value=text;
+                  }
+                  e.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertText',data:text}));
+                  e.dispatchEvent(new Event('change',{bubbles:true}));
+                  return 'READY';
+                })()
+                """;
+            string status = await EvaluateAsync(ws, expression, token);
+            if (status != "READY") throw new InvalidOperationException("Could not find the Character.AI message box. Open a chat first.");
+            await SendCdpAsync(ws, "Input.dispatchKeyEvent", new { type = "keyDown", key = "Enter", code = "Enter", windowsVirtualKeyCode = 13 }, token);
+            await SendCdpAsync(ws, "Input.dispatchKeyEvent", new { type = "keyUp", key = "Enter", code = "Enter", windowsVirtualKeyCode = 13 }, token);
+            await Task.Delay(500, token);
+        });
+    }
+
+    private async Task<string> ToggleVoiceAsync()
+    {
+        await EnsureChromeAsync();
+        return await WithCdpAsync(async (ws, token) =>
+        {
+            const string expression = """
+                (() => {
+                  const buttons=[...document.querySelectorAll('button,[role="button"]')]
+                    .filter(b=>{const r=b.getBoundingClientRect();return r.width>0&&r.height>0&&!b.disabled;})
+                    .map(b=>({b,label:[b.getAttribute('aria-label'),b.getAttribute('title'),b.innerText,b.textContent].filter(Boolean).join(' ').trim()}))
+                    .filter(x=>/voice/i.test(x.label))
+                    .sort((a,b)=>a.label.length-b.label.length);
+                  if(!buttons.length) return 'NO_VOICE_BUTTON';
+                  buttons[0].b.click();
+                  return buttons[0].label || 'Voice button';
+                })()
+                """;
+            string label = await EvaluateAsync(ws, expression, token);
+            if (label == "NO_VOICE_BUTTON")
+                throw new InvalidOperationException("Could not find the Character.AI voice toggle. Make sure a character chat is open.");
+            return label;
+        });
+    }
+
+    private async Task EnsureChromeAsync()
+    {
+        if (await GetCaiTargetAsync() != null) return;
+        string? chrome = FindChromePath();
+        if (chrome == null) throw new InvalidOperationException("Google Chrome was not found.");
+        Directory.CreateDirectory(_profile);
+        string args = $"--remote-debugging-port={CdpPort} --remote-allow-origins=* --user-data-dir=\"{_profile}\" https://character.ai/";
+        Process.Start(new ProcessStartInfo(chrome, args) { UseShellExecute = false });
+        for (int i = 0; i < 30; i++)
+        {
+            await Task.Delay(500);
+            if (await GetCaiTargetAsync() != null) { Log("Connected to Character.AI in Chrome."); return; }
+        }
+        throw new InvalidOperationException("Chrome started, but its Character.AI tab was not detected. Complete sign-in and open a character chat.");
+    }
+
+    private async Task<JsonElement?> GetCaiTargetAsync()
+    {
+        try
+        {
+            using var doc = await _http.GetAsync($"http://127.0.0.1:{CdpPort}/json/list");
+            if (!doc.IsSuccessStatusCode) return null;
+            using var json = JsonDocument.Parse(await doc.Content.ReadAsStringAsync());
+            foreach (var item in json.RootElement.EnumerateArray())
+                if (item.TryGetProperty("type", out var type) && type.GetString() == "page" &&
+                    item.TryGetProperty("url", out var url) && (url.GetString() ?? "").Contains("character.ai", StringComparison.OrdinalIgnoreCase))
+                    return item.Clone();
+        }
+        catch { }
+        return null;
+    }
+
+    private async Task<T> WithCdpAsync<T>(Func<ClientWebSocket, CancellationToken, Task<T>> action)
+    {
+        var target = await GetCaiTargetAsync() ?? throw new InvalidOperationException("Character.AI tab not found. Click Open Character.AI and open a chat.");
+        string wsUrl = target.Value.GetProperty("webSocketDebuggerUrl").GetString()!;
+        using var ws = new ClientWebSocket();
+        ws.Options.SetRequestHeader("Origin", "http://localhost");
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(_shutdown.Token);
+        timeout.CancelAfter(TimeSpan.FromSeconds(15));
+        await ws.ConnectAsync(new Uri(wsUrl), timeout.Token);
+        return await action(ws, timeout.Token);
+    }
+
+    private static int _cdpId;
+    private static async Task<JsonDocument> SendCdpAsync(ClientWebSocket ws, string method, object parameters, CancellationToken token)
+    {
+        int id = Interlocked.Increment(ref _cdpId);
+        byte[] data = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new { id, method, @params = parameters }));
+        await ws.SendAsync(data, WebSocketMessageType.Text, true, token);
+        var buffer = new byte[65536];
+        using var stream = new MemoryStream();
+        while (true)
+        {
+            var part = await ws.ReceiveAsync(buffer, token);
+            if (part.MessageType == WebSocketMessageType.Close) throw new IOException("Chrome DevTools connection closed.");
+            stream.Write(buffer, 0, part.Count);
+            if (!part.EndOfMessage) continue;
+            using var message = JsonDocument.Parse(stream.ToArray());
+            stream.SetLength(0);
+            if (message.RootElement.TryGetProperty("id", out var responseId) && responseId.GetInt32() == id)
+            {
+                if (message.RootElement.TryGetProperty("error", out var error))
+                    throw new InvalidOperationException(error.ToString());
+                return JsonDocument.Parse(message.RootElement.GetRawText());
+            }
+        }
+    }
+
+    private static async Task<string> EvaluateAsync(ClientWebSocket ws, string expression, CancellationToken token)
+    {
+        using var result = await SendCdpAsync(ws, "Runtime.evaluate", new { expression, returnByValue = true, awaitPromise = true }, token);
+        if (!result.RootElement.TryGetProperty("result", out var outer) ||
+            !outer.TryGetProperty("result", out var value) ||
+            !value.TryGetProperty("value", out var text))
+            return "";
+        return text.GetString() ?? "";
+    }
+
+    private static string? FindChromePath()
+    {
+        string[] paths =
+        {
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Google", "Chrome", "Application", "chrome.exe"),
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), "Google", "Chrome", "Application", "chrome.exe"),
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Google", "Chrome", "Application", "chrome.exe")
         };
         return paths.FirstOrDefault(File.Exists);
     }
-
-    IntPtr FindChromeWindow()
-    {
-        IntPtr best = IntPtr.Zero;
-        EnumWindows((h, _) =>
-        {
-            if (!IsWindowVisible(h)) return true;
-            GetWindowThreadProcessId(h, out uint processId);
-            if (processId == (uint)Environment.ProcessId) return true;
-            var title = new StringBuilder(512);
-            GetWindowText(h, title, title.Capacity);
-            string t = title.ToString();
-            if (t.Contains("PocketWebTools", StringComparison.OrdinalIgnoreCase) || t.Contains("Voice Cloning", StringComparison.OrdinalIgnoreCase)) { best = h; return false; }
-            if (best == IntPtr.Zero && t.Contains("Chrome", StringComparison.OrdinalIgnoreCase)) best = h;
-            return true;
-        }, IntPtr.Zero);
-        return best;
-    }
-
-    [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc callback, IntPtr extra);
-    delegate bool EnumProc(IntPtr hwnd, IntPtr extra);
-    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hwnd);
-    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint processId);
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr hwnd, StringBuilder text, int max);
-    [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr hwnd, int command);
 }
