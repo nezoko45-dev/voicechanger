@@ -5,11 +5,13 @@ on:
     branches:
       - main
       - feature/cai-voice-audio-monitor
+      - feature/cai-message-voice-controller-clean
     paths:
       - "index.html"
       - "c-ai-pages/**"
       - "natural-girl-voice/**"
       - "soundboard/**"
+      - "cai-speech-bridge/**"
       - ".github/workflows/deploy-cai-pages.yml"
 permissions:
   contents: read
@@ -27,7 +29,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/configure-pages@v5
-      - name: Prepare public site (exclude legacy EXE speech bridge)
+      - name: Prepare public site
         run: |
           mkdir -p public
           cp index.html public/index.html
@@ -39,6 +41,9 @@ jobs:
           fi
           if [ -d soundboard ]; then
             cp -R soundboard public/soundboard
+          fi
+          if [ -d cai-speech-bridge ]; then
+            cp -R cai-speech-bridge public/cai-speech-bridge
           fi
       - uses: actions/upload-pages-artifact@v3
         with:
