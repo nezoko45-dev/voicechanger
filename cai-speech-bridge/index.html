@@ -43,13 +43,26 @@ function setSpeechButtons(active){
  $('dictate').disabled=active;
  $('stopDictation').disabled=!active;
 }
-function scheduleRecognitionRestart(delay=500){
+function scheduleRecognitionRestart(delay=300){
  clearTimeout(restartTimer);
  restartTimer=setTimeout(()=>{
-  if(!shouldRestart||listening||!recognition)return;
-  try{recognition.start()}catch(e){
-   $('speechStatus').textContent='Restarting Chrome recognition…';
-   scheduleRecognitionRestart(900);
+  if(!shouldRestart||listening)return;
+  try{
+   // Chrome may end a continuous session after a phrase. Replace the ended recognizer.
+   createRecognition();
+   const session=recognition;
+   session.start();
+   $('speechStatus').textContent='Reconnecting Chrome speech recognition…';
+   clearTimeout(restartTimer);
+   restartTimer=setTimeout(()=>{
+    if(shouldRestart&&!listening&&recognition===session){
+     $('speechStatus').textContent='Chrome did not resume; retrying microphone…';
+     scheduleRecognitionRestart(250);
+    }
+   },1800);
+  }catch(e){
+   $('speechStatus').textContent='Chrome recognition restart failed; retrying…';
+   scheduleRecognitionRestart(700);
   }
  },delay);
 }
@@ -106,13 +119,14 @@ function createRecognition(){
  recognition.onend=()=>{
   setSpeechButtons(false);
   if(shouldRestart){
+   clearTimeout(sendTimer);
    if($('autoSend').checked&&finalText.trim()){
     const text=finalText.trim();finalText='';$('message').value=interimText;
     sendRecognizedText(text);
    }
-   $('speechStatus').textContent='Recognition session ended; reconnecting microphone…';
-   scheduleRecognitionRestart(500);
-  }else if($('speechStatus').textContent.startsWith('Listening')){
+   $('speechStatus').textContent='Chrome ended that recognition session; starting a fresh one…';
+   scheduleRecognitionRestart(300);
+  }else{
    $('speechStatus').textContent='Dictation stopped.';
   }
  };
@@ -125,7 +139,7 @@ function startDictation(){
  $('message').value='';
  createRecognition();
  try{recognition.start()}
- catch(e){$('speechStatus').textContent='Could not start recognition: '+e.message;setSpeechButtons(false)}
+ catch(e){$('speechStatus').textContent='Chrome is preparing the microphone; retrying…';setSpeechButtons(false);scheduleRecognitionRestart(700)}
 }
 $('dictate').onclick=startDictation;
 $('stopDictation').onclick=()=>{
