@@ -251,20 +251,21 @@ internal sealed class ControllerForm : Form
                       const candidates=[...document.querySelectorAll('button,[role="button"]')]
                         .filter(b=>{
                           const r=b.getBoundingClientRect();
-                          if(!r.width||!r.height||b.disabled) return false;
+                          if(!r.width||!r.height||b.disabled||!b.querySelector('svg')) return false;
                           const label=[b.getAttribute('aria-label'),b.getAttribute('title'),b.innerText,b.textContent].filter(Boolean).join(' ').trim();
-                          return /voice/i.test(label) && !/play voice/i.test(label);
+                          if(/play\\s*voice|listen|replay|audio playback/i.test(label)) return false;
+                          return /voice/i.test(label);
                         })
                         .sort((a,b)=>{
                           const label=x=>[x.getAttribute('aria-label'),x.getAttribute('title'),x.innerText,x.textContent].filter(Boolean).join(' ').trim();
-                          const score=x=>/toggle voice|voice mode|voice chat|voice/i.test(label(x))?0:1;
+                          const score=x=>/toggle voice|voice mode|voice chat/i.test(label(x))?0:1;
                           return score(a)-score(b);
                         });
                       if(!candidates.length) return 'NO_VOICE_TOGGLE';
                       const b=candidates[0];
                       const label=[b.getAttribute('aria-label'),b.getAttribute('title'),b.innerText,b.textContent].filter(Boolean).join(' ').trim();
                       b.click();
-                      return label || 'Voice toggle';
+                      return label || 'Main Voice SVG toggle';
                     })()
                     """;
                 string label = await EvaluateAsync(ws, toggleExpression, token);
@@ -305,13 +306,17 @@ internal sealed class ControllerForm : Form
             const string expression = """
                 (() => {
                   const buttons=[...document.querySelectorAll('button,[role="button"]')]
-                    .filter(b=>{const r=b.getBoundingClientRect();return r.width>0&&r.height>0&&!b.disabled;})
+                    .filter(b=>{
+                      const r=b.getBoundingClientRect();
+                      if(!r.width||!r.height||b.disabled||!b.querySelector('svg')) return false;
+                      const label=[b.getAttribute('aria-label'),b.getAttribute('title'),b.innerText,b.textContent].filter(Boolean).join(' ').trim();
+                      return /voice/i.test(label) && !/play\\s*voice|listen|replay|audio playback/i.test(label);
+                    })
                     .map(b=>({b,label:[b.getAttribute('aria-label'),b.getAttribute('title'),b.innerText,b.textContent].filter(Boolean).join(' ').trim()}))
-                    .filter(x=>/voice/i.test(x.label))
                     .sort((a,b)=>a.label.length-b.label.length);
                   if(!buttons.length) return 'NO_VOICE_BUTTON';
                   buttons[0].b.click();
-                  return buttons[0].label || 'Voice button';
+                  return buttons[0].label || 'Main Voice SVG toggle';
                 })()
                 """;
             string label = await EvaluateAsync(ws, expression, token);
