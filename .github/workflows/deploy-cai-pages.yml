@@ -3,6 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches:
+      - main
       - feature/cai-message-voice-controller
     paths:
       - "cai-speech-bridge/**"
