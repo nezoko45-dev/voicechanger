@@ -122,10 +122,10 @@ internal sealed class ControllerForm : Form
                 {
                     _busy = true;
                     _lastActivity = DateTime.UtcNow;
-                    await SendMessageAsync(text);
+                    bool played = await SendMessageAsync(text);
                     _lastActivity = DateTime.UtcNow;
                     Log("Sent message (" + text.Length + " characters).");
-                    result = new { ok = true, message = "Message sent to Character.AI." };
+                    result = new { ok = true, message = played ? "Message sent. Clicked Play voice on the new reply." : "Message sent, but the new reply Play voice control was not detected." };
                 }
                 finally { _busy = false; _lastActivity = DateTime.UtcNow; _messageLock.Release(); }
             }
@@ -192,7 +192,7 @@ internal sealed class ControllerForm : Form
         }
     }
 
-    private async Task SendMessageAsync(string message)
+    private async Task<bool> SendMessageAsync(string message)
     {
         await EnsureChromeAsync();
         await WithCdpAsync<bool>(async (ws, token) =>
@@ -223,8 +223,59 @@ internal sealed class ControllerForm : Form
             await SendCdpAsync(ws, "Input.dispatchKeyEvent", new { type = "keyDown", key = "Enter", code = "Enter", windowsVirtualKeyCode = 13 }, token);
             await SendCdpAsync(ws, "Input.dispatchKeyEvent", new { type = "keyUp", key = "Enter", code = "Enter", windowsVirtualKeyCode = 13 }, token);
             await Task.Delay(500, token);
-            return true;
+            return await WaitForReplyAndPlayVoiceAsync(ws, token);
         });
+    }
+
+    private async Task<bool> WaitForReplyAndPlayVoiceAsync(ClientWebSocket ws, CancellationToken token)
+    {
+        const string countExpression = """
+            (() => [...document.querySelectorAll('button,[role="button"]')]
+              .filter(b => {
+                const r=b.getBoundingClientRect();
+                const label=[b.getAttribute('aria-label'),b.getAttribute('title'),b.innerText,b.textContent].filter(Boolean).join(' ').trim();
+                return r.width>0 && r.height>0 && /^play voice$/i.test(label);
+              }).length)()
+            """;
+        int initialCount = int.TryParse(await EvaluateAsync(ws, countExpression, token), out var n) ? n : 0;
+        bool sawGenerating = false;
+        DateTime started = DateTime.UtcNow;
+        while ((DateTime.UtcNow - started).TotalSeconds < 100)
+        {
+            token.ThrowIfCancellationRequested();
+            const string stateExpression = """
+                (() => {
+                  const labels=[...document.querySelectorAll('button,[role="button"]')]
+                    .map(b=>[b.getAttribute('aria-label'),b.getAttribute('title'),b.innerText,b.textContent].filter(Boolean).join(' '));
+                  return labels.some(t=>/stop generating|stop response|stop generation|cancel response|cancel generation/i.test(t))?'GENERATING':'IDLE';
+                })()
+                """;
+            string state = await EvaluateAsync(ws, stateExpression, token);
+            if (state == "GENERATING") sawGenerating = true;
+            string countText = await EvaluateAsync(ws, countExpression, token);
+            int count = int.TryParse(countText, out var current) ? current : 0;
+            if ((count > initialCount && (sawGenerating || (DateTime.UtcNow - started).TotalSeconds > 3)) ||
+                (sawGenerating && state == "IDLE" && count > 0))
+            {
+                const string clickExpression = """
+                    (() => {
+                      const matches=[...document.querySelectorAll('button,[role="button"]')]
+                        .filter(b=>{
+                          const r=b.getBoundingClientRect();
+                          const label=[b.getAttribute('aria-label'),b.getAttribute('title'),b.innerText,b.textContent].filter(Boolean).join(' ').trim();
+                          return r.width>0 && r.height>0 && !b.disabled && /^play voice$/i.test(label);
+                        });
+                      if(!matches.length) return 'NOT_FOUND';
+                      matches[matches.length-1].click();
+                      return 'PLAYED';
+                    })()
+                    """;
+                string clicked = await EvaluateAsync(ws, clickExpression, token);
+                if (clicked == "PLAYED") return true;
+            }
+            await Task.Delay(700, token);
+        }
+        return false;
     }
 
     private async Task<bool> IsCharacterIdleAsync()
