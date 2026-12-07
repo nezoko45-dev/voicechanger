@@ -13,6 +13,7 @@ on:
 
 permissions:
   contents: read
+  actions: write
   pages: write
   id-token: write
 
@@ -51,6 +52,18 @@ jobs:
         with:
           name: cai-controller-pages
           path: public
+
+      - name: Remove duplicate Pages artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          sleep 3
+          duplicates=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts" --paginate --jq '.artifacts | map(select(.name == "cai-controller-pages" and .expired == false)) | sort_by(.created_at) | .[:-1] | .[].id')
+          for artifact_id in $duplicates; do
+            echo "Removing duplicate Pages artifact $artifact_id"
+            gh api --method DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$artifact_id"
+          done
 
       - name: Deploy to GitHub Pages
         id: deployment
