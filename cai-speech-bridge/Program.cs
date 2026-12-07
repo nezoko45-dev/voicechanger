@@ -417,7 +417,7 @@ internal sealed class ControllerForm : Form
                 const svg=b.querySelector('svg');
                 const pathData=svg?.querySelector('path')?.getAttribute('d')||'';
                 if(pathData.includes('M2.991 18.018') || pathData.includes('M2.991')){state='OFF';evidence='crossed-out waveform SVG path';}
-                else if(svg?.classList.contains('text-voice-blue') && pathData.includes('M8 4v16')){state='ON';evidence='blue active waveform SVG';}
+                else if(pathData.startsWith('M8 4v16')){state='ON';evidence='active waveform SVG path';}
                 for(const n of nodes){
                   if(state!=='UNKNOWN') break;
                   for(const key of ['aria-pressed','aria-checked','data-checked','data-active','data-enabled']){
@@ -514,9 +514,9 @@ internal sealed class ControllerForm : Form
                 return {...describe(e),parents};
               });
               const voiceMatches=controls.filter(c=>/voice|microphone|mic|toggle character/i.test([c.text,c.attributes?.['aria-label'],c.attributes?.title,c.attributes?.['data-testid'],c.outerHTML].filter(Boolean).join(' ')));
-              return JSON.stringify({capturedAt:new Date().toISOString(),url:location.href,title:document.title,readyState:document.readyState,viewport:{width:innerWidth,height:innerHeight},detection,bodyText:(document.body?.innerText||'').slice(0,30000),voiceMatches,visibleControls:controls});
+              return JSON.stringify({capturedAt:new Date().toISOString(),url:location.href,title:document.title,readyState:document.readyState,viewport:{width:innerWidth,height:innerHeight},detection:__DETECTION__,bodyText:(document.body?.innerText||'').slice(0,30000),voiceMatches,visibleControls:controls});
             })()
-            """;
+            """.Replace("__DETECTION__", JsonSerializer.Serialize(detection));
         string json;
         try
         {
