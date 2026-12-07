@@ -409,6 +409,19 @@ internal sealed class ControllerForm : Form
                   if(classes.some(x=>['inactive','disabled','unchecked','unselected','unpressed','off'].includes(x))){state='OFF';evidence='state class';}
                   else if(classes.some(x=>['active','enabled','checked','selected','pressed','on'].includes(x))){state='ON';evidence='state class';}
                 }
+                // Character.AI's Voice control may expose no pressed/state attributes.
+                // Inspect the rendered waveform icon's computed color as a fallback.
+                if(state==='UNKNOWN'){
+                  const svg=b.querySelector('svg');
+                  const colorNodes=svg?[svg,...svg.querySelectorAll('*')]:[];
+                  const colors=colorNodes.flatMap(el=>{
+                    const cs=getComputedStyle(el);
+                    return [cs.color,cs.fill,cs.stroke].filter(v=>v&&v!=='none'&&v!=='transparent');
+                  });
+                  const rgb=colors.map(v=>v.match(/rgba?\\(\\s*(\\d+)\\s*,\\s*(\\d+)\\s*,\\s*(\\d+)/i)).filter(Boolean).map(m=>m.slice(1,4).map(Number));
+                  const blue=rgb.some(([r,g,bl])=>bl>=120 && bl>r*1.18 && bl>g*1.03 && (bl-r)>=35);
+                  if(blue){state='ON';evidence='blue waveform icon computed color';}
+                }
                 return {state,evidence,label,score:/toggle voice|voice mode|voice chat/i.test(label)?0:1};
               }).sort((a,b)=>a.score-b.score||a.label.length-b.label.length);
               if(!candidates.length) return 'MISSING';
