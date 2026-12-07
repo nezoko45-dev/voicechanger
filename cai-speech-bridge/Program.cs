@@ -260,20 +260,13 @@ internal sealed class ControllerForm : Form
         DateTime lastChange = DateTime.MinValue;
         string previous = baseline;
         bool sawReplyActivity = false;
-        DateTime lastVoiceCheck = DateTime.MinValue;
+        // Voice is verified/enabled once immediately before submitting the user's message.
+        // Character.AI can temporarily change or hide the Voice control while generating,
+        // so repeatedly re-detecting it here creates false UNKNOWN errors every few seconds.
+        // Do not inspect or click the control during generation; leave it untouched.
         while ((DateTime.UtcNow - started).TotalSeconds < 100)
         {
             token.ThrowIfCancellationRequested();
-            if ((DateTime.UtcNow - lastVoiceCheck).TotalSeconds >= 2)
-            {
-                try
-                {
-                    string voiceState = await EnsureVoiceOnAsync(ws, token);
-                    if (voiceState == "ON") { /* Keep the main Voice toggle enabled during generation. */ }
-                }
-                catch (Exception ex) { Log("Voice keep-on check: " + ex.Message); }
-                lastVoiceCheck = DateTime.UtcNow;
-            }
             string current = await EvaluateAsync(ws, "(() => document.querySelector('main')?.innerText || document.body.innerText || '')()", token);
             if (!string.Equals(current, previous, StringComparison.Ordinal))
             {
@@ -309,8 +302,9 @@ internal sealed class ControllerForm : Form
                       return label || 'Main Voice SVG toggle';
                     })()
                     """;
-                string voiceState = await EnsureVoiceOnAsync(ws, token);
-                Log("Reply finished; main Voice remains ON (" + voiceState + ").");
+                // The Voice control was confirmed ON before submission. Do not re-detect it
+                // after generation: Character.AI may leave transient/ambiguous UI attributes.
+                Log("Reply finished; left the main Voice control untouched.");
                 return true;
                 }
             }
