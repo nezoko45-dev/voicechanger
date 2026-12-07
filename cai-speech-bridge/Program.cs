@@ -373,12 +373,12 @@ internal sealed class ControllerForm : Form
             const string expression = """
                 (() => {
                   const interactive='button,[role="button"],[role="switch"],[role="checkbox"],[tabindex]';
-              const roots=new Set();
-              for(const el of document.querySelectorAll(interactive+', [aria-label], [title], svg')){
+                const roots=new Set();
+                for(const el of document.querySelectorAll(interactive+', [aria-label], [title], svg')){
                 const root=el.matches(interactive)?el:el.closest(interactive);
                 if(root) roots.add(root);
-              }
-              const buttons=[...roots]
+                }
+                const buttons=[...roots]
                     .filter(b=>{
                       const r=b.getBoundingClientRect();
                       if(!r.width||!r.height||b.disabled) return false;
