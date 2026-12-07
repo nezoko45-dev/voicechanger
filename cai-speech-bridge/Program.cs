@@ -198,7 +198,7 @@ internal sealed class ControllerForm : Form
     private async Task<string> SendMessageAsync(string message)
     {
         await EnsureChromeAsync();
-        return await WithCdpAsync<bool>(async (ws, token) =>
+        return await WithCdpAsync<string>(async (ws, token) =>
         {
             string expression = """
                 (() => {
@@ -228,6 +228,7 @@ internal sealed class ControllerForm : Form
             if (status != "READY") throw new InvalidOperationException("Could not find the Character.AI message box. Open a chat first.");
             await SendCdpAsync(ws, "Input.dispatchKeyEvent", new { type = "keyDown", key = "Enter", code = "Enter", windowsVirtualKeyCode = 13 }, token);
             await SendCdpAsync(ws, "Input.dispatchKeyEvent", new { type = "keyUp", key = "Enter", code = "Enter", windowsVirtualKeyCode = 13 }, token);
+            await Task.Delay(500, token);
             string baseline = await EvaluateAsync(ws, "(() => document.querySelector('main')?.innerText || document.body.innerText || '')()", token);
             return baseline;
         });
