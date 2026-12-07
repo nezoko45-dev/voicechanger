@@ -438,7 +438,10 @@ internal sealed class ControllerForm : Form
         string foundLabel = stateParts.Length > 2 ? stateParts[2] : "";
         Log("Voice state detection: " + state + " via " + evidence + " [" + foundLabel + "]");
         if (state == "UNKNOWN")
-            throw new InvalidOperationException("Found the Voice toggle, but its ON/OFF state is ambiguous. Diagnostics were logged; not clicking blindly.");
+        {
+            string dumpPath = await DumpVoiceDiagnosticsAsync(ws, token, detected);
+            throw new InvalidOperationException("Found the Voice toggle, but its ON/OFF state is ambiguous. Full control dump saved to: " + dumpPath + ". Not clicking blindly.");
+        }
         if (state == "OFF")
         {
             const string clickExpression = """
@@ -465,6 +468,33 @@ internal sealed class ControllerForm : Form
             if (state != "ON") throw new InvalidOperationException("Character.AI Voice did not confirm the ON state after clicking. Detected: " + detected);
         }
         return state;
+    }
+
+    private async Task<string> DumpVoiceDiagnosticsAsync(ClientWebSocket ws, CancellationToken token, string detection)
+    {
+        const string expression = """
+            (() => {
+              const visible=e=>{const r=e.getBoundingClientRect();const s=getComputedStyle(e);return r.width>0&&r.height>0&&s.display!=='none'&&s.visibility!=='hidden';};
+              const attrs=e=>Object.fromEntries([...e.attributes].map(a=>[a.name,a.value]));
+              const style=e=>{const s=getComputedStyle(e);return {color:s.color,backgroundColor:s.backgroundColor,fill:s.fill,stroke:s.stroke,opacity:s.opacity,display:s.display,visibility:s.visibility,borderColor:s.borderColor,boxShadow:s.boxShadow};};
+              const rect=e=>{const r=e.getBoundingClientRect();return {x:r.x,y:r.y,width:r.width,height:r.height};};
+              const describe=e=>({tag:e.tagName,role:e.getAttribute('role'),text:(e.innerText||e.textContent||'').trim().slice(0,1200),attributes:attrs(e),style:style(e),rect:rect(e),outerHTML:(e.outerHTML||'').slice(0,12000),svg:e.querySelector?.('svg')?.outerHTML?.slice(0,12000)||null});
+              const controls=[...document.querySelectorAll('button,[role="button"],[role="switch"],[role="checkbox"],[aria-label],input,textarea,[tabindex]')].filter(visible).slice(0,700).map(e=>{
+                const parents=[];let p=e.parentElement;for(let i=0;p&&i<4;i++,p=p.parentElement)parents.push(describe(p));
+                return {...describe(e),parents};
+              });
+              const voiceMatches=controls.filter(c=>/voice|microphone|mic|toggle character/i.test([c.text,c.attributes?.['aria-label'],c.attributes?.title,c.attributes?.['data-testid'],c.outerHTML].filter(Boolean).join(' ')));
+              return JSON.stringify({capturedAt:new Date().toISOString(),url:location.href,title:document.title,readyState:document.readyState,viewport:{width:innerWidth,height:innerHeight},detection,bodyText:(document.body?.innerText||'').slice(0,30000),voiceMatches,visibleControls:controls});
+            })()
+            """;
+        string json = await EvaluateAsync(ws, expression, token);
+        if (string.IsNullOrWhiteSpace(json)) json = "{\"error\":\"Chrome returned an empty diagnostic dump.\",\"detection\":" + JsonSerializer.Serialize(detection) + "}";
+        string folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "CAI-Diagnostics");
+        Directory.CreateDirectory(folder);
+        string path = Path.Combine(folder, "Voice-Control-Dump-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".json");
+        await File.WriteAllTextAsync(path, json, Encoding.UTF8, token);
+        Log("Full Character.AI control dump saved: " + path);
+        return path;
     }
 
     private async Task EnsureChromeAsync()
