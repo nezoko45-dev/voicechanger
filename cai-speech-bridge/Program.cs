@@ -198,6 +198,7 @@ internal sealed class ControllerForm : Form
     private async Task<string> SendMessageAsync(string message)
     {
         await EnsureChromeAsync();
+        await EnsureVoiceOnAsync();
         return await WithCdpAsync<string>(async (ws, token) =>
         {
             string expression = """
@@ -297,10 +298,8 @@ internal sealed class ControllerForm : Form
                       return label || 'Main Voice SVG toggle';
                     })()
                     """;
-                string label = await EvaluateAsync(ws, toggleExpression, token);
-                if (label == "NO_VOICE_TOGGLE")
-                    throw new InvalidOperationException("The reply finished, but the main Character.AI Voice toggle was not found.");
-                Log("Reply finished; clicked main Voice toggle: " + label);
+                string voiceState = await EnsureVoiceOnAsync(ws, token);
+                Log("Reply finished; main Voice remains ON (" + voiceState + ").");
                 return true;
                 }
             }
@@ -357,6 +356,65 @@ internal sealed class ControllerForm : Form
                 throw new InvalidOperationException("Could not find the Character.AI voice toggle. Make sure a character chat is open.");
             return label;
         });
+    }
+
+    private async Task<string> EnsureVoiceOnAsync()
+    {
+        await EnsureChromeAsync();
+        return await WithCdpAsync<string>((ws, token) => EnsureVoiceOnAsync(ws, token));
+    }
+
+    private async Task<string> EnsureVoiceOnAsync(ClientWebSocket ws, CancellationToken token)
+    {
+        const string stateExpression = """
+            (() => {
+              const buttons=[...document.querySelectorAll('button,[role="button"]')].filter(b=>{
+                const r=b.getBoundingClientRect();
+                if(!r.width||!r.height||b.disabled||!b.querySelector('svg')) return false;
+                const label=[b.getAttribute('aria-label'),b.getAttribute('title'),b.innerText,b.textContent].filter(Boolean).join(' ').trim();
+                return /voice/i.test(label) && !/play.?voice|listen|replay|audio playback/i.test(label);
+              }).map(b=>({b,label:[b.getAttribute('aria-label'),b.getAttribute('title'),b.innerText,b.textContent].filter(Boolean).join(' ').trim()}))
+                .sort((a,b)=>a.label.length-b.label.length);
+              if(!buttons.length) return 'MISSING';
+              const {b,label}=buttons[0];
+              if(/turn voice off|disable voice|voice off|stop voice/i.test(label)) return 'ON';
+              if(/turn voice on|enable voice|voice on|start voice/i.test(label)) return 'OFF';
+              const pressed=b.getAttribute('aria-pressed') ?? b.getAttribute('aria-checked');
+              if(pressed==='true') return 'ON';
+              if(pressed==='false') return 'OFF';
+              return 'UNKNOWN';
+            })()
+            """;
+        string state = await EvaluateAsync(ws, stateExpression, token);
+        if (state == "MISSING")
+            throw new InvalidOperationException("Could not find the main Character.AI Voice toggle.");
+        if (state == "UNKNOWN")
+            throw new InvalidOperationException("Found the Voice toggle, but Character.AI did not expose whether it is ON or OFF; leaving it untouched rather than risking switching it OFF.");
+        if (state == "OFF")
+        {
+            const string clickExpression = """
+                (() => {
+                  const buttons=[...document.querySelectorAll('button,[role="button"]')].filter(b=>{
+                    const r=b.getBoundingClientRect();
+                    if(!r.width||!r.height||b.disabled||!b.querySelector('svg')) return false;
+                    const label=[b.getAttribute('aria-label'),b.getAttribute('title'),b.innerText,b.textContent].filter(Boolean).join(' ').trim();
+                    return /voice/i.test(label) && !/play.?voice|listen|replay|audio playback/i.test(label);
+                  }).sort((a,b)=>{
+                    const label=x=>[x.getAttribute('aria-label'),x.getAttribute('title'),x.innerText,x.textContent].filter(Boolean).join(' ').trim();
+                    return label(a).length-label(b).length;
+                  });
+                  if(!buttons.length) return 'MISSING';
+                  buttons[0].click();
+                  return 'CLICKED';
+                })()
+                """;
+            string clicked = await EvaluateAsync(ws, clickExpression, token);
+            if (clicked != "CLICKED") throw new InvalidOperationException("Could not turn Character.AI Voice ON.");
+            await Task.Delay(350, token);
+            state = await EvaluateAsync(ws, stateExpression, token);
+            if (state != "ON") throw new InvalidOperationException("Character.AI Voice did not confirm the ON state.");
+        }
+        return state;
     }
 
     private async Task EnsureChromeAsync()
