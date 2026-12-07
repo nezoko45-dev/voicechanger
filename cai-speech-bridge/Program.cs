@@ -33,6 +33,7 @@ internal sealed class ControllerForm : Form
     private bool _autoVoice = true;
     private DateTime _lastActivity = DateTime.UtcNow;
     private bool _voiceParity;
+    private bool _voiceInitialized;
 
     public ControllerForm()
     {
@@ -48,7 +49,8 @@ internal sealed class ControllerForm : Form
                 Log($"Local bridge ready at http://127.0.0.1:{Port}");
                 Log("Starting Chrome automation service.");
                 _ = Task.Run(ServerLoop);
-                Log("Automatic idle voice cycling disabled; the main Voice toggle will be left untouched.");
+                Log("Automatic idle voice cycling enabled (5-second interval; paused during generation).");
+                _ = Task.Run(VoiceLoop);
                 await EnsureChromeAsync();
             }
             catch (Exception ex) { Log("Startup: " + ex.Message); }
@@ -123,6 +125,9 @@ internal sealed class ControllerForm : Form
                 {
                     _busy = true;
                     _lastActivity = DateTime.UtcNow;
+                    await EnsureVoiceOnAsync();
+                    _voiceParity = true;
+                    _voiceInitialized = true;
                     string baseline = await SendMessageAsync(text);
                     _replyMonitoring = true;
                     _ = Task.Run(() => MonitorReplyAsync(baseline));
@@ -183,6 +188,15 @@ internal sealed class ControllerForm : Form
                     if (!_autoVoice || _busy || _replyMonitoring || (DateTime.UtcNow - _lastActivity).TotalMilliseconds < IdleIntervalMs) continue;
                     if (!await IsCharacterIdleAsync()) continue;
                     _busy = true;
+                    if (!_voiceInitialized)
+                    {
+                        await EnsureVoiceOnAsync();
+                        _voiceParity = true;
+                        _voiceInitialized = true;
+                        _lastActivity = DateTime.UtcNow;
+                        Log("Idle voice cycle initialized: Voice ON. Next idle toggle in 5 seconds.");
+                        continue;
+                    }
                     string label = await ToggleVoiceAsync();
                     _voiceParity = !_voiceParity;
                     _lastActivity = DateTime.UtcNow;
