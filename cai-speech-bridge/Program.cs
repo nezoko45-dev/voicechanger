@@ -293,18 +293,18 @@ internal sealed class ControllerForm : Form
                         .filter(b=>{
                           const r=b.getBoundingClientRect();
                           if(!r.width||!r.height||b.disabled) return false;
-                          const label=[b.getAttribute('aria-label'),b.getAttribute('title'),b.innerText,b.textContent].filter(Boolean).join(' ').trim();
+                          const label=[b.getAttribute('aria-label'),b.getAttribute('title'),b.getAttribute('aria-description'),b.getAttribute('data-testid'),b.getAttribute('data-state'),b.querySelector('svg')?.getAttribute('aria-label'),b.querySelector('svg title')?.textContent,b.innerText,b.textContent].filter(Boolean).join(' ').trim();
                           if(/play.?voice|listen|replay|audio playback/i.test(label)) return false;
                           return /voice/i.test(label);
                         })
                         .sort((a,b)=>{
-                          const label=x=>[x.getAttribute('aria-label'),x.getAttribute('title'),x.innerText,x.textContent].filter(Boolean).join(' ').trim();
+                          const label=x=>[x.getAttribute('aria-label'),x.getAttribute('title'),x.getAttribute('aria-description'),x.getAttribute('data-testid'),x.getAttribute('data-state'),x.querySelector('svg')?.getAttribute('aria-label'),x.querySelector('svg title')?.textContent,x.innerText,x.textContent].filter(Boolean).join(' ').trim();
                           const score=x=>/toggle voice|voice mode|voice chat/i.test(label(x))?0:1;
                           return score(a)-score(b);
                         });
                       if(!candidates.length) return 'NO_VOICE_TOGGLE';
                       const b=candidates[0];
-                      const label=[b.getAttribute('aria-label'),b.getAttribute('title'),b.innerText,b.textContent].filter(Boolean).join(' ').trim();
+                      const label=[b.getAttribute('aria-label'),b.getAttribute('title'),b.getAttribute('aria-description'),b.getAttribute('data-testid'),b.getAttribute('data-state'),b.querySelector('svg')?.getAttribute('aria-label'),b.querySelector('svg title')?.textContent,b.innerText,b.textContent].filter(Boolean).join(' ').trim();
                       b.click();
                       return label || 'Main Voice SVG toggle';
                     })()
@@ -352,10 +352,10 @@ internal sealed class ControllerForm : Form
                     .filter(b=>{
                       const r=b.getBoundingClientRect();
                       if(!r.width||!r.height||b.disabled) return false;
-                      const label=[b.getAttribute('aria-label'),b.getAttribute('title'),b.innerText,b.textContent].filter(Boolean).join(' ').trim();
+                      const label=[b.getAttribute('aria-label'),b.getAttribute('title'),b.getAttribute('aria-description'),b.getAttribute('data-testid'),b.getAttribute('data-state'),b.querySelector('svg')?.getAttribute('aria-label'),b.querySelector('svg title')?.textContent,b.innerText,b.textContent].filter(Boolean).join(' ').trim();
                       return /voice|microphone|mic/i.test(label) && !/play.?voice|listen|replay|audio playback|voice message/i.test(label);
                     })
-                    .map(b=>({b,label:[b.getAttribute('aria-label'),b.getAttribute('title'),b.innerText,b.textContent].filter(Boolean).join(' ').trim()}))
+                    .map(b=>({b,label:[b.getAttribute('aria-label'),b.getAttribute('title'),b.getAttribute('aria-description'),b.getAttribute('data-testid'),b.getAttribute('data-state'),b.querySelector('svg')?.getAttribute('aria-label'),b.querySelector('svg title')?.textContent,b.innerText,b.textContent].filter(Boolean).join(' ').trim()}))
                     .sort((a,b)=>a.label.length-b.label.length);
                   if(!buttons.length) return 'NO_VOICE_BUTTON';
                   buttons[0].b.click();
@@ -382,9 +382,9 @@ internal sealed class ControllerForm : Form
               const buttons=[...document.querySelectorAll('button,[role="button"]')].filter(b=>{
                 const r=b.getBoundingClientRect();
                 if(!r.width||!r.height||b.disabled) return false;
-                const label=[b.getAttribute('aria-label'),b.getAttribute('title'),b.innerText,b.textContent].filter(Boolean).join(' ').trim();
+                const label=[b.getAttribute('aria-label'),b.getAttribute('title'),b.getAttribute('aria-description'),b.getAttribute('data-testid'),b.getAttribute('data-state'),b.querySelector('svg')?.getAttribute('aria-label'),b.querySelector('svg title')?.textContent,b.innerText,b.textContent].filter(Boolean).join(' ').trim();
                 return /voice|microphone|mic/i.test(label) && !/play.?voice|listen|replay|audio playback|voice message/i.test(label);
-              }).map(b=>({b,label:[b.getAttribute('aria-label'),b.getAttribute('title'),b.innerText,b.textContent].filter(Boolean).join(' ').trim()}))
+              }).map(b=>({b,label:[b.getAttribute('aria-label'),b.getAttribute('title'),b.getAttribute('aria-description'),b.getAttribute('data-testid'),b.getAttribute('data-state'),b.querySelector('svg')?.getAttribute('aria-label'),b.querySelector('svg title')?.textContent,b.innerText,b.textContent].filter(Boolean).join(' ').trim()}))
                 .sort((a,b)=>a.label.length-b.label.length);
               if(!buttons.length) return 'MISSING';
               const {b,label}=buttons[0];
@@ -408,10 +408,10 @@ internal sealed class ControllerForm : Form
                   const buttons=[...document.querySelectorAll('button,[role="button"]')].filter(b=>{
                     const r=b.getBoundingClientRect();
                     if(!r.width||!r.height||b.disabled) return false;
-                    const label=[b.getAttribute('aria-label'),b.getAttribute('title'),b.innerText,b.textContent].filter(Boolean).join(' ').trim();
+                    const label=[b.getAttribute('aria-label'),b.getAttribute('title'),b.getAttribute('aria-description'),b.getAttribute('data-testid'),b.getAttribute('data-state'),b.querySelector('svg')?.getAttribute('aria-label'),b.querySelector('svg title')?.textContent,b.innerText,b.textContent].filter(Boolean).join(' ').trim();
                     return /voice|microphone|mic/i.test(label) && !/play.?voice|listen|replay|audio playback|voice message/i.test(label);
                   }).sort((a,b)=>{
-                    const label=x=>[x.getAttribute('aria-label'),x.getAttribute('title'),x.innerText,x.textContent].filter(Boolean).join(' ').trim();
+                    const label=x=>[x.getAttribute('aria-label'),x.getAttribute('title'),x.getAttribute('aria-description'),x.getAttribute('data-testid'),x.getAttribute('data-state'),x.querySelector('svg')?.getAttribute('aria-label'),x.querySelector('svg title')?.textContent,x.innerText,x.textContent].filter(Boolean).join(' ').trim();
                     return label(a).length-label(b).length;
                   });
                   if(!buttons.length) return 'MISSING';
