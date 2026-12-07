@@ -29,6 +29,7 @@ internal sealed class ControllerForm : Form
     private readonly CancellationTokenSource _shutdown = new();
     private readonly string _profile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CAI-Message-Controller", "ChromeProfile");
     private bool _busy;
+    private volatile bool _replyMonitoring;
     private bool _autoVoice = true;
     private DateTime _lastActivity = DateTime.UtcNow;
     private bool _voiceParity;
@@ -122,10 +123,12 @@ internal sealed class ControllerForm : Form
                 {
                     _busy = true;
                     _lastActivity = DateTime.UtcNow;
-                    bool voiceToggled = await SendMessageAsync(text);
+                    string baseline = await SendMessageAsync(text);
+                    _replyMonitoring = true;
+                    _ = Task.Run(() => MonitorReplyAsync(baseline));
                     _lastActivity = DateTime.UtcNow;
-                    Log("Sent message (" + text.Length + " characters).");
-                    result = new { ok = true, message = voiceToggled ? "Message sent. Clicked Character.AI main Voice toggle after the reply finished." : "Message sent, but the reply did not finish or the Voice toggle was not found." };
+                    Log("Pasted and submitted message (" + text.Length + " characters). Reply monitoring continues in background.");
+                    result = new { ok = true, message = "Message pasted and sent. Reply monitoring continues in the background; the main Voice toggle will be clicked when the reply finishes." };
                 }
                 finally { _busy = false; _lastActivity = DateTime.UtcNow; _messageLock.Release(); }
             }
@@ -172,12 +175,12 @@ internal sealed class ControllerForm : Form
             try
             {
                 await Task.Delay(250, _shutdown.Token);
-                if (!_autoVoice || _busy || (DateTime.UtcNow - _lastActivity).TotalMilliseconds < IdleIntervalMs)
+                if (!_autoVoice || _busy || _replyMonitoring || (DateTime.UtcNow - _lastActivity).TotalMilliseconds < IdleIntervalMs)
                     continue;
                 if (!await _messageLock.WaitAsync(0)) continue;
                 try
                 {
-                    if (!_autoVoice || _busy || (DateTime.UtcNow - _lastActivity).TotalMilliseconds < IdleIntervalMs) continue;
+                    if (!_autoVoice || _busy || _replyMonitoring || (DateTime.UtcNow - _lastActivity).TotalMilliseconds < IdleIntervalMs) continue;
                     if (!await IsCharacterIdleAsync()) continue;
                     _busy = true;
                     string label = await ToggleVoiceAsync();
@@ -192,19 +195,22 @@ internal sealed class ControllerForm : Form
         }
     }
 
-    private async Task<bool> SendMessageAsync(string message)
+    private async Task<string> SendMessageAsync(string message)
     {
         await EnsureChromeAsync();
         return await WithCdpAsync<bool>(async (ws, token) =>
         {
             string expression = """
                 (() => {
+                  const exact=document.querySelector('#chat-input-textarea');
+                  const visible=e=>{if(!e||e.disabled)return false;const r=e.getBoundingClientRect();return r.width>0&&r.height>0;};
                   const wanted = [...document.querySelectorAll('textarea,[contenteditable="true"],[role="textbox"]')]
                     .filter(e => { const r=e.getBoundingClientRect(); return r.width>0 && r.height>0 && !e.disabled; })
                     .map(e => ({e, hint: ((e.getAttribute('placeholder')||'')+' '+(e.getAttribute('aria-label')||'')+' '+(e.getAttribute('data-placeholder')||'')).toLowerCase()}))
                     .sort((a,b) => ((/message|chat|say something/.test(b.hint)?10:0) - (/message|chat|say something/.test(a.hint)?10:0)) || (b.e.getBoundingClientRect().width-a.e.getBoundingClientRect().width));
-                  if (!wanted.length) return 'NO_INPUT';
-                  const e=wanted[0].e; e.focus();
+                  const e=visible(exact)?exact:(wanted.length?wanted[0].e:null);
+                  if (!e) return 'NO_INPUT';
+                  e.focus();
                   const text=__TEXT__;
                   if (e.isContentEditable || e.getAttribute('contenteditable')==='true') {
                     e.innerText=text;
@@ -222,10 +228,25 @@ internal sealed class ControllerForm : Form
             if (status != "READY") throw new InvalidOperationException("Could not find the Character.AI message box. Open a chat first.");
             await SendCdpAsync(ws, "Input.dispatchKeyEvent", new { type = "keyDown", key = "Enter", code = "Enter", windowsVirtualKeyCode = 13 }, token);
             await SendCdpAsync(ws, "Input.dispatchKeyEvent", new { type = "keyUp", key = "Enter", code = "Enter", windowsVirtualKeyCode = 13 }, token);
-            await Task.Delay(700, token);
             string baseline = await EvaluateAsync(ws, "(() => document.querySelector('main')?.innerText || document.body.innerText || '')()", token);
-            return await WaitForReplyAndToggleVoiceAsync(ws, baseline, token);
+            return baseline;
         });
+    }
+
+    private async Task MonitorReplyAsync(string baseline)
+    {
+        try
+        {
+            await Task.Delay(700, _shutdown.Token);
+            await WithCdpAsync<bool>((ws, token) => WaitForReplyAndToggleVoiceAsync(ws, baseline, token));
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex) { Log("Background reply monitor: " + ex.Message); }
+        finally
+        {
+            _replyMonitoring = false;
+            _lastActivity = DateTime.UtcNow;
+        }
     }
 
     private async Task<bool> WaitForReplyAndToggleVoiceAsync(ClientWebSocket ws, string baseline, CancellationToken token)
