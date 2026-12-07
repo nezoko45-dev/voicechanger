@@ -26,6 +26,7 @@ internal sealed class ControllerForm : Form
     private readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(5) };
     private readonly TextBox _log = new() { Multiline = true, ReadOnly = true, Dock = DockStyle.Fill, ScrollBars = ScrollBars.Vertical };
     private readonly SemaphoreSlim _messageLock = new(1, 1);
+    private readonly SemaphoreSlim _chromeLaunchLock = new(1, 1);
     private readonly CancellationTokenSource _shutdown = new();
     private readonly string _profile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CAI-Message-Controller", "ChromeProfile");
     private bool _busy;
@@ -214,8 +215,21 @@ internal sealed class ControllerForm : Form
         await EnsureChromeAsync();
         // Do not gate message submission on Character.AI's unreliable Voice state metadata.
         // The main Voice toggle is user-controlled and is deliberately left untouched.
+        bool enterAttempted = false;
+        string? preSendTranscript = null;
         return await WithCdpAsync<string>(async (ws, token) =>
         {
+            if (enterAttempted)
+            {
+                string recoveredTranscript = await EvaluateAsync(ws, "(() => document.querySelector('main')?.innerText || document.body.innerText || '')()", token);
+                if (preSendTranscript != null && recoveredTranscript != preSendTranscript && recoveredTranscript.Contains(message, StringComparison.Ordinal))
+                {
+                    Log("Chrome reconnected; confirmed the message was already sent, so it was not submitted twice.");
+                    return recoveredTranscript;
+                }
+                throw new InvalidOperationException("Chrome reconnected after message submission, but the transcript could not confirm whether it was sent. The message was NOT submitted again to avoid duplicates. Check the chat before retrying.");
+            }
+            preSendTranscript = await EvaluateAsync(ws, "(() => document.querySelector('main')?.innerText || document.body.innerText || '')()", token);
             string expression = """
                 (() => {
                   const exact=document.querySelector('#chat-input-textarea');
@@ -242,6 +256,7 @@ internal sealed class ControllerForm : Form
                 """.Replace("__TEXT__", JsonSerializer.Serialize(message));
             string status = await EvaluateAsync(ws, expression, token);
             if (status != "READY") throw new InvalidOperationException("Could not find the Character.AI message box. Open a chat first.");
+            enterAttempted = true;
             await SendCdpAsync(ws, "Input.dispatchKeyEvent", new { type = "keyDown", key = "Enter", code = "Enter", windowsVirtualKeyCode = 13 }, token);
             await SendCdpAsync(ws, "Input.dispatchKeyEvent", new { type = "keyUp", key = "Enter", code = "Enter", windowsVirtualKeyCode = 13 }, token);
             await Task.Delay(500, token);
@@ -347,7 +362,7 @@ internal sealed class ControllerForm : Form
                 })()
                 """;
             return await EvaluateAsync(ws, expression, token) == "IDLE";
-        });
+        }, retryOnDisconnect: true);
     }
 
     private async Task<string> ToggleVoiceAsync()
@@ -381,7 +396,7 @@ internal sealed class ControllerForm : Form
     private async Task<string> EnsureVoiceOnAsync()
     {
         await EnsureChromeAsync();
-        return await WithCdpAsync<string>((ws, token) => EnsureVoiceOnAsync(ws, token));
+        return await WithCdpAsync<string>((ws, token) => EnsureVoiceOnAsync(ws, token), retryOnDisconnect: true);
     }
 
     private async Task<string> EnsureVoiceOnAsync(ClientWebSocket ws, CancellationToken token)
@@ -549,26 +564,28 @@ internal sealed class ControllerForm : Form
 
     private async Task EnsureChromeAsync()
     {
-        if (await GetCaiTargetAsync() != null) return;
-        string? chromeExe = FindChromePath();
-        if (chromeExe == null) throw new InvalidOperationException("Google Chrome was not found.");
-        Directory.CreateDirectory(_profile);
-        // Keep Chrome responsive when minimized or running in the background.
-        // Disable background timer throttling, renderer backgrounding, occlusion throttling,
-        // intensive wake-up throttling, and automatic tab discarding.
-        string args = $"--remote-debugging-port={CdpPort} --remote-allow-origins=* " +
-                      "--disable-background-timer-throttling " +
-                      "--disable-renderer-backgrounding " +
-                      "--disable-backgrounding-occluded-windows " +
-                      "--disable-features=IntensiveWakeUpThrottling,CalculateNativeWinOcclusion,TabDiscarding " +
-                      $"--user-data-dir=\"{_profile}\" https://character.ai/";
-        Process.Start(new ProcessStartInfo(chromeExe, args) { UseShellExecute = false });
-        for (int i = 0; i < 30; i++)
+        await _chromeLaunchLock.WaitAsync(_shutdown.Token);
+        try
         {
-            await Task.Delay(500);
-            if (await GetCaiTargetAsync() != null) { Log("Connected to Character.AI in Google Chrome."); return; }
+            if (await GetCaiTargetAsync() != null) return;
+            string? chromeExe = FindChromePath();
+            if (chromeExe == null) throw new InvalidOperationException("Google Chrome was not found.");
+            Directory.CreateDirectory(_profile);
+            string args = $"--remote-debugging-port={CdpPort} --remote-allow-origins=* " +
+                          "--disable-background-timer-throttling " +
+                          "--disable-renderer-backgrounding " +
+                          "--disable-backgrounding-occluded-windows " +
+                          "--disable-features=IntensiveWakeUpThrottling,CalculateNativeWinOcclusion,TabDiscarding " +
+                          $"--user-data-dir=\"{_profile}\" https://character.ai/";
+            Process.Start(new ProcessStartInfo(chromeExe, args) { UseShellExecute = false });
+            for (int i = 0; i < 40; i++)
+            {
+                await Task.Delay(500, _shutdown.Token);
+                if (await GetCaiTargetAsync() != null) { Log("Chrome/Character.AI connection restored."); return; }
+            }
+            throw new InvalidOperationException("Chrome was launched, but its Character.AI tab was not detected. Complete sign-in and open a character chat.");
         }
-        throw new InvalidOperationException("Google Chrome started, but its Character.AI tab was not detected. Complete sign-in and open a character chat.");
+        finally { _chromeLaunchLock.Release(); }
     }
 
     private async Task<JsonElement?> GetCaiTargetAsync()
@@ -587,16 +604,37 @@ internal sealed class ControllerForm : Form
         return null;
     }
 
-    private async Task<T> WithCdpAsync<T>(Func<ClientWebSocket, CancellationToken, Task<T>> action)
+    private async Task<T> WithCdpAsync<T>(Func<ClientWebSocket, CancellationToken, Task<T>> action, bool retryOnDisconnect = false)
     {
-        var target = await GetCaiTargetAsync() ?? throw new InvalidOperationException("Character.AI tab not found. Click Open Character.AI and open a chat.");
-        string wsUrl = target.GetProperty("webSocketDebuggerUrl").GetString()!;
-        using var ws = new ClientWebSocket();
-        ws.Options.SetRequestHeader("Origin", "http://localhost");
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(_shutdown.Token);
-        timeout.CancelAfter(TimeSpan.FromSeconds(120));
-        await ws.ConnectAsync(new Uri(wsUrl), timeout.Token);
-        return await action(ws, timeout.Token);
+        int attempts = retryOnDisconnect ? 2 : 1;
+        for (int attempt = 1; ; attempt++)
+        {
+            try
+            {
+                await EnsureChromeAsync();
+                var target = await GetCaiTargetAsync() ?? throw new IOException("Character.AI tab is temporarily unavailable.");
+                string wsUrl = target.GetProperty("webSocketDebuggerUrl").GetString()!;
+                using var ws = new ClientWebSocket();
+                ws.Options.SetRequestHeader("Origin", "http://localhost");
+                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(_shutdown.Token);
+                timeout.CancelAfter(TimeSpan.FromSeconds(120));
+                await ws.ConnectAsync(new Uri(wsUrl), timeout.Token);
+                if (attempt > 1) Log("Chrome DevTools connection re-established; retrying the interrupted operation.");
+                return await action(ws, timeout.Token);
+            }
+            catch (Exception ex) when (attempt < attempts && !_shutdown.IsCancellationRequested && IsCdpTransportFailure(ex))
+            {
+                Log("Chrome connection lost (" + ex.Message + "). Reconnecting and retrying once...");
+                await Task.Delay(750, _shutdown.Token);
+            }
+        }
+    }
+
+    private static bool IsCdpTransportFailure(Exception ex)
+    {
+        if (ex is WebSocketException || ex is IOException || ex is HttpRequestException) return true;
+        if (ex is OperationCanceledException) return true;
+        return ex.InnerException != null && IsCdpTransportFailure(ex.InnerException);
     }
 
     private static int _cdpId;
