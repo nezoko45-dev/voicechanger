@@ -48,7 +48,7 @@ internal sealed class ControllerForm : Form
                 Log($"Local bridge ready at http://127.0.0.1:{Port}");
                 Log("Starting Chrome automation service.");
                 _ = Task.Run(ServerLoop);
-                _ = Task.Run(VoiceLoop);
+                Log("Automatic idle voice cycling disabled; the main Voice toggle will be left untouched.");
                 await EnsureChromeAsync();
             }
             catch (Exception ex) { Log("Startup: " + ex.Message); }
@@ -198,7 +198,8 @@ internal sealed class ControllerForm : Form
     private async Task<string> SendMessageAsync(string message)
     {
         await EnsureChromeAsync();
-        await EnsureVoiceOnAsync();
+        // Do not gate message submission on Character.AI's unreliable Voice state metadata.
+        // The main Voice toggle is user-controlled and is deliberately left untouched.
         return await WithCdpAsync<string>(async (ws, token) =>
         {
             string expression = """
