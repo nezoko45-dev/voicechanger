@@ -379,28 +379,53 @@ internal sealed class ControllerForm : Form
     {
         const string stateExpression = """
             (() => {
-              const buttons=[...document.querySelectorAll('button,[role="button"]')].filter(b=>{
-                const r=b.getBoundingClientRect();
-                if(!r.width||!r.height||b.disabled) return false;
-                const label=[b.getAttribute('aria-label'),b.getAttribute('title'),b.getAttribute('aria-description'),b.getAttribute('data-testid'),b.getAttribute('data-state'),b.querySelector('svg')?.getAttribute('aria-label'),b.querySelector('svg title')?.textContent,b.innerText,b.textContent].filter(Boolean).join(' ').trim();
+              const visible=e=>{const r=e.getBoundingClientRect();return r.width>0&&r.height>0&&!e.disabled;};
+              const attr=e=>['aria-label','title','aria-description','data-testid','data-state','data-checked','data-active','data-enabled'].map(k=>e.getAttribute(k)).filter(Boolean).join(' ');
+              const candidates=[...document.querySelectorAll('button,[role="button"],[role="switch"]')].filter(b=>{
+                if(!visible(b)) return false;
+                const label=[attr(b),b.querySelector('svg')?.getAttribute('aria-label'),b.querySelector('svg title')?.textContent,b.innerText,b.textContent].filter(Boolean).join(' ').trim();
                 return /voice|microphone|mic/i.test(label) && !/play.?voice|listen|replay|audio playback|voice message/i.test(label);
-              }).map(b=>({b,label:[b.getAttribute('aria-label'),b.getAttribute('title'),b.getAttribute('aria-description'),b.getAttribute('data-testid'),b.getAttribute('data-state'),b.querySelector('svg')?.getAttribute('aria-label'),b.querySelector('svg title')?.textContent,b.innerText,b.textContent].filter(Boolean).join(' ').trim()}))
-                .sort((a,b)=>a.label.length-b.label.length);
-              if(!buttons.length) return 'MISSING';
-              const {b,label}=buttons[0];
-              if(/turn voice off|disable voice|voice off|stop voice/i.test(label)) return 'ON';
-              if(/turn voice on|enable voice|voice on|start voice/i.test(label)) return 'OFF';
-              const pressed=b.getAttribute('aria-pressed') ?? b.getAttribute('aria-checked');
-              if(pressed==='true') return 'ON';
-              if(pressed==='false') return 'OFF';
-              return 'UNKNOWN';
+              }).map(b=>{
+                const nodes=[b,b.parentElement,b.parentElement?.parentElement,b.parentElement?.parentElement?.parentElement].filter(Boolean);
+                const label=nodes.map(attr).concat([b.querySelector('svg')?.getAttribute('aria-label'),b.querySelector('svg title')?.textContent,b.innerText,b.textContent]).filter(Boolean).join(' ').trim();
+                let state='UNKNOWN',evidence='';
+                for(const n of nodes){
+                  for(const key of ['aria-pressed','aria-checked','data-checked','data-active','data-enabled']){
+                    const v=n.getAttribute(key);
+                    if(v==='true'){state='ON';evidence=key+'=true';break;}
+                    if(v==='false'){state='OFF';evidence=key+'=false';break;}
+                  }
+                  if(state!=='UNKNOWN') break;
+                  const v=n.getAttribute('data-state');
+                  if(v && ['on','active','checked','selected','enabled','pressed'].includes(v.toLowerCase())){state='ON';evidence='data-state='+v;break;}
+                  if(v && ['off','inactive','unchecked','unselected','disabled','unpressed'].includes(v.toLowerCase())){state='OFF';evidence='data-state='+v;break;}
+                }
+                if(state==='UNKNOWN'){
+                  if(/turn voice off|disable voice|voice off|stop voice/i.test(label)){state='ON';evidence='action label';}
+                  else if(/turn voice on|enable voice|voice on|start voice/i.test(label)){state='OFF';evidence='action label';}
+                }
+                if(state==='UNKNOWN'){
+                  const classes=nodes.flatMap(n=>Array.from(n.classList||[])).map(x=>x.toLowerCase());
+                  if(classes.some(x=>['inactive','disabled','unchecked','unselected','unpressed','off'].includes(x))){state='OFF';evidence='state class';}
+                  else if(classes.some(x=>['active','enabled','checked','selected','pressed','on'].includes(x))){state='ON';evidence='state class';}
+                }
+                return {state,evidence,label,score:/toggle voice|voice mode|voice chat/i.test(label)?0:1};
+              }).sort((a,b)=>a.score-b.score||a.label.length-b.label.length);
+              if(!candidates.length) return 'MISSING';
+              const c=candidates[0];
+              return c.state+'|'+c.evidence+'|'+c.label;
             })()
             """;
-        string state = await EvaluateAsync(ws, stateExpression, token);
-        if (state == "MISSING")
+        string detected = await EvaluateAsync(ws, stateExpression, token);
+        if (detected == "MISSING")
             throw new InvalidOperationException("Could not find the main Character.AI Voice toggle.");
+        string[] stateParts = detected.Split('|', 3);
+        string state = stateParts[0];
+        string evidence = stateParts.Length > 1 ? stateParts[1] : "";
+        string foundLabel = stateParts.Length > 2 ? stateParts[2] : "";
+        Log("Voice state detection: " + state + " via " + evidence + " [" + foundLabel + "]");
         if (state == "UNKNOWN")
-            throw new InvalidOperationException("Found the Voice toggle, but Character.AI did not expose whether it is ON or OFF; leaving it untouched rather than risking switching it OFF.");
+            throw new InvalidOperationException("Found the Voice toggle, but its ON/OFF state is ambiguous. Diagnostics were logged; not clicking blindly.");
         if (state == "OFF")
         {
             const string clickExpression = """
@@ -422,8 +447,9 @@ internal sealed class ControllerForm : Form
             string clicked = await EvaluateAsync(ws, clickExpression, token);
             if (clicked != "CLICKED") throw new InvalidOperationException("Could not turn Character.AI Voice ON.");
             await Task.Delay(350, token);
-            state = await EvaluateAsync(ws, stateExpression, token);
-            if (state != "ON") throw new InvalidOperationException("Character.AI Voice did not confirm the ON state.");
+            detected = await EvaluateAsync(ws, stateExpression, token);
+            state = detected.Split('|', 2)[0];
+            if (state != "ON") throw new InvalidOperationException("Character.AI Voice did not confirm the ON state after clicking. Detected: " + detected);
         }
         return state;
     }
