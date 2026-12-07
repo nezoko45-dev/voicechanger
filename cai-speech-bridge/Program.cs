@@ -292,7 +292,7 @@ internal sealed class ControllerForm : Form
                       const candidates=[...document.querySelectorAll('button,[role="button"]')]
                         .filter(b=>{
                           const r=b.getBoundingClientRect();
-                          if(!r.width||!r.height||b.disabled||!b.querySelector('svg')) return false;
+                          if(!r.width||!r.height||b.disabled) return false;
                           const label=[b.getAttribute('aria-label'),b.getAttribute('title'),b.innerText,b.textContent].filter(Boolean).join(' ').trim();
                           if(/play.?voice|listen|replay|audio playback/i.test(label)) return false;
                           return /voice/i.test(label);
@@ -351,9 +351,9 @@ internal sealed class ControllerForm : Form
                   const buttons=[...document.querySelectorAll('button,[role="button"]')]
                     .filter(b=>{
                       const r=b.getBoundingClientRect();
-                      if(!r.width||!r.height||b.disabled||!b.querySelector('svg')) return false;
+                      if(!r.width||!r.height||b.disabled) return false;
                       const label=[b.getAttribute('aria-label'),b.getAttribute('title'),b.innerText,b.textContent].filter(Boolean).join(' ').trim();
-                      return /voice/i.test(label) && !/play.?voice|listen|replay|audio playback/i.test(label);
+                      return /voice|microphone|mic/i.test(label) && !/play.?voice|listen|replay|audio playback|voice message/i.test(label);
                     })
                     .map(b=>({b,label:[b.getAttribute('aria-label'),b.getAttribute('title'),b.innerText,b.textContent].filter(Boolean).join(' ').trim()}))
                     .sort((a,b)=>a.label.length-b.label.length);
@@ -381,9 +381,9 @@ internal sealed class ControllerForm : Form
             (() => {
               const buttons=[...document.querySelectorAll('button,[role="button"]')].filter(b=>{
                 const r=b.getBoundingClientRect();
-                if(!r.width||!r.height||b.disabled||!b.querySelector('svg')) return false;
+                if(!r.width||!r.height||b.disabled) return false;
                 const label=[b.getAttribute('aria-label'),b.getAttribute('title'),b.innerText,b.textContent].filter(Boolean).join(' ').trim();
-                return /voice/i.test(label) && !/play.?voice|listen|replay|audio playback/i.test(label);
+                return /voice|microphone|mic/i.test(label) && !/play.?voice|listen|replay|audio playback|voice message/i.test(label);
               }).map(b=>({b,label:[b.getAttribute('aria-label'),b.getAttribute('title'),b.innerText,b.textContent].filter(Boolean).join(' ').trim()}))
                 .sort((a,b)=>a.label.length-b.label.length);
               if(!buttons.length) return 'MISSING';
@@ -407,9 +407,9 @@ internal sealed class ControllerForm : Form
                 (() => {
                   const buttons=[...document.querySelectorAll('button,[role="button"]')].filter(b=>{
                     const r=b.getBoundingClientRect();
-                    if(!r.width||!r.height||b.disabled||!b.querySelector('svg')) return false;
+                    if(!r.width||!r.height||b.disabled) return false;
                     const label=[b.getAttribute('aria-label'),b.getAttribute('title'),b.innerText,b.textContent].filter(Boolean).join(' ').trim();
-                    return /voice/i.test(label) && !/play.?voice|listen|replay|audio playback/i.test(label);
+                    return /voice|microphone|mic/i.test(label) && !/play.?voice|listen|replay|audio playback|voice message/i.test(label);
                   }).sort((a,b)=>{
                     const label=x=>[x.getAttribute('aria-label'),x.getAttribute('title'),x.innerText,x.textContent].filter(Boolean).join(' ').trim();
                     return label(a).length-label(b).length;
