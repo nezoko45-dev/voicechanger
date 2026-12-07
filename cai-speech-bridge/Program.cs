@@ -425,7 +425,7 @@ internal sealed class ControllerForm : Form
                 if(!visible(b)) return false;
                 const svg=b.querySelector('svg');
                 const path=svg?.querySelector('path')?.getAttribute('d')||'';
-                const waveform=/^M8\\s+4v16(?:\\s|$)/.test(path.trim()) || /L2\\.991\\s+18\\.018/.test(path);
+                const waveform=/^M8\s+4v16(?:\s|$)/.test(path.trim()) || /L2\.991\s+18\.018/.test(path);
                 const label=[attr(b),svg?.getAttribute('aria-label'),svg?.querySelector('title')?.textContent,b.innerText,b.textContent].filter(Boolean).join(' ').trim();
                 return !/play.?voice|listen|replay|audio playback|voice message/i.test(label) && (/voice|microphone|mic/i.test(label)||waveform);
               }).map(b=>{
@@ -501,7 +501,7 @@ internal sealed class ControllerForm : Form
                     const r=b.getBoundingClientRect();
                     if(!r.width||!r.height||b.disabled) return false;
                     const svg=b.querySelector('svg'), path=svg?.querySelector('path')?.getAttribute('d')||'';
-                    const waveform=/^M8\\s+4v16(?:\\s|$)/.test(path.trim()) || /L2\\.991\\s+18\\.018/.test(path);
+                    const waveform=/^M8\s+4v16(?:\s|$)/.test(path.trim()) || /L2\.991\s+18\.018/.test(path);
                     const label=[b.getAttribute('aria-label'),b.getAttribute('title'),b.getAttribute('aria-description'),b.getAttribute('data-testid'),b.getAttribute('data-state'),svg?.getAttribute('aria-label'),svg?.querySelector('title')?.textContent,b.innerText,b.textContent].filter(Boolean).join(' ').trim();
                     return !/play.?voice|listen|replay|audio playback|voice message/i.test(label) && (/voice|microphone|mic/i.test(label)||waveform);
                   }).sort((a,b)=>{
