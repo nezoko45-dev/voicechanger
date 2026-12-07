@@ -487,8 +487,43 @@ internal sealed class ControllerForm : Form
               return JSON.stringify({capturedAt:new Date().toISOString(),url:location.href,title:document.title,readyState:document.readyState,viewport:{width:innerWidth,height:innerHeight},detection,bodyText:(document.body?.innerText||'').slice(0,30000),voiceMatches,visibleControls:controls});
             })()
             """;
-        string json = await EvaluateAsync(ws, expression, token);
-        if (string.IsNullOrWhiteSpace(json)) json = "{\"error\":\"Chrome returned an empty diagnostic dump.\",\"detection\":" + JsonSerializer.Serialize(detection) + "}";
+        string json;
+        try
+        {
+            json = await EvaluateAsync(ws, expression, token);
+            if (string.IsNullOrWhiteSpace(json) || json.StartsWith("__CDP_NO_VALUE__:", StringComparison.Ordinal))
+                throw new InvalidOperationException("Chrome returned no serializable page value: " + json);
+        }
+        catch (Exception ex)
+        {
+            // Preserve a useful diagnostic even when the large DOM snapshot itself fails.
+            try
+            {
+                string fallback = """
+                    (() => JSON.stringify({
+                      capturedAt:new Date().toISOString(),
+                      url:location.href,
+                      title:document.title,
+                      readyState:document.readyState,
+                      bodyText:(document.body?.innerText||'').slice(0,12000),
+                      controls:[...document.querySelectorAll('button,[role="button"],[role="switch"],[aria-label]')].slice(0,150).map(e=>({
+                        tag:e.tagName,
+                        text:(e.innerText||e.textContent||'').trim().slice(0,300),
+                        ariaLabel:e.getAttribute('aria-label'),
+                        title:e.getAttribute('title'),
+                        role:e.getAttribute('role'),
+                        html:(e.outerHTML||'').slice(0,2500)
+                      })),
+                      fullDumpError:__ERROR__
+                    }))()
+                    """.Replace("__ERROR__", JsonSerializer.Serialize(ex.ToString()));
+                json = await EvaluateAsync(ws, fallback, token);
+            }
+            catch (Exception fallbackEx)
+            {
+                json = JsonSerializer.Serialize(new { error = "Both full and fallback Chrome DOM dumps failed.", fullDumpError = ex.ToString(), fallbackDumpError = fallbackEx.ToString(), detection });
+            }
+        }
         string folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "CAI-Diagnostics");
         Directory.CreateDirectory(folder);
         string path = Path.Combine(folder, "Voice-Control-Dump-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".json");
@@ -577,11 +612,21 @@ internal sealed class ControllerForm : Form
     private static async Task<string> EvaluateAsync(ClientWebSocket ws, string expression, CancellationToken token)
     {
         using var result = await SendCdpAsync(ws, "Runtime.evaluate", new { expression, returnByValue = true, awaitPromise = true }, token);
-        if (!result.RootElement.TryGetProperty("result", out var outer) ||
-            !outer.TryGetProperty("result", out var value) ||
-            !value.TryGetProperty("value", out var text))
-            return "";
-        return text.GetString() ?? "";
+        if (!result.RootElement.TryGetProperty("result", out var outer))
+            throw new InvalidOperationException("Chrome DevTools Runtime.evaluate returned no result object: " + result.RootElement.GetRawText());
+        if (outer.TryGetProperty("exceptionDetails", out var exception))
+        {
+            string detail = exception.TryGetProperty("exception", out var remote) &&
+                            remote.TryGetProperty("description", out var description)
+                ? description.GetString() ?? exception.ToString()
+                : exception.ToString();
+            throw new InvalidOperationException("Character.AI page JavaScript evaluation failed: " + detail);
+        }
+        if (!outer.TryGetProperty("result", out var value))
+            throw new InvalidOperationException("Chrome DevTools returned no evaluated value: " + outer.GetRawText());
+        if (!value.TryGetProperty("value", out var text))
+            return "__CDP_NO_VALUE__:" + value.GetRawText();
+        return text.ValueKind == JsonValueKind.String ? text.GetString() ?? "" : text.ToString();
     }
 
     private static string? FindChromePath()
