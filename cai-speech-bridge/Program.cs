@@ -416,11 +416,11 @@ internal sealed class ControllerForm : Form
                 let state='UNKNOWN',evidence='';
                 const svg=b.querySelector('svg');
                 const pathData=svg?.querySelector('path')?.getAttribute('d')||'';
-                const normalizedPath=pathData.replace(/\\s+/g,' ').trim();
+                const normalizedPath=pathData.replace(/\s+/g,' ').trim();
                 // OFF icon starts with M8 3...; its crossed-out section is later in the same path.
                 // Character.AI's current markup contains: L2.991 18.018
-                if(/L2\\.991\\s+18\\.018/.test(normalizedPath)){state='OFF';evidence='crossed-out waveform SVG path (L2.991 18.018)';}
-                else if(/^M8\\s+4v16(?:\\s|$)/.test(normalizedPath)){state='ON';evidence='active waveform SVG path';}
+                if(/L2\.991\s+18\.018/.test(normalizedPath)){state='OFF';evidence='crossed-out waveform SVG path (L2.991 18.018)';}
+                else if(/^M8\s+4v16(?:\s|$)/.test(normalizedPath)){state='ON';evidence='active waveform SVG path';}
                 for(const n of nodes){
                   if(state!=='UNKNOWN') break;
                   for(const key of ['aria-pressed','aria-checked','data-checked','data-active','data-enabled']){
