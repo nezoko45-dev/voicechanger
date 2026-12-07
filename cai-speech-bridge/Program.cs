@@ -502,7 +502,7 @@ internal sealed class ControllerForm : Form
 
     private async Task<string> DumpVoiceDiagnosticsAsync(ClientWebSocket ws, CancellationToken token, string detection)
     {
-        const string expression = """
+        string expression = """
             (() => {
               const visible=e=>{const r=e.getBoundingClientRect();const s=getComputedStyle(e);return r.width>0&&r.height>0&&s.display!=='none'&&s.visibility!=='hidden';};
               const attrs=e=>Object.fromEntries([...e.attributes].map(a=>[a.name,a.value]));
