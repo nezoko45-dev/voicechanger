@@ -262,7 +262,7 @@ internal sealed class ControllerForm : Form
             await Task.Delay(500, token);
             string baseline = await EvaluateAsync(ws, "(() => document.querySelector('main')?.innerText || document.body.innerText || '')()", token);
             return baseline;
-        });
+        }, retryOnDisconnect: true);
     }
 
     private async Task MonitorReplyAsync(string baseline)
