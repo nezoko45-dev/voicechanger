@@ -222,31 +222,38 @@ internal sealed class ControllerForm : Form
             if (status != "READY") throw new InvalidOperationException("Could not find the Character.AI message box. Open a chat first.");
             await SendCdpAsync(ws, "Input.dispatchKeyEvent", new { type = "keyDown", key = "Enter", code = "Enter", windowsVirtualKeyCode = 13 }, token);
             await SendCdpAsync(ws, "Input.dispatchKeyEvent", new { type = "keyUp", key = "Enter", code = "Enter", windowsVirtualKeyCode = 13 }, token);
-            await Task.Delay(500, token);
-            return await WaitForReplyAndToggleVoiceAsync(ws, token);
+            await Task.Delay(700, token);
+            string baseline = await EvaluateAsync(ws, "(() => document.querySelector('main')?.innerText || document.body.innerText || '')()", token);
+            return await WaitForReplyAndToggleVoiceAsync(ws, baseline, token);
         });
     }
 
-    private async Task<bool> WaitForReplyAndToggleVoiceAsync(ClientWebSocket ws, CancellationToken token)
+    private async Task<bool> WaitForReplyAndToggleVoiceAsync(ClientWebSocket ws, string baseline, CancellationToken token)
     {
-        bool sawGenerating = false;
+        // Character.AI layouts do not consistently expose a "Stop generating" button.
+        // Instead, wait for the chat transcript to change after the user's message,
+        // then wait until the transcript has remained stable before toggling Voice.
         DateTime started = DateTime.UtcNow;
+        DateTime lastChange = DateTime.MinValue;
+        string previous = baseline;
+        bool sawReplyActivity = false;
         while ((DateTime.UtcNow - started).TotalSeconds < 100)
         {
             token.ThrowIfCancellationRequested();
-            const string stateExpression = """
-                (() => {
-                  const labels=[...document.querySelectorAll('button,[role="button"]')]
-                    .map(b=>[b.getAttribute('aria-label'),b.getAttribute('title'),b.innerText,b.textContent].filter(Boolean).join(' '));
-                  return labels.some(t=>/stop generating|stop response|stop generation|cancel response|cancel generation/i.test(t))?'GENERATING':'IDLE';
-                })()
-                """;
-            string state = await EvaluateAsync(ws, stateExpression, token);
-            if (state == "GENERATING") sawGenerating = true;
-            if (sawGenerating && state == "IDLE")
+            string current = await EvaluateAsync(ws, "(() => document.querySelector('main')?.innerText || document.body.innerText || '')()", token);
+            if (!string.Equals(current, previous, StringComparison.Ordinal))
             {
-                await Task.Delay(900, token);
-                const string toggleExpression = """
+                previous = current;
+                lastChange = DateTime.UtcNow;
+                sawReplyActivity = true;
+            }
+            if (sawReplyActivity && (DateTime.UtcNow - lastChange).TotalSeconds >= 3.0)
+            {
+                await Task.Delay(500, token);
+                string confirmed = await EvaluateAsync(ws, "(() => document.querySelector('main')?.innerText || document.body.innerText || '')()", token);
+                if (string.Equals(confirmed, previous, StringComparison.Ordinal))
+                {
+                    const string toggleExpression = """
                     (() => {
                       const candidates=[...document.querySelectorAll('button,[role="button"]')]
                         .filter(b=>{
@@ -274,9 +281,9 @@ internal sealed class ControllerForm : Form
                 Log("Reply finished; clicked main Voice toggle: " + label);
                 return true;
             }
-            await Task.Delay(650, token);
+            await Task.Delay(500, token);
         }
-        Log("Timed out waiting for Character.AI to finish its reply; Voice toggle was not clicked.");
+        Log("Timed out waiting for Character.AI chat activity to finish; Voice toggle was not clicked.");
         return false;
     }
 
@@ -287,10 +294,14 @@ internal sealed class ControllerForm : Form
         {
             const string expression = """
                 (() => {
-                  const labels=[...document.querySelectorAll('button,[role="button"]')]
-                    .map(b=>[b.getAttribute('aria-label'),b.getAttribute('title'),b.innerText,b.textContent].filter(Boolean).join(' '));
-                  const generating=labels.some(t=>/stop generating|stop response|stop generation|cancel response|cancel generation/i.test(t));
-                  return generating?'BUSY':'IDLE';
+                  const main=document.querySelector('main');
+                  if(!main) return 'BUSY';
+                  if(!window.__caiActivityObserver) {
+                    window.__caiLastChatMutation=Date.now();
+                    window.__caiActivityObserver=new MutationObserver(()=>{window.__caiLastChatMutation=Date.now();});
+                    window.__caiActivityObserver.observe(main,{subtree:true,childList:true,characterData:true,attributes:true});
+                  }
+                  return Date.now()-(window.__caiLastChatMutation||0)>2500?'IDLE':'BUSY';
                 })()
                 """;
             return await EvaluateAsync(ws, expression, token) == "IDLE";
