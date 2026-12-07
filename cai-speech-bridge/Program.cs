@@ -260,9 +260,20 @@ internal sealed class ControllerForm : Form
         DateTime lastChange = DateTime.MinValue;
         string previous = baseline;
         bool sawReplyActivity = false;
+        DateTime lastVoiceCheck = DateTime.MinValue;
         while ((DateTime.UtcNow - started).TotalSeconds < 100)
         {
             token.ThrowIfCancellationRequested();
+            if ((DateTime.UtcNow - lastVoiceCheck).TotalSeconds >= 2)
+            {
+                try
+                {
+                    string voiceState = await EnsureVoiceOnAsync(ws, token);
+                    if (voiceState == "ON") { /* Keep the main Voice toggle enabled during generation. */ }
+                }
+                catch (Exception ex) { Log("Voice keep-on check: " + ex.Message); }
+                lastVoiceCheck = DateTime.UtcNow;
+            }
             string current = await EvaluateAsync(ws, "(() => document.querySelector('main')?.innerText || document.body.innerText || '')()", token);
             if (!string.Equals(current, previous, StringComparison.Ordinal))
             {
