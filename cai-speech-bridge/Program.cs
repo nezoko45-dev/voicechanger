@@ -280,6 +280,7 @@ internal sealed class ControllerForm : Form
                     throw new InvalidOperationException("The reply finished, but the main Character.AI Voice toggle was not found.");
                 Log("Reply finished; clicked main Voice toggle: " + label);
                 return true;
+                }
             }
             await Task.Delay(500, token);
         }
