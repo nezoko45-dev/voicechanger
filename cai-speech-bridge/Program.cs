@@ -418,7 +418,7 @@ internal sealed class ControllerForm : Form
                     const cs=getComputedStyle(el);
                     return [cs.color,cs.fill,cs.stroke].filter(v=>v&&v!=='none'&&v!=='transparent');
                   });
-                  const rgb=colors.map(v=>v.match(/rgba?\(\\s*(\\d+)\\s*,\\s*(\\d+)\\s*,\\s*(\\d+)/i)).filter(Boolean).map(m=>m.slice(1,4).map(Number));
+                  const rgb=colors.map(v=>v.match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i)).filter(Boolean).map(m=>m.slice(1,4).map(Number));
                   const blue=rgb.some(([r,g,bl])=>bl>=120 && bl>r*1.18 && bl>g*1.03 && (bl-r)>=35);
                   if(blue){state='ON';evidence='blue waveform icon computed color';}
                 }
