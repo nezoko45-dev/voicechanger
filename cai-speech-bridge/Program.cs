@@ -382,8 +382,10 @@ internal sealed class ControllerForm : Form
                     .filter(b=>{
                       const r=b.getBoundingClientRect();
                       if(!r.width||!r.height||b.disabled) return false;
-                      const label=[b.getAttribute('aria-label'),b.getAttribute('title'),b.getAttribute('aria-description'),b.getAttribute('data-testid'),b.getAttribute('data-state'),b.querySelector('svg')?.getAttribute('aria-label'),b.querySelector('svg title')?.textContent,b.innerText,b.textContent].filter(Boolean).join(' ').trim();
-                      return /voice|microphone|mic/i.test(label) && !/play.?voice|listen|replay|audio playback|voice message/i.test(label);
+                      const svg=b.querySelector('svg'), path=svg?.querySelector('path')?.getAttribute('d')||'';
+                      const waveform=/^M8\s+4v16(?:\s|$)/.test(path.trim()) || /L2\.991\s+18\.018/.test(path);
+                      const label=[b.getAttribute('aria-label'),b.getAttribute('title'),b.getAttribute('aria-description'),b.getAttribute('data-testid'),b.getAttribute('data-state'),svg?.getAttribute('aria-label'),svg?.querySelector('title')?.textContent,b.innerText,b.textContent].filter(Boolean).join(' ').trim();
+                      return !/play.?voice|listen|replay|audio playback|voice message/i.test(label) && (/voice|microphone|mic/i.test(label)||waveform);
                     })
                     .map(b=>({b,label:[b.getAttribute('aria-label'),b.getAttribute('title'),b.getAttribute('aria-description'),b.getAttribute('data-testid'),b.getAttribute('data-state'),b.querySelector('svg')?.getAttribute('aria-label'),b.querySelector('svg title')?.textContent,b.innerText,b.textContent].filter(Boolean).join(' ').trim()}))
                     .sort((a,b)=>a.label.length-b.label.length);
@@ -430,8 +432,42 @@ internal sealed class ControllerForm : Form
                 const nodes=[b,b.parentElement,b.parentElement?.parentElement,b.parentElement?.parentElement?.parentElement].filter(Boolean);
                 const label=nodes.map(attr).concat([b.querySelector('svg')?.getAttribute('aria-label'),b.querySelector('svg title')?.textContent,b.innerText,b.textContent]).filter(Boolean).join(' ').trim();
                 const path=b.querySelector('svg path')?.getAttribute('d')||'';
-                const iconMatch=/^M8\\s+4v16(?:\\s|$)/.test(path.trim()) || /L2\\.991\\s+18\\.018/.test(path);
-                return {b,label,iconMatch,score:(iconMatch?0:1)};
+                const normalized=path.replace(/\s+/g,' ').trim();
+                let state='UNKNOWN',evidence='';
+                if(/L2\.991\s+18\.018/.test(normalized)){state='OFF';evidence='crossed-out waveform SVG path';}
+                else if(/^M8\s+4v16(?:\s|$)/.test(normalized)){state='ON';evidence='active waveform SVG path';}
+                for(const n of nodes){
+                  if(state!=='UNKNOWN') break;
+                  for(const key of ['aria-pressed','aria-checked','data-checked','data-active','data-enabled']){
+                    const v=n.getAttribute(key);
+                    if(v==='true'){state='ON';evidence=key+'=true';break;}
+                    if(v==='false'){state='OFF';evidence=key+'=false';break;}
+                  }
+                  if(state!=='UNKNOWN') break;
+                  const v=n.getAttribute('data-state');
+                  if(v&&['on','active','checked','selected','enabled','pressed'].includes(v.toLowerCase())){state='ON';evidence='data-state='+v;break;}
+                  if(v&&['off','inactive','unchecked','unselected','disabled','unpressed'].includes(v.toLowerCase())){state='OFF';evidence='data-state='+v;break;}
+                }
+                if(state==='UNKNOWN'){
+                  if(/turn voice off|disable voice|voice off|stop voice/i.test(label)){state='ON';evidence='action label';}
+                  else if(/turn voice on|enable voice|voice on|start voice/i.test(label)){state='OFF';evidence='action label';}
+                }
+                if(state==='UNKNOWN'){
+                  const classes=nodes.flatMap(n=>Array.from(n.classList||[])).map(x=>x.toLowerCase());
+                  if(classes.some(x=>['inactive','disabled','unchecked','unselected','unpressed','off'].includes(x))){state='OFF';evidence='state class';}
+                  else if(classes.some(x=>['active','enabled','checked','selected','pressed','on'].includes(x))){state='ON';evidence='state class';}
+                }
+                if(state==='UNKNOWN'){
+                  const svg=b.querySelector('svg');
+                  const colors=(svg?[svg,...svg.querySelectorAll('*')]:[]).flatMap(el=>{
+                    const cs=getComputedStyle(el);
+                    return [cs.color,cs.fill,cs.stroke].filter(v=>v&&v!=='none'&&v!=='transparent');
+                  });
+                  const rgb=colors.map(v=>v.match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i)).filter(Boolean).map(m=>m.slice(1,4).map(Number));
+                  if(rgb.some(([r,g,bl])=>bl>=120&&bl>r*1.18&&bl>g*1.03&&(bl-r)>=35)){state='ON';evidence='blue waveform icon computed color';}
+                }
+                const iconMatch=/^M8\s+4v16(?:\s|$)/.test(normalized)||/L2\.991\s+18\.018/.test(normalized);
+                return {b,label,state,evidence,iconMatch,score:(iconMatch?0:1)};
               }).sort((a,b)=>a.score-b.score||a.label.length-b.label.length);
               if(!candidates.length) return 'MISSING';
               const c=candidates[0];
