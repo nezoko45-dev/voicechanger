@@ -357,7 +357,7 @@ internal sealed class ControllerForm : Form
         {
             const string expression = """
                 (() => {
-                  const buttons=[...document.querySelectorAll('button,[role="button"]')]
+                  const buttons=[...document.querySelectorAll('button[aria-label="Toggle Character Voice"]')]
                     .filter(b=>{
                       const r=b.getBoundingClientRect();
                       if(!r.width||!r.height||b.disabled) return false;
@@ -390,7 +390,8 @@ internal sealed class ControllerForm : Form
             (() => {
               const visible=e=>{const r=e.getBoundingClientRect();return r.width>0&&r.height>0&&!e.disabled;};
               const attr=e=>['aria-label','title','aria-description','data-testid','data-state','data-checked','data-active','data-enabled'].map(k=>e.getAttribute(k)).filter(Boolean).join(' ');
-              const candidates=[...document.querySelectorAll('button,[role="button"],[role="switch"]')].filter(b=>{
+              const exact=document.querySelector('button[aria-label="Toggle Character Voice"]');
+              const candidates=(exact?[exact]:[]).filter(b=>{
                 if(!visible(b)) return false;
                 const label=[attr(b),b.querySelector('svg')?.getAttribute('aria-label'),b.querySelector('svg title')?.textContent,b.innerText,b.textContent].filter(Boolean).join(' ').trim();
                 return /voice|microphone|mic/i.test(label) && !/play.?voice|listen|replay|audio playback|voice message/i.test(label);
@@ -398,7 +399,12 @@ internal sealed class ControllerForm : Form
                 const nodes=[b,b.parentElement,b.parentElement?.parentElement,b.parentElement?.parentElement?.parentElement].filter(Boolean);
                 const label=nodes.map(attr).concat([b.querySelector('svg')?.getAttribute('aria-label'),b.querySelector('svg title')?.textContent,b.innerText,b.textContent]).filter(Boolean).join(' ').trim();
                 let state='UNKNOWN',evidence='';
+                const svg=b.querySelector('svg');
+                const pathData=svg?.querySelector('path')?.getAttribute('d')||'';
+                if(pathData.includes('M2.991 18.018') || pathData.includes('M2.991')){state='OFF';evidence='crossed-out waveform SVG path';}
+                else if(svg?.classList.contains('text-voice-blue') && pathData.includes('M8 4v16')){state='ON';evidence='blue active waveform SVG';}
                 for(const n of nodes){
+                  if(state!=='UNKNOWN') break;
                   for(const key of ['aria-pressed','aria-checked','data-checked','data-active','data-enabled']){
                     const v=n.getAttribute(key);
                     if(v==='true'){state='ON';evidence=key+'=true';break;}
@@ -455,7 +461,7 @@ internal sealed class ControllerForm : Form
         {
             const string clickExpression = """
                 (() => {
-                  const buttons=[...document.querySelectorAll('button,[role="button"]')].filter(b=>{
+                  const buttons=[...document.querySelectorAll('button[aria-label="Toggle Character Voice"]')].filter(b=>{
                     const r=b.getBoundingClientRect();
                     if(!r.width||!r.height||b.disabled) return false;
                     const label=[b.getAttribute('aria-label'),b.getAttribute('title'),b.getAttribute('aria-description'),b.getAttribute('data-testid'),b.getAttribute('data-state'),b.querySelector('svg')?.getAttribute('aria-label'),b.querySelector('svg title')?.textContent,b.innerText,b.textContent].filter(Boolean).join(' ').trim();
