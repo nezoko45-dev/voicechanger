@@ -402,9 +402,12 @@ internal sealed class ControllerForm : Form
               const r=b.getBoundingClientRect();
               if(!r.width||!r.height||b.disabled) return 'MISSING||global toggle not interactable';
               const path=b.querySelector('svg path')?.getAttribute('d')||'';
-              const p=path.replace(/\\s+/g,' ').trim();
-              if(/^M8\\s+4v16(?:M|\\s|$)/.test(p)) return 'ON|active waveform SVG|Toggle Character Voice';
-              if(/L2\\.991\\s+18\\.018/.test(p)) return 'OFF|crossed-out waveform SVG|Toggle Character Voice';
+              const p=path.replace(/\s+/g,' ').trim();
+              // The exact waveform path observed in the diagnostic dump is the ON state.
+              if(/^M8\s+4v16(?:M|\s|$)/.test(p)) return 'ON|active waveform SVG|Toggle Character Voice';
+              if(/L2\.991\s+18\.018/.test(p)) return 'OFF|crossed-out waveform SVG|Toggle Character Voice';
+              const svg=b.querySelector('svg');
+              if(svg?.classList.contains('text-voice-blue')) return 'ON|text-voice-blue SVG class|Toggle Character Voice';
               for(const key of ['aria-pressed','aria-checked','data-checked','data-active','data-enabled']){
                 const v=b.getAttribute(key);
                 if(v==='true') return 'ON|'+key+'=true|Toggle Character Voice';
