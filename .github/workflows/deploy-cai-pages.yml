@@ -8,6 +8,7 @@ on:
     paths:
       - "index.html"
       - "c-ai-pages/**"
+      - "cai-speech-bridge/**"
       - "natural-girl-voice/**"
       - "soundboard/**"
       - ".github/workflows/deploy-cai-pages.yml"
@@ -33,6 +34,9 @@ jobs:
           cp index.html public/index.html
           if [ -d c-ai-pages ]; then
             cp -R c-ai-pages public/c-ai-pages
+          fi
+          if [ -d cai-speech-bridge ]; then
+            cp -R cai-speech-bridge public/cai-speech-bridge
           fi
           if [ -d natural-girl-voice ]; then
             cp -R natural-girl-voice public/natural-girl-voice
