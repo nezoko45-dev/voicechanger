@@ -372,36 +372,17 @@ internal sealed class ControllerForm : Form
         {
             const string expression = """
                 (() => {
-                  const visible=e=>{const r=e.getBoundingClientRect();return r.width>0&&r.height>0&&!e.disabled;};
-                  // Prefer Character.AI's explicit global voice control. Never confuse it
-                  // with the per-message "Play voice" buttons.
-                  const exact=document.querySelector('button[aria-label="Toggle Character Voice"]');
-                  if(exact&&visible(exact)){exact.click();return 'Toggle Character Voice';}
-                  const interactive='button,[role="button"],[role="switch"],[role="checkbox"],[tabindex]';
-                const roots=new Set();
-                for(const el of document.querySelectorAll(interactive+', [aria-label], [title], svg')){
-                const root=el.matches(interactive)?el:el.closest(interactive);
-                if(root) roots.add(root);
-                }
-                const buttons=[...roots]
-                    .filter(b=>{
-                      const r=b.getBoundingClientRect();
-                      if(!r.width||!r.height||b.disabled) return false;
-                      const svg=b.querySelector('svg'), path=svg?.querySelector('path')?.getAttribute('d')||'';
-                      const waveform=/^M8\s+4v16(?:M|\s|$)/.test(path.trim()) || /L2\.991\s+18\.018/.test(path);
-                      const label=[b.getAttribute('aria-label'),b.getAttribute('title'),b.getAttribute('aria-description'),b.getAttribute('data-testid'),b.getAttribute('data-state'),svg?.getAttribute('aria-label'),svg?.querySelector('title')?.textContent,b.innerText,b.textContent].filter(Boolean).join(' ').trim();
-                      return !/play.?voice|listen|replay|audio playback|voice message/i.test(label) && (/voice|microphone|mic/i.test(label)||waveform);
-                    })
-                    .map(b=>({b,label:[b.getAttribute('aria-label'),b.getAttribute('title'),b.getAttribute('aria-description'),b.getAttribute('data-testid'),b.getAttribute('data-state'),b.querySelector('svg')?.getAttribute('aria-label'),b.querySelector('svg title')?.textContent,b.innerText,b.textContent].filter(Boolean).join(' ').trim()}))
-                    .sort((a,b)=>a.label.length-b.label.length);
-                  if(!buttons.length) return 'NO_VOICE_BUTTON';
-                  buttons[0].b.click();
-                  return buttons[0].label || 'Main Voice SVG toggle';
+                  const b=document.querySelector('button[aria-label="Toggle Character Voice"]');
+                  if(!b) return 'NO_EXACT_GLOBAL_VOICE_TOGGLE';
+                  const r=b.getBoundingClientRect();
+                  if(!r.width||!r.height||b.disabled) return 'GLOBAL_VOICE_TOGGLE_NOT_INTERACTABLE';
+                  b.click();
+                  return 'Toggle Character Voice';
                 })()
                 """;
             string label = await EvaluateAsync(ws, expression, token);
-            if (label == "NO_VOICE_BUTTON")
-                throw new InvalidOperationException("Could not find the Character.AI voice toggle. Make sure a character chat is open.");
+            if (label != "Toggle Character Voice")
+                throw new InvalidOperationException("Safe global voice toggle unavailable: " + label + ". Refusing generic voice controls.");
             return label;
         });
     }
@@ -416,67 +397,23 @@ internal sealed class ControllerForm : Form
     {
         const string stateExpression = """
             (() => {
-              const visible=e=>{const r=e.getBoundingClientRect();return r.width>0&&r.height>0&&!e.disabled;};
-              const attr=e=>['aria-label','title','aria-description','data-testid','data-state','data-checked','data-active','data-enabled'].map(k=>e.getAttribute(k)).filter(Boolean).join(' ');
-              // Locate the main Voice control by semantics OR its distinctive waveform SVG.
-              // This survives Character.AI changing/removing the aria-label.
-              const interactive='button,[role="button"],[role="switch"],[role="checkbox"],[tabindex]';
-              const roots=new Set();
-              for(const el of document.querySelectorAll(interactive+', [aria-label], [title], svg')){
-                const root=el.matches(interactive)?el:el.closest(interactive);
-                if(root) roots.add(root);
+              const b=document.querySelector('button[aria-label="Toggle Character Voice"]');
+              if(!b) return 'MISSING||';
+              const r=b.getBoundingClientRect();
+              if(!r.width||!r.height||b.disabled) return 'MISSING||global toggle not interactable';
+              const path=b.querySelector('svg path')?.getAttribute('d')||'';
+              const p=path.replace(/\\s+/g,' ').trim();
+              if(/^M8\\s+4v16(?:M|\\s|$)/.test(p)) return 'ON|active waveform SVG|Toggle Character Voice';
+              if(/L2\\.991\\s+18\\.018/.test(p)) return 'OFF|crossed-out waveform SVG|Toggle Character Voice';
+              for(const key of ['aria-pressed','aria-checked','data-checked','data-active','data-enabled']){
+                const v=b.getAttribute(key);
+                if(v==='true') return 'ON|'+key+'=true|Toggle Character Voice';
+                if(v==='false') return 'OFF|'+key+'=false|Toggle Character Voice';
               }
-              const candidates=[...roots].filter(b=>{
-                if(!visible(b)) return false;
-                const svg=b.querySelector('svg');
-                const path=svg?.querySelector('path')?.getAttribute('d')||'';
-                const waveform=/^M8\s+4v16(?:M|\s|$)/.test(path.trim()) || /L2\.991\s+18\.018/.test(path);
-                const label=[attr(b),svg?.getAttribute('aria-label'),svg?.querySelector('title')?.textContent,b.innerText,b.textContent].filter(Boolean).join(' ').trim();
-                return !/play.?voice|listen|replay|audio playback|voice message/i.test(label) && (/voice|microphone|mic/i.test(label)||waveform);
-              }).map(b=>{
-                const nodes=[b,b.parentElement,b.parentElement?.parentElement,b.parentElement?.parentElement?.parentElement].filter(Boolean);
-                const label=nodes.map(attr).concat([b.querySelector('svg')?.getAttribute('aria-label'),b.querySelector('svg title')?.textContent,b.innerText,b.textContent]).filter(Boolean).join(' ').trim();
-                const path=b.querySelector('svg path')?.getAttribute('d')||'';
-                const normalized=path.replace(/\s+/g,' ').trim();
-                let state='UNKNOWN',evidence='';
-                if(/L2\.991\s+18\.018/.test(normalized)){state='OFF';evidence='crossed-out waveform SVG path';}
-                else if(/^M8\s+4v16(?:M|\s|$)/.test(normalized)){state='ON';evidence='active waveform SVG path';}
-                for(const n of nodes){
-                  if(state!=='UNKNOWN') break;
-                  for(const key of ['aria-pressed','aria-checked','data-checked','data-active','data-enabled']){
-                    const v=n.getAttribute(key);
-                    if(v==='true'){state='ON';evidence=key+'=true';break;}
-                    if(v==='false'){state='OFF';evidence=key+'=false';break;}
-                  }
-                  if(state!=='UNKNOWN') break;
-                  const v=n.getAttribute('data-state');
-                  if(v&&['on','active','checked','selected','enabled','pressed'].includes(v.toLowerCase())){state='ON';evidence='data-state='+v;break;}
-                  if(v&&['off','inactive','unchecked','unselected','disabled','unpressed'].includes(v.toLowerCase())){state='OFF';evidence='data-state='+v;break;}
-                }
-                if(state==='UNKNOWN'){
-                  if(/turn voice off|disable voice|voice off|stop voice/i.test(label)){state='ON';evidence='action label';}
-                  else if(/turn voice on|enable voice|voice on|start voice/i.test(label)){state='OFF';evidence='action label';}
-                }
-                if(state==='UNKNOWN'){
-                  const classes=nodes.flatMap(n=>Array.from(n.classList||[])).map(x=>x.toLowerCase());
-                  if(classes.some(x=>['inactive','disabled','unchecked','unselected','unpressed','off'].includes(x))){state='OFF';evidence='state class';}
-                  else if(classes.some(x=>['active','enabled','checked','selected','pressed','on'].includes(x))){state='ON';evidence='state class';}
-                }
-                if(state==='UNKNOWN'){
-                  const svg=b.querySelector('svg');
-                  const colors=(svg?[svg,...svg.querySelectorAll('*')]:[]).flatMap(el=>{
-                    const cs=getComputedStyle(el);
-                    return [cs.color,cs.fill,cs.stroke].filter(v=>v&&v!=='none'&&v!=='transparent');
-                  });
-                  const rgb=colors.map(v=>v.match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i)).filter(Boolean).map(m=>m.slice(1,4).map(Number));
-                  if(rgb.some(([r,g,bl])=>bl>=120&&bl>r*1.18&&bl>g*1.03&&(bl-r)>=35)){state='ON';evidence='blue waveform icon computed color';}
-                }
-                const iconMatch=/^M8\s+4v16(?:M|\s|$)/.test(normalized)||/L2\.991\s+18\.018/.test(normalized);
-                return {b,label,state,evidence,iconMatch,score:(iconMatch?0:1)};
-              }).sort((a,b)=>a.score-b.score||a.label.length-b.label.length);
-              if(!candidates.length) return 'MISSING';
-              const c=candidates[0];
-              return c.state+'|'+c.evidence+'|'+c.label;
+              const state=b.getAttribute('data-state')||'';
+              if(['on','active','checked','selected','enabled','pressed'].includes(state.toLowerCase())) return 'ON|data-state='+state+'|Toggle Character Voice';
+              if(['off','inactive','unchecked','unselected','disabled','unpressed'].includes(state.toLowerCase())) return 'OFF|data-state='+state+'|Toggle Character Voice';
+              return 'UNKNOWN||Toggle Character Voice';
             })()
             """;
         string detected = await EvaluateAsync(ws, stateExpression, token);
@@ -496,34 +433,21 @@ internal sealed class ControllerForm : Form
         {
             const string clickExpression = """
                 (() => {
-                  const interactive='button,[role="button"],[role="switch"],[role="checkbox"],[tabindex]';
-                  const roots=new Set();
-                  for(const el of document.querySelectorAll(interactive+', [aria-label], [title], svg')){
-                    const root=el.matches(interactive)?el:el.closest(interactive);
-                    if(root) roots.add(root);
-                  }
-                  const buttons=[...roots].filter(b=>{
-                    const r=b.getBoundingClientRect();
-                    if(!r.width||!r.height||b.disabled) return false;
-                    const svg=b.querySelector('svg'), path=svg?.querySelector('path')?.getAttribute('d')||'';
-                    const waveform=/^M8\s+4v16(?:M|\s|$)/.test(path.trim()) || /L2\.991\s+18\.018/.test(path);
-                    const label=[b.getAttribute('aria-label'),b.getAttribute('title'),b.getAttribute('aria-description'),b.getAttribute('data-testid'),b.getAttribute('data-state'),svg?.getAttribute('aria-label'),svg?.querySelector('title')?.textContent,b.innerText,b.textContent].filter(Boolean).join(' ').trim();
-                    return !/play.?voice|listen|replay|audio playback|voice message/i.test(label) && (/voice|microphone|mic/i.test(label)||waveform);
-                  }).sort((a,b)=>{
-                    const label=x=>[x.getAttribute('aria-label'),x.getAttribute('title'),x.getAttribute('aria-description'),x.getAttribute('data-testid'),x.getAttribute('data-state'),x.querySelector('svg')?.getAttribute('aria-label'),x.querySelector('svg title')?.textContent,x.innerText,x.textContent].filter(Boolean).join(' ').trim();
-                    return label(a).length-label(b).length;
-                  });
-                  if(!buttons.length) return 'MISSING';
-                  buttons[0].click();
-                  return 'CLICKED';
+                  const b=document.querySelector('button[aria-label="Toggle Character Voice"]');
+                  if(!b) return 'MISSING';
+                  const r=b.getBoundingClientRect();
+                  if(!r.width||!r.height||b.disabled) return 'NOT_INTERACTABLE';
+                  b.click();
+                  return 'CLICKED_EXACT_GLOBAL_TOGGLE';
                 })()
                 """;
             string clicked = await EvaluateAsync(ws, clickExpression, token);
-            if (clicked != "CLICKED") throw new InvalidOperationException("Could not turn Character.AI Voice ON.");
+            if (clicked != "CLICKED_EXACT_GLOBAL_TOGGLE")
+                throw new InvalidOperationException("Could not safely enable exact global Voice toggle: " + clicked);
             await Task.Delay(350, token);
             detected = await EvaluateAsync(ws, stateExpression, token);
             state = detected.Split('|', 2)[0];
-            if (state != "ON") throw new InvalidOperationException("Character.AI Voice did not confirm the ON state after clicking. Detected: " + detected);
+            if (state != "ON") throw new InvalidOperationException("Global Voice toggle did not confirm ON. Detected: " + detected);
         }
         return state;
     }
