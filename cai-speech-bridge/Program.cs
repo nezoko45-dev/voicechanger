@@ -372,6 +372,11 @@ internal sealed class ControllerForm : Form
         {
             const string expression = """
                 (() => {
+                  const visible=e=>{const r=e.getBoundingClientRect();return r.width>0&&r.height>0&&!e.disabled;};
+                  // Prefer Character.AI's explicit global voice control. Never confuse it
+                  // with the per-message "Play voice" buttons.
+                  const exact=document.querySelector('button[aria-label="Toggle Character Voice"]');
+                  if(exact&&visible(exact)){exact.click();return 'Toggle Character Voice';}
                   const interactive='button,[role="button"],[role="switch"],[role="checkbox"],[tabindex]';
                 const roots=new Set();
                 for(const el of document.querySelectorAll(interactive+', [aria-label], [title], svg')){
@@ -383,7 +388,7 @@ internal sealed class ControllerForm : Form
                       const r=b.getBoundingClientRect();
                       if(!r.width||!r.height||b.disabled) return false;
                       const svg=b.querySelector('svg'), path=svg?.querySelector('path')?.getAttribute('d')||'';
-                      const waveform=/^M8\s+4v16(?:\s|$)/.test(path.trim()) || /L2\.991\s+18\.018/.test(path);
+                      const waveform=/^M8\s+4v16(?:M|\s|$)/.test(path.trim()) || /L2\.991\s+18\.018/.test(path);
                       const label=[b.getAttribute('aria-label'),b.getAttribute('title'),b.getAttribute('aria-description'),b.getAttribute('data-testid'),b.getAttribute('data-state'),svg?.getAttribute('aria-label'),svg?.querySelector('title')?.textContent,b.innerText,b.textContent].filter(Boolean).join(' ').trim();
                       return !/play.?voice|listen|replay|audio playback|voice message/i.test(label) && (/voice|microphone|mic/i.test(label)||waveform);
                     })
@@ -425,7 +430,7 @@ internal sealed class ControllerForm : Form
                 if(!visible(b)) return false;
                 const svg=b.querySelector('svg');
                 const path=svg?.querySelector('path')?.getAttribute('d')||'';
-                const waveform=/^M8\s+4v16(?:\s|$)/.test(path.trim()) || /L2\.991\s+18\.018/.test(path);
+                const waveform=/^M8\s+4v16(?:M|\s|$)/.test(path.trim()) || /L2\.991\s+18\.018/.test(path);
                 const label=[attr(b),svg?.getAttribute('aria-label'),svg?.querySelector('title')?.textContent,b.innerText,b.textContent].filter(Boolean).join(' ').trim();
                 return !/play.?voice|listen|replay|audio playback|voice message/i.test(label) && (/voice|microphone|mic/i.test(label)||waveform);
               }).map(b=>{
@@ -435,7 +440,7 @@ internal sealed class ControllerForm : Form
                 const normalized=path.replace(/\s+/g,' ').trim();
                 let state='UNKNOWN',evidence='';
                 if(/L2\.991\s+18\.018/.test(normalized)){state='OFF';evidence='crossed-out waveform SVG path';}
-                else if(/^M8\s+4v16(?:\s|$)/.test(normalized)){state='ON';evidence='active waveform SVG path';}
+                else if(/^M8\s+4v16(?:M|\s|$)/.test(normalized)){state='ON';evidence='active waveform SVG path';}
                 for(const n of nodes){
                   if(state!=='UNKNOWN') break;
                   for(const key of ['aria-pressed','aria-checked','data-checked','data-active','data-enabled']){
@@ -466,7 +471,7 @@ internal sealed class ControllerForm : Form
                   const rgb=colors.map(v=>v.match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i)).filter(Boolean).map(m=>m.slice(1,4).map(Number));
                   if(rgb.some(([r,g,bl])=>bl>=120&&bl>r*1.18&&bl>g*1.03&&(bl-r)>=35)){state='ON';evidence='blue waveform icon computed color';}
                 }
-                const iconMatch=/^M8\s+4v16(?:\s|$)/.test(normalized)||/L2\.991\s+18\.018/.test(normalized);
+                const iconMatch=/^M8\s+4v16(?:M|\s|$)/.test(normalized)||/L2\.991\s+18\.018/.test(normalized);
                 return {b,label,state,evidence,iconMatch,score:(iconMatch?0:1)};
               }).sort((a,b)=>a.score-b.score||a.label.length-b.label.length);
               if(!candidates.length) return 'MISSING';
@@ -501,7 +506,7 @@ internal sealed class ControllerForm : Form
                     const r=b.getBoundingClientRect();
                     if(!r.width||!r.height||b.disabled) return false;
                     const svg=b.querySelector('svg'), path=svg?.querySelector('path')?.getAttribute('d')||'';
-                    const waveform=/^M8\s+4v16(?:\s|$)/.test(path.trim()) || /L2\.991\s+18\.018/.test(path);
+                    const waveform=/^M8\s+4v16(?:M|\s|$)/.test(path.trim()) || /L2\.991\s+18\.018/.test(path);
                     const label=[b.getAttribute('aria-label'),b.getAttribute('title'),b.getAttribute('aria-description'),b.getAttribute('data-testid'),b.getAttribute('data-state'),svg?.getAttribute('aria-label'),svg?.querySelector('title')?.textContent,b.innerText,b.textContent].filter(Boolean).join(' ').trim();
                     return !/play.?voice|listen|replay|audio playback|voice message/i.test(label) && (/voice|microphone|mic/i.test(label)||waveform);
                   }).sort((a,b)=>{
