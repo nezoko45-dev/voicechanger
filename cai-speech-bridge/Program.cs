@@ -374,9 +374,9 @@ internal sealed class ControllerForm : Form
                 (() => {
                   const visible=b=>{const r=b.getBoundingClientRect();return r.width>0&&r.height>0&&!b.disabled;};
                   const exact=document.querySelector('button[aria-label="Toggle Character Voice"]');
-                  const pathOf=b=>b?.querySelector('svg path')?.getAttribute('d')?.replace(/\\s+/g,' ').trim()||'';
-                  const isOn=p=>/^M8\\s+4v16(?:\\s|$)/.test(p);
-                  const isOff=p=>/L2\\.991\\s+18\\.018/.test(p);
+                  const pathOf=b=>b?.querySelector('svg path')?.getAttribute('d')?.replace(/\s+/g,' ').trim()||'';
+                  const isOn=p=>/^M8\s+4v16(?:\s|$)/.test(p);
+                  const isOff=p=>/L2\.991\s+18\.018/.test(p);
                   let target=null;
                   if(exact&&visible(exact)&&(isOn(pathOf(exact))||isOff(pathOf(exact)))) target=exact;
                   if(!target){
@@ -399,6 +399,13 @@ internal sealed class ControllerForm : Form
             {
                 string dumpPath = await DumpVoiceDiagnosticsAsync(ws, token, "MISSING: ToggleVoiceAsync found no matching voice control");
                 throw new InvalidOperationException("Could not find the Character.AI voice toggle. Full page/control dump saved to: " + dumpPath + ". Make sure a character chat is open.");
+            }
+            if (label.StartsWith("CLICKED_", StringComparison.Ordinal)) return label;
+            if (label.StartsWith("AMBIGUOUS_", StringComparison.Ordinal) || label == "UNKNOWN_ICON_STATE")
+                throw new InvalidOperationException("Character.AI Voice toggle state is ambiguous: " + label + ". No control was clicked.");
+            if (label == "NO_EXACT_VOICE_TOGGLE") {
+                string dumpPath = await DumpVoiceDiagnosticsAsync(ws, token, label);
+                throw new InvalidOperationException("Could not identify the exact main Voice toggle. Diagnostics: " + dumpPath);
             }
             return label;
         });
@@ -501,8 +508,8 @@ internal sealed class ControllerForm : Form
             const string clickExpression = """
                 (() => {
                   const visible=b=>{const r=b.getBoundingClientRect();return r.width>0&&r.height>0&&!b.disabled;};
-                  const pathOf=b=>b?.querySelector('svg path')?.getAttribute('d')?.replace(/\\s+/g,' ').trim()||'';
-                  const isOff=p=>/L2\\.991\\s+18\\.018/.test(p);
+                  const pathOf=b=>b?.querySelector('svg path')?.getAttribute('d')?.replace(/\s+/g,' ').trim()||'';
+                  const isOff=p=>/L2\.991\s+18\.018/.test(p);
                   const exact=document.querySelector('button[aria-label="Toggle Character Voice"]');
                   let target=exact&&visible(exact)&&isOff(pathOf(exact))?exact:null;
                   if(!target){
