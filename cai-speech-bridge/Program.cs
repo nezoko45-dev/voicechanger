@@ -1,12 +1,11 @@
+using System.Diagnostics;
+using System.IO;
+using System.Net.Http;
 using System.Net;
 using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
-using System.Runtime.InteropServices;
-using System.Diagnostics;
 using System.Windows.Forms;
-
-
 
 internal static class Program
 {
@@ -14,89 +13,740 @@ internal static class Program
     private static void Main()
     {
         ApplicationConfiguration.Initialize();
-        Application.Run(new BridgeForm());
+        Application.Run(new ControllerForm());
     }
 }
 
-sealed class BridgeForm : Form {
- const string LocalPage = """
-<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>CAI Voice Loop</title><style>body{font:16px system-ui;background:#101522;color:#f5f7ff;max-width:700px;margin:30px auto;padding:18px}section{background:#192236;padding:16px;border-radius:12px;margin:12px 0}button{padding:12px;margin:5px;border:0;border-radius:8px;background:#3155a5;color:white;font:inherit;cursor:pointer}textarea,pre{width:100%;box-sizing:border-box;background:#111827;color:white;padding:12px;border-radius:8px;border:1px solid #38445c}textarea{min-height:80px}pre{white-space:pre-wrap}</style></head><body><h1>🎙 CAI Voice Loop</h1><section><b>Local EXE connection</b><pre id="status">Connected to this EXE page.</pre></section><section><h2>Dictation</h2><button id="start">🎙 Start listening</button><button id="stop">Stop</button><pre id="mic">Idle</pre><pre id="last">Last phrase: —</pre></section><section><h2>Manual</h2><textarea id="txt" placeholder="Type a message"></textarea><button id="send">Send to CAI</button><button id="voice">Play CAI voice</button><pre id="log">Ready</pre></section><script>
-const $=x=>document.querySelector(x);async function api(p,b){let r=await fetch(p,{method:b?'POST':'GET',headers:b?{'Content-Type':'application/json'}:{},body:b?JSON.stringify(b):undefined});let j=await r.json();if(!r.ok||j.ok===false)throw Error(j.error||'Bridge error');return j}
-async function send(t){if(!t.trim())return;try{await api('/transcript',{text:t});$('#txt').value='';$('#log').textContent='Sent: '+t}catch(e){$('#log').textContent=e.message}}
-$('#send').onclick=()=>send($('#txt').value);$('#txt').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();send($('#txt').value)}};
-$('#voice').onclick=async()=>{try{$('#log').textContent=(await api('/voice/toggle',{})).result}catch(e){$('#log').textContent=e.message}};
-$('#start').onclick=async()=>{try{$('#mic').textContent='Starting offline engine…';let j=await api('/listen/start',{});$('#mic').textContent=j.message||'Listening offline'}catch(e){$('#mic').textContent=e.message}};\n$('#stop').onclick=async()=>{try{let j=await api('/listen/stop',{});$('#mic').textContent=j.message||'Stopped'}catch(e){$('#mic').textContent=e.message}};\n</script></body></html>
-""";
+internal sealed class ControllerForm : Form
+{
+    private const int Port = 8788;
+    private const int CdpPort = 9223;
+    private const int IdleIntervalMs = 5000;
+    private readonly HttpListener _server = new();
+    private readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(5) };
+    private readonly TextBox _log = new() { Multiline = true, ReadOnly = true, Dock = DockStyle.Fill, ScrollBars = ScrollBars.Vertical };
+    private readonly SemaphoreSlim _messageLock = new(1, 1);
+    private readonly SemaphoreSlim _chromeLaunchLock = new(1, 1);
+    private readonly CancellationTokenSource _shutdown = new();
+    private readonly string _profile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CAI-Message-Controller", "ChromeProfile");
+    private bool _busy;
+    private volatile bool _replyMonitoring;
+    private bool _autoVoice = true;
+    private DateTime _lastActivity = DateTime.UtcNow;
+    private bool _voiceParity;
+    private bool _voiceInitialized;
 
- const string ControlsUrl="http://127.0.0.1:8788/";
- HttpListener listener=new(); CancellationTokenSource stop=new(); OfflineSpeech offline=new();
- bool voiceEnabled=false,audioWasPlaying=false,audioMonitorBusy=false; DateTime lastAudioAt=DateTime.MinValue; System.Windows.Forms.Timer audioTimer=new(){Interval=650};
- TextBox log=new(){Multiline=true,Dock=DockStyle.Fill,ReadOnly=true,ScrollBars=ScrollBars.Vertical};
- public BridgeForm(){Text="Character.AI Speech Bridge";Width=520;Height=360;Controls.Add(log);offline.Status+=Write;offline.Phrase+=t=>{Write("Offline phrase: "+t);try{BeginInvoke(new Action(async()=>{try{await SendAndEnableVoice(t);}catch(Exception e){Write("Send phrase error: "+e.Message);}}));}catch(Exception e){Write("Send phrase error: "+e.Message);}};Shown+=async(_,_)=>{try{await EnsureDebugChrome();audioTimer.Tick+=async(_,__)=>await MonitorCaiAudio();audioTimer.Start();listener.Prefixes.Add("http://127.0.0.1:8788/");listener.Start();Write("Bridge online at 127.0.0.1:8788 — local controls ready.");while(!stop.IsCancellationRequested){var c=await listener.GetContextAsync();_=Task.Run(()=>Handle(c));}}catch(Exception e){Write("STARTUP ERROR: "+e.Message);}};FormClosing+=(_,_)=>{stop.Cancel();listener.Close();offline.Dispose();audioTimer.Stop();audioTimer.Dispose();};}
- async Task EnsureDebugChrome(){using var http=new HttpClient();try{using var r=await http.GetAsync("http://127.0.0.1:9222/json/version");if(r.IsSuccessStatusCode){Write("Chrome debugging port 9222 already active.");await EnsureControlPage(http);return;}}catch{} string? chrome=FindChromePath();if(chrome==null)throw new Exception("Chrome executable not found.");string profile=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"CAISpeechBridge","ChromeDebugProfile");Directory.CreateDirectory(profile);Process.Start(new ProcessStartInfo(chrome){UseShellExecute=false,Arguments="--remote-debugging-port=9222 --remote-allow-origins=* --user-data-dir=\""+profile+"\" --no-first-run --new-window https://character.ai http://127.0.0.1:8788/"});Write("Opened dedicated Chrome debug window. Sign into Character.AI there.");for(int i=0;i<40;i++){try{using var r=await http.GetAsync("http://127.0.0.1:9222/json/version");if(r.IsSuccessStatusCode){await EnsureControlPage(http);return;}}catch{}await Task.Delay(500);}throw new Exception("Chrome debug startup timed out.");}
- async Task EnsureControlPage(HttpClient http){using var tabs=JsonDocument.Parse(await http.GetStringAsync("http://127.0.0.1:9222/json/list"));foreach(var t in tabs.RootElement.EnumerateArray()){if(t.TryGetProperty("url",out var u)&&u.GetString()?.StartsWith(ControlsUrl,StringComparison.OrdinalIgnoreCase)==true){Write("Local controls already open in debug Chrome.");return;}}using var opened=await http.PutAsync("http://127.0.0.1:9222/json/new?"+Uri.EscapeDataString(ControlsUrl),new StringContent(""));if(!opened.IsSuccessStatusCode)throw new Exception("Could not open local controls: "+opened.StatusCode);Write("Opened local controls in SAME debug Chrome.");}
- void Write(string s){if(IsDisposed)return;BeginInvoke(()=>log.AppendText(DateTime.Now.ToString("HH:mm:ss ")+s+Environment.NewLine));}
- async Task Handle(HttpListenerContext c){var r=c.Response;string origin=c.Request.Headers["Origin"]??"";if(origin=="http://127.0.0.1:8788"||origin=="https://nezoko45-dev.github.io"){r.Headers["Access-Control-Allow-Origin"]=origin;r.Headers["Vary"]="Origin";}r.Headers["Access-Control-Allow-Methods"]="GET, POST, OPTIONS";r.Headers["Access-Control-Allow-Headers"]="Content-Type";r.Headers["Access-Control-Allow-Private-Network"]="true";
- try{if(c.Request.HttpMethod=="OPTIONS"){r.StatusCode=204;return;}object data;string path=c.Request.Url?.AbsolutePath??"/";
- if(path=="/"||path=="/index.html"){r.ContentType="text/html; charset=utf-8";byte[] page=Encoding.UTF8.GetBytes(LocalPage);r.ContentLength64=page.Length;await r.OutputStream.WriteAsync(page);return;}
- if(path=="/status")data=new{ok=true,message="CAI-Bridge ready"}; 
- else if(path=="/listen/start"){await offline.StartAsync();data=new{ok=true,message="Listening offline — Vosk"};} 
- else if(path=="/listen/stop"){offline.Stop();data=new{ok=true,message="Offline dictation stopped"};}
- else if(path=="/voice/on"){string result=await SetVoice(true);data=new{ok=result.StartsWith("VOICE"),result};Write(result);}
- else if(path=="/voice/off"){string result=await SetVoice(false);data=new{ok=result.StartsWith("VOICE"),result};Write(result);}
- else if(path=="/voice/toggle"){string result=await SetVoice(!voiceEnabled);data=new{ok=result.StartsWith("VOICE"),result};Write(result);}
- else if(path=="/transcript"){using var sr=new StreamReader(c.Request.InputStream);var j=JsonDocument.Parse(await sr.ReadToEndAsync());string text=j.RootElement.GetProperty("text").GetString()??"";await SendAndEnableVoice(text);Write("Transcript sent; voice enabled for CAI reply: "+text);data=new{ok=true,result="ENTER_SENT_VOICE_ON"};}
- else{r.StatusCode=404;data=new{ok=false,error="Not found"};}
- r.ContentType="application/json";byte[] b=Encoding.UTF8.GetBytes(JsonSerializer.Serialize(data));r.ContentLength64=b.Length;await r.OutputStream.WriteAsync(b);
- }catch(Exception e){r.StatusCode=500;byte[] b=Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new{ok=false,error=e.Message}));r.ContentLength64=b.Length;await r.OutputStream.WriteAsync(b);}finally{r.Close();}}
- async Task SendAndEnableVoice(string text){PasteAndEnter(text);await Task.Delay(350);string result=await SetVoice(true);Write("CAI response voice: "+result);}
- async Task<string> SetVoice(bool desired){if(voiceEnabled==desired)return "VOICE_ALREADY_"+(desired?"ON":"OFF");string result=await ToggleVoiceCDP();if(!result.StartsWith("CLICKED"))return result;voiceEnabled=desired;return "VOICE_"+(desired?"ON":"OFF");}
+    public ControllerForm()
+    {
+        Text = "Character.AI Message Controller";
+        Width = 650; Height = 390;
+        Controls.Add(_log);
+        Shown += async (_, _) =>
+        {
+            try
+            {
+                _server.Prefixes.Add($"http://127.0.0.1:{Port}/");
+                _server.Start();
+                Log($"Local bridge ready at http://127.0.0.1:{Port}");
+                Log("Starting Chrome automation service.");
+                _ = Task.Run(ServerLoop);
+                Log("Automatic idle voice cycling enabled (5-second interval; paused during generation).");
+                _ = Task.Run(VoiceLoop);
+                await EnsureChromeAsync();
+            }
+            catch (Exception ex) { Log("Startup: " + ex.Message); }
+        };
+        FormClosing += (_, _) =>
+        {
+            _shutdown.Cancel();
+            try { _server.Close(); } catch { }
+            _http.Dispose();
+        };
+    }
 
- static async Task<(string? Id,string? WsUrl,string? Url)> FindActiveCaiTarget(HttpClient http){
-  using var tabs=JsonDocument.Parse(await http.GetStringAsync("http://127.0.0.1:9222/json/list"));
-  var candidates=new List<(string Id,string Ws,string Url,bool Visible,bool Focused)>();
-  foreach(var t in tabs.RootElement.EnumerateArray()){
-   if(!t.TryGetProperty("type",out var ty)||ty.GetString()!="page"||!t.TryGetProperty("url",out var u))continue;
-   string pageUrl=u.GetString()??"";if(!pageUrl.Contains("character.ai",StringComparison.OrdinalIgnoreCase))continue;
-   if(!t.TryGetProperty("id",out var id)||!t.TryGetProperty("webSocketDebuggerUrl",out var w))continue;
-   string targetId=id.GetString()??"",wsUrl=w.GetString()??"";if(targetId.Length==0||wsUrl.Length==0)continue;
-   bool visible=false,focused=false;
-   try{
-    using var ws=new ClientWebSocket();await ws.ConnectAsync(new Uri(wsUrl),CancellationToken.None);
-    string msg=JsonSerializer.Serialize(new{id=1,method="Runtime.evaluate",@params=new{expression="JSON.stringify({visible:document.visibilityState==='visible',focused:document.hasFocus()})",returnByValue=true}});
-    await ws.SendAsync(Encoding.UTF8.GetBytes(msg),WebSocketMessageType.Text,true,CancellationToken.None);
-    byte[] buf=new byte[8192];var sb=new StringBuilder();
-    while(true){var rr=await ws.ReceiveAsync(buf,CancellationToken.None);sb.Append(Encoding.UTF8.GetString(buf,0,rr.Count));if(rr.EndOfMessage)break;}
-    using var result=JsonDocument.Parse(sb.ToString());string state=result.RootElement.GetProperty("result").GetProperty("result").GetProperty("value").GetString()??"{}";
-    using var stateDoc=JsonDocument.Parse(state);visible=stateDoc.RootElement.GetProperty("visible").GetBoolean();focused=stateDoc.RootElement.GetProperty("focused").GetBoolean();
-   }catch{}
-   candidates.Add((targetId,wsUrl,pageUrl,visible,focused));
-  }
-  var focusedTabs=candidates.Where(x=>x.Focused).ToList();if(focusedTabs.Count==1){var x=focusedTabs[0];return(x.Id,x.Ws,x.Url);}
-  var visibleTabs=candidates.Where(x=>x.Visible).ToList();if(visibleTabs.Count==1){var x=visibleTabs[0];return(x.Id,x.Ws,x.Url);}
-  if(candidates.Count==1){var x=candidates[0];return(x.Id,x.Ws,x.Url);}
-  return(null,null,null);
- }
- async Task MonitorCaiAudio(){if(audioMonitorBusy)return;audioMonitorBusy=true;try{using var http=new HttpClient();var selected=await FindActiveCaiTarget(http);string? wsUrl=selected.WsUrl;if(wsUrl==null)return;using var ws=new ClientWebSocket();await ws.ConnectAsync(new Uri(wsUrl),CancellationToken.None);string expr="(()=>[...document.querySelectorAll('audio,video')].some(a=>!a.paused&&!a.ended&&a.currentTime>0)?'PLAYING':'IDLE')()";var msg=JsonSerializer.Serialize(new{id=1,method="Runtime.evaluate",@params=new{expression=expr,returnByValue=true}});await ws.SendAsync(Encoding.UTF8.GetBytes(msg),WebSocketMessageType.Text,true,CancellationToken.None);byte[] buf=new byte[4096];var sb=new StringBuilder();while(true){var rr=await ws.ReceiveAsync(buf,CancellationToken.None);sb.Append(Encoding.UTF8.GetString(buf,0,rr.Count));if(rr.EndOfMessage)break;}using var p=JsonDocument.Parse(sb.ToString());string state=p.RootElement.GetProperty("result").GetProperty("result").GetProperty("value").GetString()??"IDLE";if(state=="PLAYING"){audioWasPlaying=true;lastAudioAt=DateTime.UtcNow;if(!voiceEnabled)await SetVoice(true);}else if(audioWasPlaying&&(DateTime.UtcNow-lastAudioAt).TotalMilliseconds>1600){audioWasPlaying=false;await SetVoice(false);Write("AI audio finished — Voice OFF; waiting for you.");}}catch(Exception e){Write("Audio monitor: "+e.Message);}finally{audioMonitorBusy=false;}}
- void PasteAndEnter(string text){
- using var http=new HttpClient();var selected=FindActiveCaiTarget(http).GetAwaiter().GetResult();string? targetId=selected.Id;
- if(targetId==null)throw new Exception("Could not choose a Character.AI tab. Focus the intended CAI chat in debug Chrome; close extra CAI tabs if more than one is visible.");
- http.PutAsync("http://127.0.0.1:9222/json/activate/"+targetId,new StringContent("")).GetAwaiter().GetResult();
- var chrome=FindChrome();if(chrome!=IntPtr.Zero)ShowWindow(chrome,SW_SHOWNOACTIVATE);
- SendTextAndEnterCDP(targetId,text);
- }
- const int SW_SHOWNOACTIVATE=4;
- [DllImport("user32.dll")]static extern bool ShowWindow(IntPtr h,int nCmdShow);
- void SendTextAndEnterCDP(string targetId,string text){using var ws=new ClientWebSocket();using var http=new HttpClient();using var targets=JsonDocument.Parse(http.GetStringAsync("http://127.0.0.1:9222/json/list").GetAwaiter().GetResult());string? url=null;foreach(var t in targets.RootElement.EnumerateArray())if(t.TryGetProperty("id",out var id)&&id.GetString()==targetId){url=t.GetProperty("webSocketDebuggerUrl").GetString();break;}if(url==null)throw new Exception("CAI debug websocket unavailable");ws.ConnectAsync(new Uri(url),CancellationToken.None).GetAwaiter().GetResult();string encoded=JsonSerializer.Serialize(text);string expr="(()=>{const sel='textarea,[contenteditable=true],[contenteditable=plaintext-only],[role=textbox],[data-lexical-editor=true],[data-slate-editor=true],.tiptap,input[type=text],input:not([type])';const es=[...document.querySelectorAll(sel)].filter(e=>e.getClientRects().length&&!e.disabled&&e.getAttribute('aria-hidden')!=='true');const score=e=>{const a=((e.getAttribute('placeholder')||'')+' '+(e.getAttribute('aria-label')||'')+' '+(e.getAttribute('data-placeholder')||'')+' '+(e.getAttribute('name')||'')).toLowerCase();let n=0;if(/message|chat|reply|type|say something/.test(a))n+=100;if(e.matches('[contenteditable=true],[contenteditable=plaintext-only],[role=textbox],textarea'))n+=20;if(e.matches('input'))n-=40;if(/search|filter|email|password/.test(a))n-=200;const r=e.getBoundingClientRect();return n+Math.min(r.width,1000)/1000+Math.min(r.height,300)/300};const e=es.sort((a,b)=>score(b)-score(a))[0];if(!e){const seen=[...document.querySelectorAll('textarea,input,[contenteditable],[role=textbox]')].filter(x=>x.getClientRects().length).map(x=>x.tagName+'#'+(x.id||'')+'.'+String(x.className||'').slice(0,70)+' placeholder='+(x.getAttribute('placeholder')||x.getAttribute('aria-label')||'')).slice(0,8).join(' | ');return 'COMPOSER_NOT_FOUND url='+location.href+' visible='+seen}e.focus();if(e.isContentEditable||e.getAttribute('role')==='textbox'||e.matches('[data-lexical-editor=true],[data-slate-editor=true],.tiptap')){e.textContent="+encoded+";}else{const p=Object.getPrototypeOf(e),d=Object.getOwnPropertyDescriptor(p,'value');if(d&&d.set)d.set.call(e,"+encoded+");else e.value="+encoded+";}e.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertText',data:"+encoded+"}));e.dispatchEvent(new Event('change',{bubbles:true}));const form=e.closest('form');e.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',code:'Enter',keyCode:13,which:13,bubbles:true}));e.dispatchEvent(new KeyboardEvent('keyup',{key:'Enter',code:'Enter',keyCode:13,which:13,bubbles:true}));return 'TEXT_INJECTED_ENTER_DISPATCHED '+e.tagName+' '+(e.getAttribute('placeholder')||e.getAttribute('aria-label')||e.getAttribute('role')||'editor')})()";var msg=JsonSerializer.Serialize(new{id=1,method="Runtime.evaluate",@params=new{expression=expr,returnByValue=true}});ws.SendAsync(Encoding.UTF8.GetBytes(msg),WebSocketMessageType.Text,true,CancellationToken.None).GetAwaiter().GetResult();byte[] buf=new byte[8192];var sb=new StringBuilder();while(true){var rr=ws.ReceiveAsync(buf,CancellationToken.None).GetAwaiter().GetResult();sb.Append(Encoding.UTF8.GetString(buf,0,rr.Count));if(rr.EndOfMessage)break;}using var result=JsonDocument.Parse(sb.ToString());string status=result.RootElement.GetProperty("result").GetProperty("result").GetProperty("value").GetString()??"NO_VALUE";Write(status);if(status.StartsWith("COMPOSER_NOT_FOUND"))throw new Exception(status);}
- void FocusCaiComposer(string targetId){using var ws=new ClientWebSocket();using var http=new HttpClient();using var targets=JsonDocument.Parse(http.GetStringAsync("http://127.0.0.1:9222/json/list").GetAwaiter().GetResult());string? url=null;foreach(var t in targets.RootElement.EnumerateArray())if(t.TryGetProperty("id",out var id)&&id.GetString()==targetId){url=t.GetProperty("webSocketDebuggerUrl").GetString();break;}if(url==null)throw new Exception("CAI debug websocket unavailable");ws.ConnectAsync(new Uri(url),CancellationToken.None).GetAwaiter().GetResult();string expr="(()=>{const es=[...document.querySelectorAll('textarea,[contenteditable=true]')].filter(e=>e.getClientRects().length&&!e.disabled);const e=es.sort((a,b)=>b.getBoundingClientRect().height-a.getBoundingClientRect().height)[0];if(!e)return 'COMPOSER_NOT_FOUND';e.focus();e.click();return 'COMPOSER_FOCUSED '+e.tagName})()";var msg=JsonSerializer.Serialize(new{id=1,method="Runtime.evaluate",@params=new{expression=expr,returnByValue=true}});ws.SendAsync(Encoding.UTF8.GetBytes(msg),WebSocketMessageType.Text,true,CancellationToken.None).GetAwaiter().GetResult();byte[] buf=new byte[4096];var sb=new StringBuilder();while(true){var rr=ws.ReceiveAsync(buf,CancellationToken.None).GetAwaiter().GetResult();sb.Append(Encoding.UTF8.GetString(buf,0,rr.Count));if(rr.EndOfMessage)break;}using var result=JsonDocument.Parse(sb.ToString());string status=result.RootElement.GetProperty("result").GetProperty("result").GetProperty("value").GetString()??"NO_VALUE";if(status=="COMPOSER_NOT_FOUND")throw new Exception("CAI message composer not found; open a chat first.");Write(status);}
- static async Task<string> ToggleVoiceCDP(){using var http=new HttpClient();var selected=await FindActiveCaiTarget(http);string? wsUrl=selected.WsUrl;if(wsUrl==null)return "NO_UNAMBIGUOUS_CAI_TAB — focus the intended Character.AI chat in debug Chrome and close extra visible CAI tabs.";
- using var ws=new ClientWebSocket();await ws.ConnectAsync(new Uri(wsUrl),CancellationToken.None);string expr="(()=>{const d='M8 4v16M4 10v4m8-6v8m4-10v12m4-8v4',p=[...document.querySelectorAll('path')].find(x=>(x.getAttribute('d')||'').replace(/[\\s,]/g,'')===d.replace(/[\\s,]/g,''));if(!p)return 'SVG_PATH_NOT_FOUND';const b=p.closest('button,[role=button]');(b||p).click();return 'CLICKED waveform; button='+!!b})()";
- var msg=JsonSerializer.Serialize(new{ id=1,method="Runtime.evaluate", @params=new{expression=expr,returnByValue=true}});await ws.SendAsync(Encoding.UTF8.GetBytes(msg),WebSocketMessageType.Text,true,CancellationToken.None);byte[] buf=new byte[8192];var result=new StringBuilder();while(true){var rr=await ws.ReceiveAsync(buf,CancellationToken.None);result.Append(Encoding.UTF8.GetString(buf,0,rr.Count));if(rr.EndOfMessage)break;}using var parsed=JsonDocument.Parse(result.ToString());return parsed.RootElement.GetProperty("result").GetProperty("result").GetProperty("value").GetString()??"CDP_NO_VALUE";}
- static string? FindChromePath(){string[] paths={Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),"Google\\Chrome\\Application\\chrome.exe"),Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86),"Google\\Chrome\\Application\\chrome.exe"),Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Google\\Chrome\\Application\\chrome.exe")};return paths.FirstOrDefault(File.Exists);}
- static IntPtr FindChrome(){IntPtr found=IntPtr.Zero;EnumWindows((h,_)=>{if(IsWindowVisible(h)){var s=new StringBuilder(512);GetWindowText(h,s,s.Capacity);if(s.ToString().Contains("Character.AI",StringComparison.OrdinalIgnoreCase)||s.ToString().Contains("c.ai",StringComparison.OrdinalIgnoreCase)){found=h;return false;}}return true;},IntPtr.Zero);return found;}
- [DllImport("user32.dll")]static extern bool EnumWindows(EnumProc cb,IntPtr p);delegate bool EnumProc(IntPtr h,IntPtr p);
- [DllImport("user32.dll")]static extern bool IsWindowVisible(IntPtr h);
- [DllImport("user32.dll",CharSet=CharSet.Unicode)]static extern int GetWindowText(IntPtr h,StringBuilder s,int n);
+    private void Log(string message)
+    {
+        string line = DateTime.Now.ToString("HH:mm:ss") + "  " + message + Environment.NewLine;
+        try
+        {
+            if (IsHandleCreated && !IsDisposed)
+                BeginInvoke(new Action(() => { if (!IsDisposed) _log.AppendText(line); }));
+        }
+        catch { }
+    }
 
+    private async Task ServerLoop()
+    {
+        while (!_shutdown.IsCancellationRequested && _server.IsListening)
+        {
+            HttpListenerContext context;
+            try { context = await _server.GetContextAsync(); }
+            catch { break; }
+            _ = Task.Run(() => HandleAsync(context));
+        }
+    }
 
+    private async Task HandleAsync(HttpListenerContext context)
+    {
+        var req = context.Request;
+        var res = context.Response;
+        string origin = req.Headers["Origin"] ?? "";
+        bool allowed = origin == "https://nezoko45-dev.github.io" ||
+                       origin == "http://localhost:8000" ||
+                       origin == "http://127.0.0.1:8000";
+        if (allowed)
+        {
+            res.Headers["Access-Control-Allow-Origin"] = origin;
+            res.Headers["Vary"] = "Origin";
+        }
+        res.Headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS";
+        res.Headers["Access-Control-Allow-Headers"] = "Content-Type";
+        res.Headers["Access-Control-Allow-Private-Network"] = "true";
+        res.Headers["Cache-Control"] = "no-store";
+        try
+        {
+            if (req.HttpMethod == "OPTIONS") { res.StatusCode = 204; return; }
+            object result;
+            string path = req.Url?.AbsolutePath ?? "/";
+            if (path == "/status")
+                result = new { ok = true, message = "CAI Bridge is running.", busy = _busy, autoVoice = _autoVoice };
+            else if (path == "/open")
+            {
+                await EnsureChromeAsync();
+                result = new { ok = true, message = "Character.AI is open in the controller Chrome profile." };
+            }
+            else if (path == "/message" || path == "/transcript")
+            {
+                using var doc = await JsonDocument.ParseAsync(req.InputStream);
+                string text = doc.RootElement.TryGetProperty("text", out var value) ? value.GetString() ?? "" : "";
+                if (string.IsNullOrWhiteSpace(text)) throw new InvalidOperationException("Message is empty.");
+                if (text.Length > 12000) throw new InvalidOperationException("Message is too long (12,000 character limit).");
+                await _messageLock.WaitAsync();
+                try
+                {
+                    _busy = true;
+                    _lastActivity = DateTime.UtcNow;
+                    await EnsureVoiceOnAsync();
+                    _voiceParity = true;
+                    _voiceInitialized = true;
+                    string baseline = await SendMessageAsync(text);
+                    _replyMonitoring = true;
+                    _ = Task.Run(() => MonitorReplyAsync(baseline));
+                    _lastActivity = DateTime.UtcNow;
+                    Log("Pasted and submitted message (" + text.Length + " characters). Reply monitoring continues in background.");
+                    result = new { ok = true, message = "Message pasted and sent. Reply monitoring continues in the background; the main Voice toggle will be clicked when the reply finishes." };
+                }
+                finally { _busy = false; _lastActivity = DateTime.UtcNow; _messageLock.Release(); }
+            }
+            else if (path == "/voice/toggle")
+            {
+                _busy = true;
+                try { string label = await ToggleVoiceAsync(); _lastActivity = DateTime.UtcNow; result = new { ok = true, message = "Clicked Character.AI voice control: " + label }; }
+                finally { _busy = false; _lastActivity = DateTime.UtcNow; }
+            }
+            else if (path == "/voice/auto")
+            {
+                using var doc = await JsonDocument.ParseAsync(req.InputStream);
+                _autoVoice = doc.RootElement.TryGetProperty("enabled", out var value) && value.GetBoolean();
+                _lastActivity = DateTime.UtcNow;
+                Log("Automatic voice cycling " + (_autoVoice ? "enabled." : "disabled."));
+                result = new { ok = true, message = "Automatic voice cycling " + (_autoVoice ? "enabled." : "disabled.") };
+            }
+            else
+            {
+                res.StatusCode = 404;
+                result = new { ok = false, error = "Unknown endpoint: " + path };
+            }
+            res.ContentType = "application/json; charset=utf-8";
+            byte[] bytes = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(result));
+            res.ContentLength64 = bytes.Length;
+            await res.OutputStream.WriteAsync(bytes);
+        }
+        catch (Exception ex)
+        {
+            res.StatusCode = 500;
+            byte[] bytes = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new { ok = false, error = ex.Message }));
+            res.ContentType = "application/json; charset=utf-8";
+            res.ContentLength64 = bytes.Length;
+            try { await res.OutputStream.WriteAsync(bytes); } catch { }
+            Log("Request error: " + ex.Message);
+        }
+        finally { try { res.Close(); } catch { } }
+    }
+
+    private async Task VoiceLoop()
+    {
+        while (!_shutdown.IsCancellationRequested)
+        {
+            try
+            {
+                await Task.Delay(250, _shutdown.Token);
+                if (!_autoVoice || _busy || _replyMonitoring || (DateTime.UtcNow - _lastActivity).TotalMilliseconds < IdleIntervalMs)
+                    continue;
+                if (!await _messageLock.WaitAsync(0)) continue;
+                try
+                {
+                    if (!_autoVoice || _busy || _replyMonitoring || (DateTime.UtcNow - _lastActivity).TotalMilliseconds < IdleIntervalMs) continue;
+                    if (!await IsCharacterIdleAsync()) continue;
+                    _busy = true;
+                    if (!_voiceInitialized)
+                    {
+                        await EnsureVoiceOnAsync();
+                        _voiceParity = true;
+                        _voiceInitialized = true;
+                        _lastActivity = DateTime.UtcNow;
+                        Log("Idle voice cycle initialized: Voice ON. Next idle toggle in 5 seconds.");
+                        continue;
+                    }
+                    string label = await ToggleVoiceAsync();
+                    _voiceParity = !_voiceParity;
+                    _lastActivity = DateTime.UtcNow;
+                    Log("Idle voice cycle toggled " + (_voiceParity ? "ON" : "OFF") + " (" + label + ").");
+                }
+                catch (Exception ex) { _lastActivity = DateTime.UtcNow; Log("Idle voice toggle: " + ex.Message); }
+                finally { _busy = false; _messageLock.Release(); }
+            }
+            catch (OperationCanceledException) { break; }
+        }
+    }
+
+    private async Task<string> SendMessageAsync(string message)
+    {
+        await EnsureChromeAsync();
+        // Do not gate message submission on Character.AI's unreliable Voice state metadata.
+        // The main Voice toggle is user-controlled and is deliberately left untouched.
+        bool enterAttempted = false;
+        string? preSendTranscript = null;
+        return await WithCdpAsync<string>(async (ws, token) =>
+        {
+            if (enterAttempted)
+            {
+                string recoveredTranscript = await EvaluateAsync(ws, "(() => document.querySelector('main')?.innerText || document.body.innerText || '')()", token);
+                if (preSendTranscript != null && recoveredTranscript != preSendTranscript && recoveredTranscript.Contains(message, StringComparison.Ordinal))
+                {
+                    Log("Chrome reconnected; confirmed the message was already sent, so it was not submitted twice.");
+                    return recoveredTranscript;
+                }
+                throw new InvalidOperationException("Chrome reconnected after message submission, but the transcript could not confirm whether it was sent. The message was NOT submitted again to avoid duplicates. Check the chat before retrying.");
+            }
+            preSendTranscript = await EvaluateAsync(ws, "(() => document.querySelector('main')?.innerText || document.body.innerText || '')()", token);
+            string expression = """
+                (() => {
+                  const exact=document.querySelector('#chat-input-textarea');
+                  const visible=e=>{if(!e||e.disabled)return false;const r=e.getBoundingClientRect();return r.width>0&&r.height>0;};
+                  const wanted = [...document.querySelectorAll('textarea,[contenteditable="true"],[role="textbox"]')]
+                    .filter(e => { const r=e.getBoundingClientRect(); return r.width>0 && r.height>0 && !e.disabled; })
+                    .map(e => ({e, hint: ((e.getAttribute('placeholder')||'')+' '+(e.getAttribute('aria-label')||'')+' '+(e.getAttribute('data-placeholder')||'')).toLowerCase()}))
+                    .sort((a,b) => ((/message|chat|say something/.test(b.hint)?10:0) - (/message|chat|say something/.test(a.hint)?10:0)) || (b.e.getBoundingClientRect().width-a.e.getBoundingClientRect().width));
+                  const e=visible(exact)?exact:(wanted.length?wanted[0].e:null);
+                  if (!e) return 'NO_INPUT';
+                  e.focus();
+                  const text=__TEXT__;
+                  if (e.isContentEditable || e.getAttribute('contenteditable')==='true') {
+                    e.innerText=text;
+                  } else {
+                    const proto=e.tagName==='TEXTAREA'?HTMLTextAreaElement.prototype:HTMLInputElement.prototype;
+                    const setter=Object.getOwnPropertyDescriptor(proto,'value')?.set;
+                    if(setter) setter.call(e,text); else e.value=text;
+                  }
+                  e.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertText',data:text}));
+                  e.dispatchEvent(new Event('change',{bubbles:true}));
+                  return 'READY';
+                })()
+                """.Replace("__TEXT__", JsonSerializer.Serialize(message));
+            string status = await EvaluateAsync(ws, expression, token);
+            if (status != "READY") throw new InvalidOperationException("Could not find the Character.AI message box. Open a chat first.");
+            enterAttempted = true;
+            await SendCdpAsync(ws, "Input.dispatchKeyEvent", new { type = "keyDown", key = "Enter", code = "Enter", windowsVirtualKeyCode = 13 }, token);
+            await SendCdpAsync(ws, "Input.dispatchKeyEvent", new { type = "keyUp", key = "Enter", code = "Enter", windowsVirtualKeyCode = 13 }, token);
+            await Task.Delay(500, token);
+            string baseline = await EvaluateAsync(ws, "(() => document.querySelector('main')?.innerText || document.body.innerText || '')()", token);
+            return baseline;
+        }, retryOnDisconnect: true);
+    }
+
+    private async Task MonitorReplyAsync(string baseline)
+    {
+        try
+        {
+            await Task.Delay(700, _shutdown.Token);
+            await WithCdpAsync<bool>((ws, token) => WaitForReplyAndToggleVoiceAsync(ws, baseline, token));
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex) { Log("Background reply monitor: " + ex.Message); }
+        finally
+        {
+            _replyMonitoring = false;
+            _lastActivity = DateTime.UtcNow;
+        }
+    }
+
+    private async Task<bool> WaitForReplyAndToggleVoiceAsync(ClientWebSocket ws, string baseline, CancellationToken token)
+    {
+        // Character.AI layouts do not consistently expose a "Stop generating" button.
+        // Instead, wait for the chat transcript to change after the user's message,
+        // then wait until the transcript has remained stable before toggling Voice.
+        DateTime started = DateTime.UtcNow;
+        DateTime lastChange = DateTime.MinValue;
+        string previous = baseline;
+        bool sawReplyActivity = false;
+        // Voice is verified/enabled once immediately before submitting the user's message.
+        // Character.AI can temporarily change or hide the Voice control while generating,
+        // so repeatedly re-detecting it here creates false UNKNOWN errors every few seconds.
+        // Do not inspect or click the control during generation; leave it untouched.
+        while ((DateTime.UtcNow - started).TotalSeconds < 100)
+        {
+            token.ThrowIfCancellationRequested();
+            string current = await EvaluateAsync(ws, "(() => document.querySelector('main')?.innerText || document.body.innerText || '')()", token);
+            if (!string.Equals(current, previous, StringComparison.Ordinal))
+            {
+                previous = current;
+                lastChange = DateTime.UtcNow;
+                sawReplyActivity = true;
+            }
+            if (sawReplyActivity && (DateTime.UtcNow - lastChange).TotalSeconds >= 3.0)
+            {
+                await Task.Delay(500, token);
+                string confirmed = await EvaluateAsync(ws, "(() => document.querySelector('main')?.innerText || document.body.innerText || '')()", token);
+                if (string.Equals(confirmed, previous, StringComparison.Ordinal))
+                {
+                    const string toggleExpression = """
+                    (() => {
+                      const candidates=[...document.querySelectorAll('button,[role="button"]')]
+                        .filter(b=>{
+                          const r=b.getBoundingClientRect();
+                          if(!r.width||!r.height||b.disabled) return false;
+                          const label=[b.getAttribute('aria-label'),b.getAttribute('title'),b.getAttribute('aria-description'),b.getAttribute('data-testid'),b.getAttribute('data-state'),b.querySelector('svg')?.getAttribute('aria-label'),b.querySelector('svg title')?.textContent,b.innerText,b.textContent].filter(Boolean).join(' ').trim();
+                          if(/play.?voice|listen|replay|audio playback/i.test(label)) return false;
+                          return /voice/i.test(label);
+                        })
+                        .sort((a,b)=>{
+                          const label=x=>[x.getAttribute('aria-label'),x.getAttribute('title'),x.getAttribute('aria-description'),x.getAttribute('data-testid'),x.getAttribute('data-state'),x.querySelector('svg')?.getAttribute('aria-label'),x.querySelector('svg title')?.textContent,x.innerText,x.textContent].filter(Boolean).join(' ').trim();
+                          const score=x=>/toggle voice|voice mode|voice chat/i.test(label(x))?0:1;
+                          return score(a)-score(b);
+                        });
+                      if(!candidates.length) return 'NO_VOICE_TOGGLE';
+                      const b=candidates[0];
+                      const label=[b.getAttribute('aria-label'),b.getAttribute('title'),b.getAttribute('aria-description'),b.getAttribute('data-testid'),b.getAttribute('data-state'),b.querySelector('svg')?.getAttribute('aria-label'),b.querySelector('svg title')?.textContent,b.innerText,b.textContent].filter(Boolean).join(' ').trim();
+                      b.click();
+                      return label || 'Main Voice SVG toggle';
+                    })()
+                    """;
+                // The Voice control was confirmed ON before submission. Do not re-detect it
+                // after generation: Character.AI may leave transient/ambiguous UI attributes.
+                Log("Reply finished; left the main Voice control untouched.");
+                return true;
+                }
+            }
+            await Task.Delay(500, token);
+        }
+        Log("Timed out waiting for Character.AI chat activity to finish; Voice toggle was not clicked.");
+        return false;
+    }
+
+    private async Task<bool> IsCharacterIdleAsync()
+    {
+        if (await GetCaiTargetAsync() == null) return false;
+        return await WithCdpAsync<bool>(async (ws, token) =>
+        {
+            const string expression = """
+                (() => {
+                  const main=document.querySelector('main');
+                  if(!main) return 'BUSY';
+                  if(!window.__caiActivityObserver) {
+                    window.__caiLastChatMutation=Date.now();
+                    window.__caiActivityObserver=new MutationObserver(()=>{window.__caiLastChatMutation=Date.now();});
+                    window.__caiActivityObserver.observe(main,{subtree:true,childList:true,characterData:true,attributes:true});
+                  }
+                  return Date.now()-(window.__caiLastChatMutation||0)>2500?'IDLE':'BUSY';
+                })()
+                """;
+            return await EvaluateAsync(ws, expression, token) == "IDLE";
+        }, retryOnDisconnect: true);
+    }
+
+    private async Task<string> ToggleVoiceAsync()
+    {
+        await EnsureChromeAsync();
+        return await WithCdpAsync<string>(async (ws, token) =>
+        {
+            const string expression = """
+                (() => {
+                  const interactive='button,[role="button"],[role="switch"],[role="checkbox"],[tabindex]';
+                const roots=new Set();
+                for(const el of document.querySelectorAll(interactive+', [aria-label], [title], svg')){
+                const root=el.matches(interactive)?el:el.closest(interactive);
+                if(root) roots.add(root);
+                }
+                const buttons=[...roots]
+                    .filter(b=>{
+                      const r=b.getBoundingClientRect();
+                      if(!r.width||!r.height||b.disabled) return false;
+                      const svg=b.querySelector('svg'), path=svg?.querySelector('path')?.getAttribute('d')||'';
+                      const waveform=/^M8\s+4v16(?:\s|$)/.test(path.trim()) || /L2\.991\s+18\.018/.test(path);
+                      const label=[b.getAttribute('aria-label'),b.getAttribute('title'),b.getAttribute('aria-description'),b.getAttribute('data-testid'),b.getAttribute('data-state'),svg?.getAttribute('aria-label'),svg?.querySelector('title')?.textContent,b.innerText,b.textContent].filter(Boolean).join(' ').trim();
+                      return !/play.?voice|listen|replay|audio playback|voice message/i.test(label) && (/voice|microphone|mic/i.test(label)||waveform);
+                    })
+                    .map(b=>({b,label:[b.getAttribute('aria-label'),b.getAttribute('title'),b.getAttribute('aria-description'),b.getAttribute('data-testid'),b.getAttribute('data-state'),b.querySelector('svg')?.getAttribute('aria-label'),b.querySelector('svg title')?.textContent,b.innerText,b.textContent].filter(Boolean).join(' ').trim()}))
+                    .sort((a,b)=>a.label.length-b.label.length);
+                  if(!buttons.length) return 'NO_VOICE_BUTTON';
+                  buttons[0].b.click();
+                  return buttons[0].label || 'Main Voice SVG toggle';
+                })()
+                """;
+            string label = await EvaluateAsync(ws, expression, token);
+            if (label == "NO_VOICE_BUTTON")
+                throw new InvalidOperationException("Could not find the Character.AI voice toggle. Make sure a character chat is open.");
+            return label;
+        });
+    }
+
+    private async Task<string> EnsureVoiceOnAsync()
+    {
+        await EnsureChromeAsync();
+        return await WithCdpAsync<string>((ws, token) => EnsureVoiceOnAsync(ws, token), retryOnDisconnect: true);
+    }
+
+    private async Task<string> EnsureVoiceOnAsync(ClientWebSocket ws, CancellationToken token)
+    {
+        const string stateExpression = """
+            (() => {
+              const visible=e=>{const r=e.getBoundingClientRect();return r.width>0&&r.height>0&&!e.disabled;};
+              const attr=e=>['aria-label','title','aria-description','data-testid','data-state','data-checked','data-active','data-enabled'].map(k=>e.getAttribute(k)).filter(Boolean).join(' ');
+              // Locate the main Voice control by semantics OR its distinctive waveform SVG.
+              // This survives Character.AI changing/removing the aria-label.
+              const interactive='button,[role="button"],[role="switch"],[role="checkbox"],[tabindex]';
+              const roots=new Set();
+              for(const el of document.querySelectorAll(interactive+', [aria-label], [title], svg')){
+                const root=el.matches(interactive)?el:el.closest(interactive);
+                if(root) roots.add(root);
+              }
+              const candidates=[...roots].filter(b=>{
+                if(!visible(b)) return false;
+                const svg=b.querySelector('svg');
+                const path=svg?.querySelector('path')?.getAttribute('d')||'';
+                const waveform=/^M8\s+4v16(?:\s|$)/.test(path.trim()) || /L2\.991\s+18\.018/.test(path);
+                const label=[attr(b),svg?.getAttribute('aria-label'),svg?.querySelector('title')?.textContent,b.innerText,b.textContent].filter(Boolean).join(' ').trim();
+                return !/play.?voice|listen|replay|audio playback|voice message/i.test(label) && (/voice|microphone|mic/i.test(label)||waveform);
+              }).map(b=>{
+                const nodes=[b,b.parentElement,b.parentElement?.parentElement,b.parentElement?.parentElement?.parentElement].filter(Boolean);
+                const label=nodes.map(attr).concat([b.querySelector('svg')?.getAttribute('aria-label'),b.querySelector('svg title')?.textContent,b.innerText,b.textContent]).filter(Boolean).join(' ').trim();
+                const path=b.querySelector('svg path')?.getAttribute('d')||'';
+                const normalized=path.replace(/\s+/g,' ').trim();
+                let state='UNKNOWN',evidence='';
+                if(/L2\.991\s+18\.018/.test(normalized)){state='OFF';evidence='crossed-out waveform SVG path';}
+                else if(/^M8\s+4v16(?:\s|$)/.test(normalized)){state='ON';evidence='active waveform SVG path';}
+                for(const n of nodes){
+                  if(state!=='UNKNOWN') break;
+                  for(const key of ['aria-pressed','aria-checked','data-checked','data-active','data-enabled']){
+                    const v=n.getAttribute(key);
+                    if(v==='true'){state='ON';evidence=key+'=true';break;}
+                    if(v==='false'){state='OFF';evidence=key+'=false';break;}
+                  }
+                  if(state!=='UNKNOWN') break;
+                  const v=n.getAttribute('data-state');
+                  if(v&&['on','active','checked','selected','enabled','pressed'].includes(v.toLowerCase())){state='ON';evidence='data-state='+v;break;}
+                  if(v&&['off','inactive','unchecked','unselected','disabled','unpressed'].includes(v.toLowerCase())){state='OFF';evidence='data-state='+v;break;}
+                }
+                if(state==='UNKNOWN'){
+                  if(/turn voice off|disable voice|voice off|stop voice/i.test(label)){state='ON';evidence='action label';}
+                  else if(/turn voice on|enable voice|voice on|start voice/i.test(label)){state='OFF';evidence='action label';}
+                }
+                if(state==='UNKNOWN'){
+                  const classes=nodes.flatMap(n=>Array.from(n.classList||[])).map(x=>x.toLowerCase());
+                  if(classes.some(x=>['inactive','disabled','unchecked','unselected','unpressed','off'].includes(x))){state='OFF';evidence='state class';}
+                  else if(classes.some(x=>['active','enabled','checked','selected','pressed','on'].includes(x))){state='ON';evidence='state class';}
+                }
+                if(state==='UNKNOWN'){
+                  const svg=b.querySelector('svg');
+                  const colors=(svg?[svg,...svg.querySelectorAll('*')]:[]).flatMap(el=>{
+                    const cs=getComputedStyle(el);
+                    return [cs.color,cs.fill,cs.stroke].filter(v=>v&&v!=='none'&&v!=='transparent');
+                  });
+                  const rgb=colors.map(v=>v.match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i)).filter(Boolean).map(m=>m.slice(1,4).map(Number));
+                  if(rgb.some(([r,g,bl])=>bl>=120&&bl>r*1.18&&bl>g*1.03&&(bl-r)>=35)){state='ON';evidence='blue waveform icon computed color';}
+                }
+                const iconMatch=/^M8\s+4v16(?:\s|$)/.test(normalized)||/L2\.991\s+18\.018/.test(normalized);
+                return {b,label,state,evidence,iconMatch,score:(iconMatch?0:1)};
+              }).sort((a,b)=>a.score-b.score||a.label.length-b.label.length);
+              if(!candidates.length) return 'MISSING';
+              const c=candidates[0];
+              return c.state+'|'+c.evidence+'|'+c.label;
+            })()
+            """;
+        string detected = await EvaluateAsync(ws, stateExpression, token);
+        if (detected == "MISSING")
+            throw new InvalidOperationException("Could not find the main Character.AI Voice toggle.");
+        string[] stateParts = detected.Split('|', 3);
+        string state = stateParts[0];
+        string evidence = stateParts.Length > 1 ? stateParts[1] : "";
+        string foundLabel = stateParts.Length > 2 ? stateParts[2] : "";
+        Log("Voice state detection: " + state + " via " + evidence + " [" + foundLabel + "]");
+        if (state == "UNKNOWN")
+        {
+            string dumpPath = await DumpVoiceDiagnosticsAsync(ws, token, detected);
+            throw new InvalidOperationException("Found the Voice toggle, but its ON/OFF state is ambiguous. Full control dump saved to: " + dumpPath + ". Not clicking blindly.");
+        }
+        if (state == "OFF")
+        {
+            const string clickExpression = """
+                (() => {
+                  const interactive='button,[role="button"],[role="switch"],[role="checkbox"],[tabindex]';
+                  const roots=new Set();
+                  for(const el of document.querySelectorAll(interactive+', [aria-label], [title], svg')){
+                    const root=el.matches(interactive)?el:el.closest(interactive);
+                    if(root) roots.add(root);
+                  }
+                  const buttons=[...roots].filter(b=>{
+                    const r=b.getBoundingClientRect();
+                    if(!r.width||!r.height||b.disabled) return false;
+                    const svg=b.querySelector('svg'), path=svg?.querySelector('path')?.getAttribute('d')||'';
+                    const waveform=/^M8\s+4v16(?:\s|$)/.test(path.trim()) || /L2\.991\s+18\.018/.test(path);
+                    const label=[b.getAttribute('aria-label'),b.getAttribute('title'),b.getAttribute('aria-description'),b.getAttribute('data-testid'),b.getAttribute('data-state'),svg?.getAttribute('aria-label'),svg?.querySelector('title')?.textContent,b.innerText,b.textContent].filter(Boolean).join(' ').trim();
+                    return !/play.?voice|listen|replay|audio playback|voice message/i.test(label) && (/voice|microphone|mic/i.test(label)||waveform);
+                  }).sort((a,b)=>{
+                    const label=x=>[x.getAttribute('aria-label'),x.getAttribute('title'),x.getAttribute('aria-description'),x.getAttribute('data-testid'),x.getAttribute('data-state'),x.querySelector('svg')?.getAttribute('aria-label'),x.querySelector('svg title')?.textContent,x.innerText,x.textContent].filter(Boolean).join(' ').trim();
+                    return label(a).length-label(b).length;
+                  });
+                  if(!buttons.length) return 'MISSING';
+                  buttons[0].click();
+                  return 'CLICKED';
+                })()
+                """;
+            string clicked = await EvaluateAsync(ws, clickExpression, token);
+            if (clicked != "CLICKED") throw new InvalidOperationException("Could not turn Character.AI Voice ON.");
+            await Task.Delay(350, token);
+            detected = await EvaluateAsync(ws, stateExpression, token);
+            state = detected.Split('|', 2)[0];
+            if (state != "ON") throw new InvalidOperationException("Character.AI Voice did not confirm the ON state after clicking. Detected: " + detected);
+        }
+        return state;
+    }
+
+    private async Task<string> DumpVoiceDiagnosticsAsync(ClientWebSocket ws, CancellationToken token, string detection)
+    {
+        string expression = """
+            (() => {
+              const visible=e=>{const r=e.getBoundingClientRect();const s=getComputedStyle(e);return r.width>0&&r.height>0&&s.display!=='none'&&s.visibility!=='hidden';};
+              const attrs=e=>Object.fromEntries([...e.attributes].map(a=>[a.name,a.value]));
+              const style=e=>{const s=getComputedStyle(e);return {color:s.color,backgroundColor:s.backgroundColor,fill:s.fill,stroke:s.stroke,opacity:s.opacity,display:s.display,visibility:s.visibility,borderColor:s.borderColor,boxShadow:s.boxShadow};};
+              const rect=e=>{const r=e.getBoundingClientRect();return {x:r.x,y:r.y,width:r.width,height:r.height};};
+              const describe=e=>({tag:e.tagName,role:e.getAttribute('role'),text:(e.innerText||e.textContent||'').trim().slice(0,1200),attributes:attrs(e),style:style(e),rect:rect(e),outerHTML:(e.outerHTML||'').slice(0,12000),svg:e.querySelector?.('svg')?.outerHTML?.slice(0,12000)||null});
+              const controls=[...document.querySelectorAll('button,[role="button"],[role="switch"],[role="checkbox"],[aria-label],input,textarea,[tabindex]')].filter(visible).slice(0,700).map(e=>{
+                const parents=[];let p=e.parentElement;for(let i=0;p&&i<4;i++,p=p.parentElement)parents.push(describe(p));
+                return {...describe(e),parents};
+              });
+              const voiceMatches=controls.filter(c=>/voice|microphone|mic|toggle character/i.test([c.text,c.attributes?.['aria-label'],c.attributes?.title,c.attributes?.['data-testid'],c.outerHTML].filter(Boolean).join(' ')));
+              return JSON.stringify({capturedAt:new Date().toISOString(),url:location.href,title:document.title,readyState:document.readyState,viewport:{width:innerWidth,height:innerHeight},detection:__DETECTION__,bodyText:(document.body?.innerText||'').slice(0,30000),voiceMatches,visibleControls:controls});
+            })()
+            """.Replace("__DETECTION__", JsonSerializer.Serialize(detection));
+        string json;
+        try
+        {
+            json = await EvaluateAsync(ws, expression, token);
+            if (string.IsNullOrWhiteSpace(json) || json.StartsWith("__CDP_NO_VALUE__:", StringComparison.Ordinal))
+                throw new InvalidOperationException("Chrome returned no serializable page value: " + json);
+        }
+        catch (Exception ex)
+        {
+            // Preserve a useful diagnostic even when the large DOM snapshot itself fails.
+            try
+            {
+                string fallback = """
+                    (() => JSON.stringify({
+                      capturedAt:new Date().toISOString(),
+                      url:location.href,
+                      title:document.title,
+                      readyState:document.readyState,
+                      bodyText:(document.body?.innerText||'').slice(0,12000),
+                      controls:[...document.querySelectorAll('button,[role="button"],[role="switch"],[aria-label]')].slice(0,150).map(e=>({
+                        tag:e.tagName,
+                        text:(e.innerText||e.textContent||'').trim().slice(0,300),
+                        ariaLabel:e.getAttribute('aria-label'),
+                        title:e.getAttribute('title'),
+                        role:e.getAttribute('role'),
+                        html:(e.outerHTML||'').slice(0,2500)
+                      })),
+                      fullDumpError:__ERROR__
+                    }))()
+                    """.Replace("__ERROR__", JsonSerializer.Serialize(ex.ToString()));
+                json = await EvaluateAsync(ws, fallback, token);
+            }
+            catch (Exception fallbackEx)
+            {
+                json = JsonSerializer.Serialize(new { error = "Both full and fallback Chrome DOM dumps failed.", fullDumpError = ex.ToString(), fallbackDumpError = fallbackEx.ToString(), detection });
+            }
+        }
+        string folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "CAI-Diagnostics");
+        Directory.CreateDirectory(folder);
+        string path = Path.Combine(folder, "Voice-Control-Dump-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".json");
+        await File.WriteAllTextAsync(path, json, Encoding.UTF8, token);
+        Log("Full Character.AI control dump saved: " + path);
+        return path;
+    }
+
+    private async Task EnsureChromeAsync()
+    {
+        await _chromeLaunchLock.WaitAsync(_shutdown.Token);
+        try
+        {
+            if (await GetCaiTargetAsync() != null) return;
+            string? chromeExe = FindChromePath();
+            if (chromeExe == null) throw new InvalidOperationException("Google Chrome was not found.");
+            Directory.CreateDirectory(_profile);
+            string args = $"--remote-debugging-port={CdpPort} --remote-allow-origins=* " +
+                          "--disable-background-timer-throttling " +
+                          "--disable-renderer-backgrounding " +
+                          "--disable-backgrounding-occluded-windows " +
+                          "--disable-features=IntensiveWakeUpThrottling,CalculateNativeWinOcclusion,TabDiscarding " +
+                          $"--user-data-dir=\"{_profile}\" https://character.ai/";
+            Process.Start(new ProcessStartInfo(chromeExe, args) { UseShellExecute = false });
+            for (int i = 0; i < 40; i++)
+            {
+                await Task.Delay(500, _shutdown.Token);
+                if (await GetCaiTargetAsync() != null) { Log("Chrome/Character.AI connection restored."); return; }
+            }
+            throw new InvalidOperationException("Chrome was launched, but its Character.AI tab was not detected. Complete sign-in and open a character chat.");
+        }
+        finally { _chromeLaunchLock.Release(); }
+    }
+
+    private async Task<JsonElement?> GetCaiTargetAsync()
+    {
+        try
+        {
+            using var response = await _http.GetAsync($"http://127.0.0.1:{CdpPort}/json/list", _shutdown.Token);
+            if (!response.IsSuccessStatusCode) return null;
+            using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync(_shutdown.Token));
+            var candidates = new List<(JsonElement Target, bool Visible, bool Focused)>();
+            foreach (var item in json.RootElement.EnumerateArray())
+            {
+                if (!item.TryGetProperty("type", out var type) || type.GetString() != "page" ||
+                    !item.TryGetProperty("url", out var url) ||
+                    !(url.GetString() ?? "").Contains("character.ai", StringComparison.OrdinalIgnoreCase) ||
+                    !item.TryGetProperty("webSocketDebuggerUrl", out var wsProperty))
+                    continue;
+
+                bool visible = false, focused = false;
+                try
+                {
+                    using var ws = new ClientWebSocket();
+                    ws.Options.SetRequestHeader("Origin", "http://localhost");
+                    using var timeout = CancellationTokenSource.CreateLinkedTokenSource(_shutdown.Token);
+                    timeout.CancelAfter(TimeSpan.FromSeconds(3));
+                    await ws.ConnectAsync(new Uri(wsProperty.GetString()!), timeout.Token);
+                    using var result = await SendCdpAsync(ws, "Runtime.evaluate", new
+                    {
+                        expression = "JSON.stringify({visible:document.visibilityState==='visible',focused:document.hasFocus()})",
+                        returnByValue = true
+                    }, timeout.Token);
+                    string state = result.RootElement.GetProperty("result").GetProperty("result").GetProperty("value").GetString() ?? "{}";
+                    using var stateDoc = JsonDocument.Parse(state);
+                    visible = stateDoc.RootElement.GetProperty("visible").GetBoolean();
+                    focused = stateDoc.RootElement.GetProperty("focused").GetBoolean();
+                }
+                catch { }
+                candidates.Add((item.Clone(), visible, focused));
+            }
+
+            var focusedTabs = candidates.Where(x => x.Focused).ToList();
+            if (focusedTabs.Count == 1) return focusedTabs[0].Target;
+            var visibleTabs = candidates.Where(x => x.Visible).ToList();
+            if (visibleTabs.Count == 1) return visibleTabs[0].Target;
+            if (candidates.Count == 1) return candidates[0].Target;
+            if (candidates.Count > 1)
+                Log("Multiple Character.AI tabs found; focus the intended chat in the controller Chrome window. Refusing to guess.");
+        }
+        catch (Exception ex) { Log("Character.AI tab selection: " + ex.Message); }
+        return null;
+    }
+
+    private async Task<T> WithCdpAsync<T>(Func<ClientWebSocket, CancellationToken, Task<T>> action, bool retryOnDisconnect = false)
+    {
+        int attempts = retryOnDisconnect ? 2 : 1;
+        for (int attempt = 1; ; attempt++)
+        {
+            try
+            {
+                await EnsureChromeAsync();
+                var target = await GetCaiTargetAsync() ?? throw new IOException("Character.AI tab is temporarily unavailable.");
+                string wsUrl = target.GetProperty("webSocketDebuggerUrl").GetString()!;
+                using var ws = new ClientWebSocket();
+                ws.Options.SetRequestHeader("Origin", "http://localhost");
+                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(_shutdown.Token);
+                timeout.CancelAfter(TimeSpan.FromSeconds(120));
+                await ws.ConnectAsync(new Uri(wsUrl), timeout.Token);
+                if (attempt > 1) Log("Chrome DevTools connection re-established; retrying the interrupted operation.");
+                return await action(ws, timeout.Token);
+            }
+            catch (Exception ex) when (attempt < attempts && !_shutdown.IsCancellationRequested && IsCdpTransportFailure(ex))
+            {
+                Log("Chrome connection lost (" + ex.Message + "). Reconnecting and retrying once...");
+                await Task.Delay(750, _shutdown.Token);
+            }
+        }
+    }
+
+    private static bool IsCdpTransportFailure(Exception ex)
+    {
+        if (ex is WebSocketException || ex is IOException || ex is HttpRequestException) return true;
+        if (ex is OperationCanceledException) return true;
+        return ex.InnerException != null && IsCdpTransportFailure(ex.InnerException);
+    }
+
+    private static int _cdpId;
+    private static async Task<JsonDocument> SendCdpAsync(ClientWebSocket ws, string method, object parameters, CancellationToken token)
+    {
+        int id = Interlocked.Increment(ref _cdpId);
+        byte[] data = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new { id, method, @params = parameters }));
+        await ws.SendAsync(data, WebSocketMessageType.Text, true, token);
+        var buffer = new byte[65536];
+        using var stream = new MemoryStream();
+        while (true)
+        {
+            var part = await ws.ReceiveAsync(buffer, token);
+            if (part.MessageType == WebSocketMessageType.Close) throw new IOException("Chrome DevTools connection closed.");
+            stream.Write(buffer, 0, part.Count);
+            if (!part.EndOfMessage) continue;
+            using var message = JsonDocument.Parse(stream.ToArray());
+            stream.SetLength(0);
+            if (message.RootElement.TryGetProperty("id", out var responseId) && responseId.GetInt32() == id)
+            {
+                if (message.RootElement.TryGetProperty("error", out var error))
+                    throw new InvalidOperationException(error.ToString());
+                return JsonDocument.Parse(message.RootElement.GetRawText());
+            }
+        }
+    }
+
+    private static async Task<string> EvaluateAsync(ClientWebSocket ws, string expression, CancellationToken token)
+    {
+        using var result = await SendCdpAsync(ws, "Runtime.evaluate", new { expression, returnByValue = true, awaitPromise = true }, token);
+        if (!result.RootElement.TryGetProperty("result", out var outer))
+            throw new InvalidOperationException("Chrome DevTools Runtime.evaluate returned no result object: " + result.RootElement.GetRawText());
+        if (outer.TryGetProperty("exceptionDetails", out var exception))
+        {
+            string detail = exception.TryGetProperty("exception", out var remote) &&
+                            remote.TryGetProperty("description", out var description)
+                ? description.GetString() ?? exception.ToString()
+                : exception.ToString();
+            throw new InvalidOperationException("Character.AI page JavaScript evaluation failed: " + detail);
+        }
+        if (!outer.TryGetProperty("result", out var value))
+            throw new InvalidOperationException("Chrome DevTools returned no evaluated value: " + outer.GetRawText());
+        if (!value.TryGetProperty("value", out var text))
+            return "__CDP_NO_VALUE__:" + value.GetRawText();
+        return text.ValueKind == JsonValueKind.String ? text.GetString() ?? "" : text.ToString();
+    }
+
+    private static string? FindChromePath()
+    {
+        string[] paths =
+        {
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Google", "Chrome", "Application", "chrome.exe"),
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), "Google", "Chrome", "Application", "chrome.exe"),
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Google", "Chrome", "Application", "chrome.exe")
+        };
+        return paths.FirstOrDefault(File.Exists);
+    }
 }
