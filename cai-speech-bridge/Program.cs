@@ -395,6 +395,24 @@ internal sealed class ControllerForm : Form
                 })()
                 """;
             string label = await EvaluateAsync(ws, expression, token);
+            if (label.StartsWith("CLICKED_", StringComparison.Ordinal))
+            {
+                string beforeState = label.Substring("CLICKED_".Length);
+                await Task.Delay(300, token);
+                string afterState = await EvaluateAsync(ws, """
+                    (() => {
+                      const b=document.querySelector('button[aria-label="Toggle Character Voice"]');
+                      const p=b?.querySelector('svg path')?.getAttribute('d')?.replace(/\s+/g,' ').trim()||'';
+                      if(/^M8\s+4v16(?:\s|$)/.test(p)) return 'ON';
+                      if(/L2\.991\s+18\.018/.test(p)) return 'OFF';
+                      return 'UNKNOWN';
+                    })()
+                    """, token);
+                string expected = beforeState == "ON" ? "OFF" : "ON";
+                if (afterState != expected)
+                    throw new InvalidOperationException("Clicked the main Voice toggle, but the SVG did not confirm the expected " + expected + " state. Detected: " + afterState);
+                label = "Voice " + afterState + " (verified by SVG)";
+            }
             if (label == "NO_VOICE_BUTTON")
             {
                 string dumpPath = await DumpVoiceDiagnosticsAsync(ws, token, "MISSING: ToggleVoiceAsync found no matching voice control");
