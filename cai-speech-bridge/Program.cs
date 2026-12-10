@@ -396,7 +396,10 @@ internal sealed class ControllerForm : Form
                 """;
             string label = await EvaluateAsync(ws, expression, token);
             if (label == "NO_VOICE_BUTTON")
-                throw new InvalidOperationException("Could not find the Character.AI voice toggle. Make sure a character chat is open.");
+            {
+                string dumpPath = await DumpVoiceDiagnosticsAsync(ws, token, "MISSING: ToggleVoiceAsync found no matching voice control");
+                throw new InvalidOperationException("Could not find the Character.AI voice toggle. Full page/control dump saved to: " + dumpPath + ". Make sure a character chat is open.");
+            }
             return label;
         });
     }
@@ -476,7 +479,10 @@ internal sealed class ControllerForm : Form
             """;
         string detected = await EvaluateAsync(ws, stateExpression, token);
         if (detected == "MISSING")
-            throw new InvalidOperationException("Could not find the main Character.AI Voice toggle.");
+        {
+            string dumpPath = await DumpVoiceDiagnosticsAsync(ws, token, "MISSING: EnsureVoiceOnAsync found no matching voice control");
+            throw new InvalidOperationException("Could not find the main Character.AI Voice toggle. Full page/control dump saved to: " + dumpPath + ".");
+        }
         string[] stateParts = detected.Split('|', 3);
         string state = stateParts[0];
         string evidence = stateParts.Length > 1 ? stateParts[1] : "";
