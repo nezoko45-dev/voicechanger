@@ -374,6 +374,8 @@ internal sealed class ControllerForm : Form
                 (() => {
                   const interactive='button,[role="button"],[role="switch"],[role="checkbox"],[tabindex]';
                 const roots=new Set();
+                const exact=document.querySelector('button[aria-label="Toggle Character Voice"]');
+                if(exact) roots.add(exact);
                 for(const el of document.querySelectorAll(interactive+', [aria-label], [title], svg')){
                 const root=el.matches(interactive)?el:el.closest(interactive);
                 if(root) roots.add(root);
@@ -385,7 +387,7 @@ internal sealed class ControllerForm : Form
                       const svg=b.querySelector('svg'), path=svg?.querySelector('path')?.getAttribute('d')||'';
                       const waveform=/^M8\s+4v16(?:\s|$)/.test(path.trim()) || /L2\.991\s+18\.018/.test(path);
                       const label=[b.getAttribute('aria-label'),b.getAttribute('title'),b.getAttribute('aria-description'),b.getAttribute('data-testid'),b.getAttribute('data-state'),svg?.getAttribute('aria-label'),svg?.querySelector('title')?.textContent,b.innerText,b.textContent].filter(Boolean).join(' ').trim();
-                      return !/play.?voice|listen|replay|audio playback|voice message/i.test(label) && (/voice|microphone|mic/i.test(label)||waveform);
+                      return b.getAttribute('aria-label')==='Toggle Character Voice' || (!/play.?voice|listen|replay|audio playback|voice message/i.test(label) && (/voice|microphone|mic/i.test(label)||waveform));
                     })
                     .map(b=>({b,label:[b.getAttribute('aria-label'),b.getAttribute('title'),b.getAttribute('aria-description'),b.getAttribute('data-testid'),b.getAttribute('data-state'),b.querySelector('svg')?.getAttribute('aria-label'),b.querySelector('svg title')?.textContent,b.innerText,b.textContent].filter(Boolean).join(' ').trim()}))
                     .sort((a,b)=>a.label.length-b.label.length);
@@ -420,6 +422,8 @@ internal sealed class ControllerForm : Form
               // This survives Character.AI changing/removing the aria-label.
               const interactive='button,[role="button"],[role="switch"],[role="checkbox"],[tabindex]';
               const roots=new Set();
+              const exact=document.querySelector('button[aria-label="Toggle Character Voice"]');
+              if(exact) roots.add(exact);
               for(const el of document.querySelectorAll(interactive+', [aria-label], [title], svg')){
                 const root=el.matches(interactive)?el:el.closest(interactive);
                 if(root) roots.add(root);
@@ -430,7 +434,7 @@ internal sealed class ControllerForm : Form
                 const path=svg?.querySelector('path')?.getAttribute('d')||'';
                 const waveform=/^M8\s+4v16(?:\s|$)/.test(path.trim()) || /L2\.991\s+18\.018/.test(path);
                 const label=[attr(b),svg?.getAttribute('aria-label'),svg?.querySelector('title')?.textContent,b.innerText,b.textContent].filter(Boolean).join(' ').trim();
-                return !/play.?voice|listen|replay|audio playback|voice message/i.test(label) && (/voice|microphone|mic/i.test(label)||waveform);
+                return b.getAttribute('aria-label')==='Toggle Character Voice' || (!/play.?voice|listen|replay|audio playback|voice message/i.test(label) && (/voice|microphone|mic/i.test(label)||waveform));
               }).map(b=>{
                 const nodes=[b,b.parentElement,b.parentElement?.parentElement,b.parentElement?.parentElement?.parentElement].filter(Boolean);
                 const label=nodes.map(attr).concat([b.querySelector('svg')?.getAttribute('aria-label'),b.querySelector('svg title')?.textContent,b.innerText,b.textContent]).filter(Boolean).join(' ').trim();
@@ -470,7 +474,8 @@ internal sealed class ControllerForm : Form
                   if(rgb.some(([r,g,bl])=>bl>=120&&bl>r*1.18&&bl>g*1.03&&(bl-r)>=35)){state='ON';evidence='blue waveform icon computed color';}
                 }
                 const iconMatch=/^M8\s+4v16(?:\s|$)/.test(normalized)||/L2\.991\s+18\.018/.test(normalized);
-                return {b,label,state,evidence,iconMatch,score:(iconMatch?0:1)};
+                const exact=b.getAttribute('aria-label')==='Toggle Character Voice';
+                return {b,label,state,evidence,iconMatch,score:(exact?-1:(iconMatch?0:1))};
               }).sort((a,b)=>a.score-b.score||a.label.length-b.label.length);
               if(!candidates.length) return 'MISSING';
               const c=candidates[0];
@@ -499,6 +504,8 @@ internal sealed class ControllerForm : Form
                 (() => {
                   const interactive='button,[role="button"],[role="switch"],[role="checkbox"],[tabindex]';
                   const roots=new Set();
+                  const exact=document.querySelector('button[aria-label="Toggle Character Voice"]');
+                  if(exact) roots.add(exact);
                   for(const el of document.querySelectorAll(interactive+', [aria-label], [title], svg')){
                     const root=el.matches(interactive)?el:el.closest(interactive);
                     if(root) roots.add(root);
