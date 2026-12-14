@@ -375,10 +375,10 @@ internal sealed class ControllerForm : Form
                   const interactive='button,[role="button"]';
                   const visible=b=>{const r=b.getBoundingClientRect();return r.width>0&&r.height>0&&!b.disabled;};
                   const label=b=>[b.getAttribute('aria-label'),b.getAttribute('title'),b.getAttribute('aria-description'),b.getAttribute('data-testid'),b.innerText,b.textContent].filter(Boolean).join(' ').trim();
-                  const pathData=b=>[...b.querySelectorAll('svg path')].map(p=>(p.getAttribute('d')||'').replace(/\\s+/g,' ').trim()).join(' ');
+                  const pathData=b=>[...b.querySelectorAll('svg path')].map(p=>(p.getAttribute('d')||'').replace(/\s+/g,' ').trim()).join(' ');
                   const isWaveform=b=>{
                     const p=pathData(b);
-                    return /M8\\s*4v16/i.test(p) && /M4\\s*10v4/i.test(p) && /m8\\s*-6v8/i.test(p) && /m4\\s*-10v12/i.test(p);
+                    return /M8\s*4v16/i.test(p) && /M4\s*10v4/i.test(p) && /m8\s*-6v8/i.test(p) && /m4\s*-10v12/i.test(p);
                   };
                   const isPlayback=b=>/play.?voice|listen|replay|audio playback|voice message/i.test(label(b));
                   const exact=document.querySelector('button[aria-label="Toggle Character Voice"],[role="button"][aria-label="Toggle Character Voice"]');
@@ -416,10 +416,10 @@ internal sealed class ControllerForm : Form
               const interactive='button,[role="button"]';
               const visible=b=>{const r=b.getBoundingClientRect();return r.width>0&&r.height>0&&!b.disabled;};
               const label=b=>[b.getAttribute('aria-label'),b.getAttribute('title'),b.getAttribute('aria-description'),b.getAttribute('data-testid'),b.innerText,b.textContent].filter(Boolean).join(' ').trim();
-              const pathData=b=>[...b.querySelectorAll('svg path')].map(p=>(p.getAttribute('d')||'').replace(/\\s+/g,' ').trim()).join(' ');
+              const pathData=b=>[...b.querySelectorAll('svg path')].map(p=>(p.getAttribute('d')||'').replace(/\s+/g,' ').trim()).join(' ');
               const isWaveform=b=>{
                 const p=pathData(b);
-                return /M8\\s*4v16/i.test(p) && /M4\\s*10v4/i.test(p) && /m8\\s*-6v8/i.test(p) && /m4\\s*-10v12/i.test(p);
+                return /M8\s*4v16/i.test(p) && /M4\s*10v4/i.test(p) && /m8\s*-6v8/i.test(p) && /m4\s*-10v12/i.test(p);
               };
               const isPlayback=b=>/play.?voice|listen|replay|audio playback|voice message/i.test(label(b));
               const exact=document.querySelector('button[aria-label="Toggle Character Voice"],[role="button"][aria-label="Toggle Character Voice"]');
@@ -429,8 +429,8 @@ internal sealed class ControllerForm : Form
               if(candidates.length>1) return 'AMBIGUOUS||'+candidates.length+' waveform controls';
               const b=candidates[0],p=pathData(b);
               let state='UNKNOWN',evidence='';
-              if(/L2\\.991\\s+18\\.018/i.test(p)){state='OFF';evidence='crossed-out waveform SVG';}
-              else if(/M8\\s*4v16/i.test(p)){state='ON';evidence='waveform SVG path';}
+              if(/L2\.991\s+18\.018/i.test(p)){state='OFF';evidence='crossed-out waveform SVG';}
+              else if(/M8\s*4v16/i.test(p)){state='ON';evidence='waveform SVG path';}
               const nodes=[b,b.parentElement,b.parentElement?.parentElement].filter(Boolean);
               for(const n of nodes){
                 if(state!=='UNKNOWN') break;
@@ -449,7 +449,7 @@ internal sealed class ControllerForm : Form
                 const colors=(svg?[svg,...svg.querySelectorAll('*')]:[]).flatMap(el=>{
                   const s=getComputedStyle(el);return [s.color,s.fill,s.stroke].filter(v=>v&&v!=='none'&&v!=='transparent');
                 });
-                const rgb=colors.map(v=>v.match(/rgba?\\(\\s*(\\d+)\\s*,\\s*(\\d+)\\s*,\\s*(\\d+)/i)).filter(Boolean).map(m=>m.slice(1,4).map(Number));
+                const rgb=colors.map(v=>v.match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i)).filter(Boolean).map(m=>m.slice(1,4).map(Number));
                 if(rgb.some(([r,g,bl])=>bl>=120&&bl>r*1.18&&bl>g*1.03&&(bl-r)>=35)){state='ON';evidence='blue waveform icon';}
               }
               return state+'|'+evidence+'|'+label(b);
@@ -477,15 +477,15 @@ internal sealed class ControllerForm : Form
                 (() => {
                   const visible=b=>{const r=b.getBoundingClientRect();return r.width>0&&r.height>0&&!b.disabled;};
                   const label=b=>[b.getAttribute('aria-label'),b.getAttribute('title'),b.getAttribute('aria-description'),b.innerText,b.textContent].filter(Boolean).join(' ').trim();
-                  const pathData=b=>[...b.querySelectorAll('svg path')].map(p=>(p.getAttribute('d')||'').replace(/\\s+/g,' ').trim()).join(' ');
-                  const isWaveform=b=>{const p=pathData(b);return /M8\\s*4v16/i.test(p)&&/M4\\s*10v4/i.test(p)&&/m8\\s*-6v8/i.test(p)&&/m4\\s*-10v12/i.test(p);};
+                  const pathData=b=>[...b.querySelectorAll('svg path')].map(p=>(p.getAttribute('d')||'').replace(/\s+/g,' ').trim()).join(' ');
+                  const isWaveform=b=>{const p=pathData(b);return /M8\s*4v16/i.test(p)&&/M4\s*10v4/i.test(p)&&/m8\s*-6v8/i.test(p)&&/m4\s*-10v12/i.test(p);};
                   const exact=document.querySelector('button[aria-label="Toggle Character Voice"],[role="button"][aria-label="Toggle Character Voice"]');
                   const matches=exact&&visible(exact)?[exact]:[...document.querySelectorAll('button,[role="button"]')].filter(b=>visible(b)&&isWaveform(b)&&!/play.?voice|listen|replay|audio playback|voice message/i.test(label(b)));
                   if(matches.length!==1) return matches.length?'AMBIGUOUS:'+matches.length:'MISSING';
                   matches[0].click();return 'CLICKED';
                 })()
                 """;
-            const string clicked = await EvaluateAsync(ws, clickExpression, token);
+            string clicked = await EvaluateAsync(ws, clickExpression, token);
             if (clicked != "CLICKED") throw new InvalidOperationException("Could not safely enable the global waveform toggle: " + clicked);
             await Task.Delay(400, token);
             detected = await EvaluateAsync(ws, stateExpression, token);
