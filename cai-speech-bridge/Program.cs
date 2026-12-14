@@ -381,8 +381,9 @@ internal sealed class ControllerForm : Form
                     return /M8\s*4v16/i.test(p) && /M4\s*10v4/i.test(p) && /m8\s*-6v8/i.test(p) && /m4\s*-10v12/i.test(p);
                   };
                   const isPlayback=b=>/play.?voice|listen|replay|audio playback|voice message/i.test(label(b));
-                  const exact=document.querySelector('button[aria-label="Toggle Character Voice"],[role="button"][aria-label="Toggle Character Voice"]');
-                  let target=exact&&visible(exact)&&!isPlayback(exact)?exact:null;
+                  const exactMatches=[...document.querySelectorAll(interactive)].filter(b=>visible(b)&&!isPlayback(b)&&(b.getAttribute('aria-label')||'').trim().toLowerCase()==='toggle character voice');
+                  if(exactMatches.length>1) return 'AMBIGUOUS_EXACT_VOICE_TOGGLES:'+exactMatches.length;
+                  let target=exactMatches.length===1?exactMatches[0]:null;
                   if(!target){
                     const matches=[...document.querySelectorAll(interactive)].filter(b=>visible(b)&&!isPlayback(b)&&isWaveform(b));
                     if(matches.length===1) target=matches[0];
@@ -422,8 +423,9 @@ internal sealed class ControllerForm : Form
                 return /M8\s*4v16/i.test(p) && /M4\s*10v4/i.test(p) && /m8\s*-6v8/i.test(p) && /m4\s*-10v12/i.test(p);
               };
               const isPlayback=b=>/play.?voice|listen|replay|audio playback|voice message/i.test(label(b));
-              const exact=document.querySelector('button[aria-label="Toggle Character Voice"],[role="button"][aria-label="Toggle Character Voice"]');
-              let candidates=exact&&visible(exact)&&!isPlayback(exact)?[exact]:
+              const exactMatches=[...document.querySelectorAll(interactive)].filter(b=>visible(b)&&!isPlayback(b)&&(b.getAttribute('aria-label')||'').trim().toLowerCase()==='toggle character voice');
+              if(exactMatches.length>1) return 'AMBIGUOUS||'+exactMatches.length+' exact global Voice toggles';
+              let candidates=exactMatches.length===1?exactMatches:
                 [...document.querySelectorAll(interactive)].filter(b=>visible(b)&&!isPlayback(b)&&isWaveform(b));
               if(candidates.length===0) return 'MISSING||';
               if(candidates.length>1) return 'AMBIGUOUS||'+candidates.length+' waveform controls';
@@ -479,8 +481,9 @@ internal sealed class ControllerForm : Form
                   const label=b=>[b.getAttribute('aria-label'),b.getAttribute('title'),b.getAttribute('aria-description'),b.innerText,b.textContent].filter(Boolean).join(' ').trim();
                   const pathData=b=>[...b.querySelectorAll('svg path')].map(p=>(p.getAttribute('d')||'').replace(/\s+/g,' ').trim()).join(' ');
                   const isWaveform=b=>{const p=pathData(b);return /M8\s*4v16/i.test(p)&&/M4\s*10v4/i.test(p)&&/m8\s*-6v8/i.test(p)&&/m4\s*-10v12/i.test(p);};
-                  const exact=document.querySelector('button[aria-label="Toggle Character Voice"],[role="button"][aria-label="Toggle Character Voice"]');
-                  const matches=exact&&visible(exact)?[exact]:[...document.querySelectorAll('button,[role="button"]')].filter(b=>visible(b)&&isWaveform(b)&&!/play.?voice|listen|replay|audio playback|voice message/i.test(label(b)));
+                  const exactMatches=[...document.querySelectorAll('button,[role="button"]')].filter(b=>visible(b)&&! /play.?voice|listen|replay|audio playback|voice message/i.test(label(b))&&(b.getAttribute('aria-label')||'').trim().toLowerCase()==='toggle character voice');
+                  if(exactMatches.length>1) return 'AMBIGUOUS:'+exactMatches.length;
+                  const matches=exactMatches.length===1?exactMatches:[...document.querySelectorAll('button,[role="button"]')].filter(b=>visible(b)&&isWaveform(b)&&!/play.?voice|listen|replay|audio playback|voice message/i.test(label(b)));
                   if(matches.length!==1) return matches.length?'AMBIGUOUS:'+matches.length:'MISSING';
                   matches[0].click();return 'CLICKED';
                 })()
