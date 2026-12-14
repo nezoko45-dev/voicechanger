@@ -372,18 +372,34 @@ internal sealed class ControllerForm : Form
         {
             const string expression = """
                 (() => {
-                  const b=document.querySelector('button[aria-label="Toggle Character Voice"]');
-                  if(!b) return 'NO_EXACT_GLOBAL_VOICE_TOGGLE';
-                  const r=b.getBoundingClientRect();
-                  if(!r.width||!r.height||b.disabled) return 'GLOBAL_VOICE_TOGGLE_NOT_INTERACTABLE';
-                  b.click();
-                  return 'Toggle Character Voice';
+                  const interactive='button,[role="button"]';
+                  const visible=b=>{const r=b.getBoundingClientRect();return r.width>0&&r.height>0&&!b.disabled;};
+                  const label=b=>[b.getAttribute('aria-label'),b.getAttribute('title'),b.getAttribute('aria-description'),b.getAttribute('data-testid'),b.innerText,b.textContent].filter(Boolean).join(' ').trim();
+                  const pathData=b=>[...b.querySelectorAll('svg path')].map(p=>(p.getAttribute('d')||'').replace(/\\s+/g,' ').trim()).join(' ');
+                  const isWaveform=b=>{
+                    const p=pathData(b);
+                    return /M8\\s*4v16/i.test(p) && /M4\\s*10v4/i.test(p) && /m8\\s*-6v8/i.test(p) && /m4\\s*-10v12/i.test(p);
+                  };
+                  const isPlayback=b=>/play.?voice|listen|replay|audio playback|voice message/i.test(label(b));
+                  const exact=document.querySelector('button[aria-label="Toggle Character Voice"],[role="button"][aria-label="Toggle Character Voice"]');
+                  let target=exact&&visible(exact)&&!isPlayback(exact)?exact:null;
+                  if(!target){
+                    const matches=[...document.querySelectorAll(interactive)].filter(b=>visible(b)&&!isPlayback(b)&&isWaveform(b));
+                    if(matches.length===1) target=matches[0];
+                    else if(matches.length>1) return 'AMBIGUOUS_WAVEFORM_CONTROLS:'+matches.length;
+                  }
+                  if(!target) return 'WAVEFORM_TOGGLE_NOT_FOUND';
+                  target.click();
+                  return 'CLICKED_GLOBAL_WAVEFORM:'+label(target);
                 })()
                 """;
-            string label = await EvaluateAsync(ws, expression, token);
-            if (label != "Toggle Character Voice")
-                throw new InvalidOperationException("Safe global voice toggle unavailable: " + label + ". Refusing generic voice controls.");
-            return label;
+            string result = await EvaluateAsync(ws, expression, token);
+            if (!result.StartsWith("CLICKED_GLOBAL_WAVEFORM:", StringComparison.Ordinal))
+            {
+                string dumpPath = await DumpVoiceDiagnosticsAsync(ws, token, result);
+                throw new InvalidOperationException("Could not safely identify the global Character.AI waveform toggle: " + result + ". Diagnostics: " + dumpPath);
+            }
+            return result;
         });
     }
 
@@ -397,60 +413,84 @@ internal sealed class ControllerForm : Form
     {
         const string stateExpression = """
             (() => {
-              const b=document.querySelector('button[aria-label="Toggle Character Voice"]');
-              if(!b) return 'MISSING||';
-              const r=b.getBoundingClientRect();
-              if(!r.width||!r.height||b.disabled) return 'MISSING||global toggle not interactable';
-              const path=b.querySelector('svg path')?.getAttribute('d')||'';
-              const p=path.replace(/\s+/g,' ').trim();
-              // The exact waveform path observed in the diagnostic dump is the ON state.
-              if(/^M8\s+4v16(?:M|\s|$)/.test(p)) return 'ON|active waveform SVG|Toggle Character Voice';
-              if(/L2\.991\s+18\.018/.test(p)) return 'OFF|crossed-out waveform SVG|Toggle Character Voice';
-              const svg=b.querySelector('svg');
-              if(svg?.classList.contains('text-voice-blue')) return 'ON|text-voice-blue SVG class|Toggle Character Voice';
-              for(const key of ['aria-pressed','aria-checked','data-checked','data-active','data-enabled']){
-                const v=b.getAttribute(key);
-                if(v==='true') return 'ON|'+key+'=true|Toggle Character Voice';
-                if(v==='false') return 'OFF|'+key+'=false|Toggle Character Voice';
+              const interactive='button,[role="button"]';
+              const visible=b=>{const r=b.getBoundingClientRect();return r.width>0&&r.height>0&&!b.disabled;};
+              const label=b=>[b.getAttribute('aria-label'),b.getAttribute('title'),b.getAttribute('aria-description'),b.getAttribute('data-testid'),b.innerText,b.textContent].filter(Boolean).join(' ').trim();
+              const pathData=b=>[...b.querySelectorAll('svg path')].map(p=>(p.getAttribute('d')||'').replace(/\\s+/g,' ').trim()).join(' ');
+              const isWaveform=b=>{
+                const p=pathData(b);
+                return /M8\\s*4v16/i.test(p) && /M4\\s*10v4/i.test(p) && /m8\\s*-6v8/i.test(p) && /m4\\s*-10v12/i.test(p);
+              };
+              const isPlayback=b=>/play.?voice|listen|replay|audio playback|voice message/i.test(label(b));
+              const exact=document.querySelector('button[aria-label="Toggle Character Voice"],[role="button"][aria-label="Toggle Character Voice"]');
+              let candidates=exact&&visible(exact)&&!isPlayback(exact)?[exact]:
+                [...document.querySelectorAll(interactive)].filter(b=>visible(b)&&!isPlayback(b)&&isWaveform(b));
+              if(candidates.length===0) return 'MISSING||';
+              if(candidates.length>1) return 'AMBIGUOUS||'+candidates.length+' waveform controls';
+              const b=candidates[0],p=pathData(b);
+              let state='UNKNOWN',evidence='';
+              if(/L2\\.991\\s+18\\.018/i.test(p)){state='OFF';evidence='crossed-out waveform SVG';}
+              else if(/M8\\s*4v16/i.test(p)){state='ON';evidence='waveform SVG path';}
+              const nodes=[b,b.parentElement,b.parentElement?.parentElement].filter(Boolean);
+              for(const n of nodes){
+                if(state!=='UNKNOWN') break;
+                for(const key of ['aria-pressed','aria-checked','data-checked','data-active','data-enabled']){
+                  const v=n.getAttribute(key);
+                  if(v==='true'){state='ON';evidence=key+'=true';break;}
+                  if(v==='false'){state='OFF';evidence=key+'=false';break;}
+                }
+                if(state!=='UNKNOWN') break;
+                const v=n.getAttribute('data-state')||'';
+                if(['on','active','checked','selected','enabled','pressed'].includes(v.toLowerCase())){state='ON';evidence='data-state='+v;break;}
+                if(['off','inactive','unchecked','unselected','disabled','unpressed'].includes(v.toLowerCase())){state='OFF';evidence='data-state='+v;break;}
               }
-              const state=b.getAttribute('data-state')||'';
-              if(['on','active','checked','selected','enabled','pressed'].includes(state.toLowerCase())) return 'ON|data-state='+state+'|Toggle Character Voice';
-              if(['off','inactive','unchecked','unselected','disabled','unpressed'].includes(state.toLowerCase())) return 'OFF|data-state='+state+'|Toggle Character Voice';
-              return 'UNKNOWN||Toggle Character Voice';
+              if(state==='UNKNOWN'){
+                const svg=b.querySelector('svg');
+                const colors=(svg?[svg,...svg.querySelectorAll('*')]:[]).flatMap(el=>{
+                  const s=getComputedStyle(el);return [s.color,s.fill,s.stroke].filter(v=>v&&v!=='none'&&v!=='transparent');
+                });
+                const rgb=colors.map(v=>v.match(/rgba?\\(\\s*(\\d+)\\s*,\\s*(\\d+)\\s*,\\s*(\\d+)/i)).filter(Boolean).map(m=>m.slice(1,4).map(Number));
+                if(rgb.some(([r,g,bl])=>bl>=120&&bl>r*1.18&&bl>g*1.03&&(bl-r)>=35)){state='ON';evidence='blue waveform icon';}
+              }
+              return state+'|'+evidence+'|'+label(b);
             })()
             """;
         string detected = await EvaluateAsync(ws, stateExpression, token);
-        if (detected == "MISSING")
-            throw new InvalidOperationException("Could not find the main Character.AI Voice toggle.");
-        string[] stateParts = detected.Split('|', 3);
-        string state = stateParts[0];
-        string evidence = stateParts.Length > 1 ? stateParts[1] : "";
-        string foundLabel = stateParts.Length > 2 ? stateParts[2] : "";
+        string[] parts = detected.Split('|', 3);
+        string state = parts[0];
+        string evidence = parts.Length > 1 ? parts[1] : "";
+        string foundLabel = parts.Length > 2 ? parts[2] : "";
         Log("Voice state detection: " + state + " via " + evidence + " [" + foundLabel + "]");
+        if (state == "MISSING" || state == "AMBIGUOUS")
+        {
+            string dumpPath = await DumpVoiceDiagnosticsAsync(ws, token, detected);
+            throw new InvalidOperationException("Could not uniquely identify the global Character.AI waveform toggle: " + detected + ". Diagnostics: " + dumpPath);
+        }
         if (state == "UNKNOWN")
         {
             string dumpPath = await DumpVoiceDiagnosticsAsync(ws, token, detected);
-            throw new InvalidOperationException("Found the Voice toggle, but its ON/OFF state is ambiguous. Full control dump saved to: " + dumpPath + ". Not clicking blindly.");
+            throw new InvalidOperationException("Found the global waveform control, but its ON/OFF state is unknown. Diagnostics: " + dumpPath + ". No blind click was made.");
         }
         if (state == "OFF")
         {
             const string clickExpression = """
                 (() => {
-                  const b=document.querySelector('button[aria-label="Toggle Character Voice"]');
-                  if(!b) return 'MISSING';
-                  const r=b.getBoundingClientRect();
-                  if(!r.width||!r.height||b.disabled) return 'NOT_INTERACTABLE';
-                  b.click();
-                  return 'CLICKED_EXACT_GLOBAL_TOGGLE';
+                  const visible=b=>{const r=b.getBoundingClientRect();return r.width>0&&r.height>0&&!b.disabled;};
+                  const label=b=>[b.getAttribute('aria-label'),b.getAttribute('title'),b.getAttribute('aria-description'),b.innerText,b.textContent].filter(Boolean).join(' ').trim();
+                  const pathData=b=>[...b.querySelectorAll('svg path')].map(p=>(p.getAttribute('d')||'').replace(/\\s+/g,' ').trim()).join(' ');
+                  const isWaveform=b=>{const p=pathData(b);return /M8\\s*4v16/i.test(p)&&/M4\\s*10v4/i.test(p)&&/m8\\s*-6v8/i.test(p)&&/m4\\s*-10v12/i.test(p);};
+                  const exact=document.querySelector('button[aria-label="Toggle Character Voice"],[role="button"][aria-label="Toggle Character Voice"]');
+                  const matches=exact&&visible(exact)?[exact]:[...document.querySelectorAll('button,[role="button"]')].filter(b=>visible(b)&&isWaveform(b)&&!/play.?voice|listen|replay|audio playback|voice message/i.test(label(b)));
+                  if(matches.length!==1) return matches.length?'AMBIGUOUS:'+matches.length:'MISSING';
+                  matches[0].click();return 'CLICKED';
                 })()
                 """;
-            string clicked = await EvaluateAsync(ws, clickExpression, token);
-            if (clicked != "CLICKED_EXACT_GLOBAL_TOGGLE")
-                throw new InvalidOperationException("Could not safely enable exact global Voice toggle: " + clicked);
-            await Task.Delay(350, token);
+            const string clicked = await EvaluateAsync(ws, clickExpression, token);
+            if (clicked != "CLICKED") throw new InvalidOperationException("Could not safely enable the global waveform toggle: " + clicked);
+            await Task.Delay(400, token);
             detected = await EvaluateAsync(ws, stateExpression, token);
             state = detected.Split('|', 2)[0];
-            if (state != "ON") throw new InvalidOperationException("Global Voice toggle did not confirm ON. Detected: " + detected);
+            if (state != "ON") throw new InvalidOperationException("Character.AI Voice did not confirm ON after clicking. Detected: " + detected);
         }
         return state;
     }
