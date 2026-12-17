@@ -246,17 +246,19 @@
       if (!running) return;
       if (!playButton) throw new Error("Could not find the Play button under the generated result after 60 seconds.");
       generated = true;
-      showStatus("Playing generated result…");
+      // The audio is now generated and its result player exists. Clear the
+      // CURRENT live text field now (frameworks may replace the original node
+      // during generation); do not wait for playback-end detection.
+      const currentTextBox = findTextBox();
+      if (currentTextBox) {
+        setText(currentTextBox, "");
+        showStatus("Text automatically cleared. Playing generated audio…");
+      } else {
+        showStatus("Audio generated. Could not locate the text field to clear.");
+      }
       playButton.removeAttribute("data-pw-seen");
       playButton.click();
       await waitForPlaybackToFinish(playButton, phrase);
-      // Clear only after generation/playback has completed. This removes the
-      // dictated text from the input while leaving PocketWebTools' generated
-      // audio player and audio output untouched.
-      if (generated && textBox?.isConnected) {
-        setText(textBox, "");
-        showStatus("Text automatically cleared. Generated audio is kept — listening…");
-      }
     } catch (error) {
       showStatus(error.message || "Something went wrong.");
       await new Promise(resolve => setTimeout(resolve, 2500));
