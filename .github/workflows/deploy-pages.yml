@@ -2,12 +2,6 @@ name: Deploy GitHub Pages (manual)
 
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths:
-      - 'pocket-tts-web/**'
-      - 'voicechanger/**'
-      - '.github/workflows/deploy-pages.yml'
 
 permissions:
   contents: read
@@ -33,7 +27,7 @@ jobs:
         with:
           node-version: 22
 
-      - name: Build Pocket Echo
+      - name: Build Pocket Echo and Dictation
         working-directory: pocket-tts-web
         run: |
           npm install
