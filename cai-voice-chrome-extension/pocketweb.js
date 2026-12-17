@@ -15,7 +15,7 @@
     padding: "11px 13px", borderRadius: "10px", background: "#17243b",
     color: "#fff", font: "13px system-ui", boxShadow: "0 2px 12px #0008"
   });
-  panel.innerHTML = '<b>Chrome Speech Dictation</b><div id="pww-status" style="margin:7px 0">Ready</div><button id="pww-start">🎙 Start dictation</button> <button id="pww-stop" disabled>Stop</button>';
+  panel.innerHTML = '<b style="font-size:14px">PocketWebTools Voice Bridge</b><div style="font-size:11px;opacity:.8;margin-top:3px">Chrome mic → this page’s cloned voice</div><div id="pww-status" style="margin:9px 0">Ready — load a reference voice first</div><button id="pww-start" type="button">🎙 Start</button> <button id="pww-stop" type="button" disabled>Stop</button>';
   (document.documentElement || document).appendChild(panel);
 
   const status = panel.querySelector("#pww-status");
@@ -63,7 +63,14 @@
       const resultButton = await waitForResultButton(180000, generateBottom, generateContext, beforePlayerState);
       if (!resultButton) throw new Error("Speech generation finished or timed out, but the Result button did not appear.");
       resultButton.click();
-      say("Result button clicked. Restarting Chrome microphone…");
+      // Generation is complete and the new result has been started. Clear only the
+      // text composer; the generated audio is already held by PocketWebTools' player.
+      const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set;
+      if (setter) setter.call(field, "");
+      else field.value = "";
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+      field.dispatchEvent(new Event("change", { bubbles: true }));
+      say("Generated audio playing. Text field cleared; restarting microphone…");
     } catch (error) {
       say("TTS field error: " + (error?.message || String(error)));
     } finally {
@@ -283,5 +290,5 @@
     say("Stopped.");
   });
 
-  say("Click Start dictation. Chrome will ask for microphone permission.");
+  say("PocketWebTools is ready. Click Start and speak a sentence.");
 })();
