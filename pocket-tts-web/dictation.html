@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#0b0e15">
+  <title>Pocket Dictation — Live Voice Clone</title>
+  <link rel="stylesheet" href="./src/dictation.css">
+  <script src="./coi-serviceworker.js"></script>
+</head>
+<body>
+  <main class="shell">
+    <header class="top"><div class="brand-mark">PD</div><div><p class="eyebrow">LIVE SPEECH · LOCAL VOICE CLONING</p><h1>Pocket Dictation</h1></div><span class="privacy">Runs in your browser</span></header>
+    <section class="hero"><div><p class="eyebrow">POCKET TTS + CHROME DICTATION</p><h2>Speak naturally.<br><span>Hear it as it arrives.</span></h2><p>Chrome continuously transcribes your microphone. Stable words are sent to Pocket TTS in small pieces, generated audio plays as it arrives, and each generated piece is saved as a WAV.</p></div><div class="orb"><span></span></div></section>
+    <section class="panel">
+      <div class="heading"><div><p class="eyebrow">01 / ENGINE</p><h3>Load Pocket TTS</h3></div><span id="engineBadge" class="badge">Not loaded</span></div>
+      <button id="loadEngine" class="primary">Load Pocket TTS</button>
+      <div class="progress"><div id="progressBar"></div></div><div class="progressMeta"><span id="progressText">Waiting</span><span id="progressPct">0%</span></div>
+      <p id="engineStatus" class="status">Load the model to begin.</p>
+    </section>
+    <section class="panel">
+      <div class="heading"><div><p class="eyebrow">02 / VOICE FILE PICKER</p><h3>Choose your reference voice</h3></div><span id="voiceBadge" class="badge">No voice</span></div>
+      <p class="muted">Choose a WAV or other supported audio recording with clear speech. A short 3–5 second sample is recommended. Only clone a voice you own or have permission to use.</p>
+      <div class="row"><label class="fileButton">Choose voice file<input id="voiceFile" type="file" accept="audio/wav,audio/*" disabled></label><button id="cloneVoice" class="primary" disabled>Clone voice</button></div>
+      <p id="voiceStatus" class="status">Load Pocket TTS first.</p>
+    </section>
+    <section class="panel">
+      <div class="heading"><div><p class="eyebrow">03 / LIVE DICTATION</p><h3>Stream your words</h3></div><span id="micBadge" class="badge">Stopped</span></div>
+      <div class="row"><button id="start" class="primary" disabled>🎙 Start dictation</button><button id="stop" class="danger" disabled>Stop</button><button id="clear" class="secondary">Clear transcript</button></div>
+      <label class="fieldLabel" for="transcript">LIVE TRANSCRIPT · UPDATES WITH CHROME SPEECH RESULTS</label>
+      <textarea id="transcript" rows="5" placeholder="Your words will appear here as you speak…" readonly></textarea>
+      <div class="metrics"><div><small>TEXT CHUNKS SENT</small><strong id="chunkCount">0</strong></div><div><small>GENERATED AUDIO</small><strong id="audioSeconds">0.0s</strong></div><div><small>QUEUE</small><strong id="queueCount">0</strong></div></div>
+      <p id="dictationStatus" class="status">Choose a reference voice, then start dictation.</p>
+    </section>
+    <section class="panel">
+      <div class="heading"><div><p class="eyebrow">04 / GENERATED WAVS</p><h3>Audio chunks</h3></div><span id="audioBadge" class="badge">No audio yet</span></div>
+      <audio id="audioPlayer" controls></audio>
+      <div class="row downloads"><button id="downloadAll" class="secondary" disabled>Download full-session WAV</button><button id="clearAudio" class="secondary" disabled>Clear audio</button></div>
+      <ol id="wavList" class="wavList"><li class="empty">Generated WAV chunks will appear here.</li></ol>
+    </section>
+    <details class="panel"><summary>Diagnostics</summary><pre id="log">Pocket Dictation ready.</pre></details>
+    <footer>Voice cloning and speech generation run locally in Pocket TTS · Chrome speech recognition may use an online service.</footer>
+  </main>
+  <script type="module" src="./src/dictation.js"></script>
+</body>
+</html>
