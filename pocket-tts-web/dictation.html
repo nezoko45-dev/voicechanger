@@ -11,7 +11,7 @@
 <body>
   <main class="shell">
     <header class="top"><div class="brand-mark">PD</div><div><p class="eyebrow">LIVE SPEECH · LOCAL VOICE CLONING</p><h1>Pocket Dictation</h1></div><span class="privacy">Runs in your browser</span></header>
-    <section class="hero"><div><p class="eyebrow">POCKET TTS + CHROME DICTATION</p><h2>Speak naturally.<br><span>Hear it as it arrives.</span></h2><p>Chrome buffers your speech into complete sentences before sending each sentence to Pocket TTS. StreamingPlayer plays the generated audio smoothly, and each complete sentence is saved as one WAV.</p></div><div class="orb"><span></span></div></section>
+    <section class="hero"><div><p class="eyebrow">POCKET TTS + BROWSER DICTATION</p><h2>Speak naturally.<br><span>Hear it as it arrives.</span></h2><p>Chrome and supported versions of Microsoft Edge buffer your speech into complete sentences before sending each sentence to Pocket TTS. StreamingPlayer plays the generated audio smoothly, and each complete sentence is saved as one WAV.</p></div><div class="orb"><span></span></div></section>
     <section class="panel">
       <div class="heading"><div><p class="eyebrow">01 / ENGINE</p><h3>Load Pocket TTS</h3></div><span id="engineBadge" class="badge">Not loaded</span></div>
       <button id="loadEngine" class="primary">Load Pocket TTS</button>
@@ -39,7 +39,7 @@
       <ol id="wavList" class="wavList"><li class="empty">Generated complete-sentence WAV files will appear here.</li></ol>
     </section>
     <details class="panel"><summary>Diagnostics</summary><pre id="log">Pocket Dictation ready.</pre></details>
-    <footer>Voice cloning and speech generation run locally in Pocket TTS · Chrome speech recognition may use an online service.</footer>
+    <footer>Voice cloning and speech generation run locally in Pocket TTS · Browser speech recognition may use an online service. In Microsoft Edge, speech recognition availability depends on browser version and settings.</footer>
   </main>
   <script type="module" src="./src/dictation.js"></script>
 </body>
