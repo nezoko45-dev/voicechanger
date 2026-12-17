@@ -1,7 +1,7 @@
 let pocketModule=null,tts=null,voiceRef=null,selectedFile=null,recognition=null,listening=false,recognitionBase="",committedText="",stableTimer=0,queue=[],processing=false,chunkNumber=0,totalSamples=[],totalAudioSeconds=0,audioContext=null,mediaDestination=null,nextPlaybackTime=0,objectUrls=[];
 const $=id=>document.getElementById(id);
-const clean=s=>String(s||"").trim().replace(/\\s+/g," ");
-const log=s=>{$("log").textContent+="\\n"+s;$("log").scrollTop=$("log").scrollHeight};
+const clean=s=>String(s||"").trim().replace(/\s+/g," ");
+const log=s=>{$("log").textContent+="\n"+s;$("log").scrollTop=$("log").scrollHeight};
 const status=s=>$("dictationStatus").textContent=s;
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 function setBadge(id,s,ready=false){$(id).textContent=s;$(id).classList.toggle("ready",ready)}
