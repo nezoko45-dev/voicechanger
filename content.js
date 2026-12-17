@@ -102,8 +102,6 @@
         sum += normalized * normalized;
       }
       const rms = Math.sqrt(sum / samples.length);
-      // The stream is used to detect actual microphone activity and silence.
-      // SpeechRecognition supplies the transcript because it cannot accept a getUserMedia stream.
       const now = Date.now();
       if (rms > 0.018) {
         lastSpeechAt = now;
@@ -113,13 +111,9 @@
         if (latestPhrase) armSilenceTimer();
       } else if (micHasSpoken && now - lastSpeechAt >= PAUSE_MS) {
         if (latestPhrase && !silenceObserved) {
-          // Final transcript exists: let the normal 2.5-second phrase timer process it.
           silenceObserved = true;
           armSilenceTimer();
         } else if (!latestPhrase && !busy && running && recognition && !silenceRestarted) {
-          // No final transcript arrived after a real pause. Recycle the Web Speech
-          // session once per silence period; getUserMedia remains the audio-level
-          // watchdog and the next sound re-arms this recovery.
           silenceRestarted = true;
           const oldRecognition = recognition;
           recognition = null;
@@ -172,9 +166,6 @@
   }
 
   function findResultPlayButton(phrase) {
-    // The page has multiple Play buttons (including a top/reference player).
-    // Choose the LAST visible Play control in DOM order, which belongs to the
-    // bottom/latest generated output on the PocketWebTools page.
     const buttons = [...document.querySelectorAll("button,[role=button],input[type=button]")].filter(isVisible);
     const playButtons = buttons.filter(el => {
       const text = (el.innerText || el.textContent || el.value || "").trim().toLowerCase();
@@ -191,20 +182,13 @@
     });
     return eligible.length ? eligible[eligible.length - 1] : null;
   }
+
   async function waitForResultPlayButton(phrase, timeoutMs = 60000) {
     const started = Date.now();
     while (Date.now() - started < timeoutMs) {
       if (!running) return null;
       const button = findResultPlayButton(phrase);
-      // Prefer a newly-created Play control. Some versions of the page reuse an
-      // existing result card, so after a short render grace period accept the
-      // latest visible non-reference Play control even if its node was reused.
       if (button && generationStartedAt && button.getAttribute("data-pw-seen") !== "old") return button;
-      // PocketWebTools can reuse the same bottom result-player button between
-      // generations. In that case it is still marked "old", even though it now
-      // controls the new output, and the result card may not repeat the phrase.
-      // After allowing the page time to generate/render, accept the last visible
-      // non-reference Play control as the reused result player.
       if (button && generationStartedAt && Date.now() - generationStartedAt > 5000) return button;
       await new Promise(resolve => setTimeout(resolve, 400));
     }
@@ -212,7 +196,6 @@
   }
 
   async function waitForPlaybackToFinish(playButton, phrase) {
-    // If the result exposes an audio element, wait for its playback to finish.
     const started = Date.now();
     while (running && Date.now() - started < 120000) {
       const audio = [...document.querySelectorAll("audio,video")].find(el => {
@@ -233,7 +216,6 @@
         }
       }
       await new Promise(resolve => setTimeout(resolve, 400));
-      // If the site's Play button becomes Pause and then back to Play, playback likely finished.
       const label = (playButton.getAttribute("aria-label") || playButton.title || playButton.textContent || "").toLowerCase();
       if (started + 2500 < Date.now() && label.includes("play")) return;
     }
@@ -243,37 +225,43 @@
     if (!running || busy || !phrase) return;
     busy = true;
     stopRecognition();
+    let textBox = null;
+    let generated = false;
     try {
       showStatus('Generating: "' + phrase.slice(0, 70) + (phrase.length > 70 ? "…" : "") + '"');
-      const box = findTextBox();
+      textBox = findTextBox();
       const button = findGenerateButton();
-      if (!box || !button) throw new Error("Could not find the text box or Generate Speech button on this page.");
-      // Stop recognition and cancel any pending silence timer before generating.
+      if (!textBox || !button) throw new Error("Could not find the text box or Generate Speech button on this page.");
       clearTimeout(phraseTimer);
       latestPhrase = "";
-      // Mark existing Play controls so they can never be mistaken for this result.
       document.querySelectorAll("button,[role=button],input[type=button]").forEach(el => {
         const t = (el.innerText || el.textContent || el.value || el.getAttribute("aria-label") || el.title || "").trim().toLowerCase();
         if (t === "play" || t.includes("play audio") || t.includes("play result")) el.setAttribute("data-pw-seen", "old");
       });
       generationStartedAt = Date.now();
-      setText(box, phrase);
+      setText(textBox, phrase);
       button.click();
       showStatus("Waiting for the generated result's Play button…");
       const playButton = await waitForResultPlayButton(phrase);
       if (!running) return;
       if (!playButton) throw new Error("Could not find the Play button under the generated result after 60 seconds.");
+      generated = true;
       showStatus("Playing generated result…");
       playButton.removeAttribute("data-pw-seen");
       playButton.click();
       await waitForPlaybackToFinish(playButton, phrase);
+      // Clear only after generation/playback has completed. This removes the
+      // dictated text from the input while leaving PocketWebTools' generated
+      // audio player and audio output untouched.
+      if (generated && textBox?.isConnected) {
+        setText(textBox, "");
+        showStatus("Text automatically cleared. Generated audio is kept — listening…");
+      }
     } catch (error) {
       showStatus(error.message || "Something went wrong.");
       await new Promise(resolve => setTimeout(resolve, 2500));
     } finally {
       busy = false;
-      // Always create a fresh recognition session after generation/playback,
-      // including when generation or result-button detection fails.
       if (running) {
         clearTimeout(restartTimer);
         restartTimer = setTimeout(() => { if (running && !busy && !recognition) startRecognition(); }, 300);
