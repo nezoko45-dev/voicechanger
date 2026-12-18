@@ -6,7 +6,26 @@ using System.Windows.Forms;
 using LibVLCSharp.Shared;
 
 internal static class Program {
- [STAThread] static void Main(){ Core.Initialize(); ApplicationConfiguration.Initialize(); Application.Run(new SoundboardForm()); }
+ static readonly string LogPath=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"AudioSoundboard","startup.log");
+ static void Log(string message){try{Directory.CreateDirectory(Path.GetDirectoryName(LogPath)!);File.AppendAllText(LogPath,$"[{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff}] {message}{Environment.NewLine}");}catch{}}
+ [STAThread] static void Main(){
+  Log("Audio Soundboard process started.");
+  try{
+   Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
+   Application.ThreadException+=(_,e)=>{Log("UI exception: "+e.Exception);MessageBox.Show("Audio Soundboard encountered an error:\n\n"+e.Exception.Message+"\n\nDetails: "+LogPath,"Audio Soundboard error",MessageBoxButtons.OK,MessageBoxIcon.Error);};
+   AppDomain.CurrentDomain.UnhandledException+=(_,e)=>Log("Unhandled exception: "+e.ExceptionObject);
+   Log("Initializing LibVLC.");
+   Core.Initialize();
+   Log("LibVLC initialized.");
+   ApplicationConfiguration.Initialize();
+   Log("WinForms initialized; opening soundboard window.");
+   Application.Run(new SoundboardForm());
+   Log("Soundboard window closed normally.");
+  }catch(Exception ex){
+   Log("FATAL startup error: "+ex);
+   try{MessageBox.Show("Audio Soundboard could not start.\n\n"+ex.Message+"\n\nFull details: "+LogPath,"Audio Soundboard startup error",MessageBoxButtons.OK,MessageBoxIcon.Error);}catch{}
+  }
+ }
 }
 public sealed class SoundboardForm : Form {
  readonly LibVLC vlc; readonly MediaPlayer footsteps; readonly MediaPlayer[] players=new MediaPlayer[5];
