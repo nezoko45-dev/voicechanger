@@ -9,11 +9,54 @@ using System.Windows.Forms;
 
 internal static class Program
 {
+    private static readonly string StartupLog = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "CAI-Message-Controller", "startup.log");
+
+    private static void WriteStartupLog(string message)
+    {
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(StartupLog)!);
+            File.AppendAllText(StartupLog,
+                $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff}] {message}{Environment.NewLine}");
+        }
+        catch { }
+    }
+
     [STAThread]
     private static void Main()
     {
-        ApplicationConfiguration.Initialize();
-        Application.Run(new ControllerForm());
+        WriteStartupLog("CAI-Bridge process started.");
+        try
+        {
+            Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
+            Application.ThreadException += (_, e) =>
+            {
+                WriteStartupLog("UI thread exception: " + e.Exception);
+                MessageBox.Show("CAI-Bridge encountered an error:\\n\\n" + e.Exception.Message +
+                    "\\n\\nLog: " + StartupLog, "CAI-Bridge error",
+                    MessageBoxButtons.OK, MessageBoxIcon.Error);
+            };
+            AppDomain.CurrentDomain.UnhandledException += (_, e) =>
+                WriteStartupLog("Unhandled exception: " + e.ExceptionObject);
+
+            ApplicationConfiguration.Initialize();
+            WriteStartupLog("WinForms initialized; creating controller window.");
+            Application.Run(new ControllerForm());
+            WriteStartupLog("Controller window closed normally.");
+        }
+        catch (Exception ex)
+        {
+            WriteStartupLog("FATAL startup exception: " + ex);
+            try
+            {
+                MessageBox.Show("CAI-Bridge failed to open:\\n\\n" + ex.Message +
+                    "\\n\\nFull details: " + StartupLog, "CAI-Bridge startup error",
+                    MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+            catch { }
+        }
     }
 }
 
