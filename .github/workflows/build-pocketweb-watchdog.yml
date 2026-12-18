@@ -2,7 +2,7 @@ name: Build PocketWebVoice and Chrome Speech Extension
 on:
   workflow_dispatch:
   push:
-    branches: [feature/cai-voice-audio-monitor]
+    branches: [feature/cai-voice-audio-monitor, feature/cai-message-voice-controller]
     paths:
       - 'pocketweb-watchdog/**'
       - 'cai-voice-chrome-extension/**'
