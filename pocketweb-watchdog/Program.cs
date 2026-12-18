@@ -32,19 +32,49 @@ internal static class Program
     [STAThread]
     private static int Main(string[] args)
     {
-        // Chrome Native Messaging launches the host without command-line arguments.
-        // Its stdin/stdout are pipes; a normal double-click has no redirected streams.
-        if ((args.Length > 0 && args[0] == "--native-host") ||
-            (Console.IsInputRedirected && Console.IsOutputRedirected))
+        bool nativeHost = (args.Length > 0 && args[0] == "--native-host") ||
+            (Console.IsInputRedirected && Console.IsOutputRedirected);
+        Log("Process started. Args=" + string.Join(" ", args) +
+            "; stdin redirected=" + Console.IsInputRedirected +
+            "; stdout redirected=" + Console.IsOutputRedirected +
+            "; mode=" + (nativeHost ? "native-host" : "desktop-ui"));
+
+        if (nativeHost)
             return RunNativeHost();
 
-        // The native host needs a console-subsystem executable for inherited stdio pipes.
-        // Hide that console for ordinary double-click launches so the user sees only the WinForms UI.
-        var console = GetConsoleWindow();
-        if (console != IntPtr.Zero) ShowWindow(console, 0);
-        ApplicationConfiguration.Initialize();
-        System.Windows.Forms.Application.Run(new VoiceForm());
-        return 0;
+        try
+        {
+            // Keep the console-subsystem build for Chrome's inherited native-messaging pipes,
+            // but never let a UI startup failure disappear behind a hidden console.
+            var console = GetConsoleWindow();
+            if (console != IntPtr.Zero) ShowWindow(console, 0);
+            Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
+            Application.ThreadException += (_, e) =>
+            {
+                Log("UI thread exception: " + e.Exception);
+                MessageBox.Show("PocketWebVoice could not continue:\\n\\n" + e.Exception.Message,
+                    "PocketWebVoice startup error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            };
+            AppDomain.CurrentDomain.UnhandledException += (_, e) =>
+                Log("Unhandled exception: " + e.ExceptionObject);
+            ApplicationConfiguration.Initialize();
+            Log("WinForms initialized; opening main window.");
+            System.Windows.Forms.Application.Run(new VoiceForm());
+            Log("Desktop window closed normally.");
+            return 0;
+        }
+        catch (Exception ex)
+        {
+            Log("FATAL desktop startup error: " + ex);
+            try
+            {
+                MessageBox.Show("PocketWebVoice failed to open.\\n\\n" + ex.Message +
+                    "\\n\\nDetails: " + LogPath, "PocketWebVoice startup error",
+                    MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+            catch { }
+            return 1;
+        }
     }
 
     private static int RunNativeHost()
