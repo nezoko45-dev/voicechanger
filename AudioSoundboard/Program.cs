@@ -54,9 +54,9 @@ public sealed class SoundboardForm : Form {
  void RefreshDevices(){
   changing=true;
   try{
-   string? prev=(output.SelectedItem as Choice)?.Id; output.Items.Clear(); output.Items.Add(new Choice(-1,"System default"));
+   int? prev=(output.SelectedItem as Choice)?.Id; output.Items.Clear(); output.Items.Add(new Choice(-1,"System default"));
    for(int i=0;i<WaveOut.DeviceCount;i++){var caps=WaveOut.GetCapabilities(i);output.Items.Add(new Choice(i,caps.ProductName));}
-   int selected=0;for(int i=1;i<output.Items.Count;i++)if(((Choice)output.Items[i]!).Id.ToString()==prev){selected=i;break;}
+   int selected=0;for(int i=1;i<output.Items.Count;i++)if(((Choice)output.Items[i]!).Id==prev){selected=i;break;}
    output.SelectedIndex=selected;status.Text=$"{WaveOut.DeviceCount} Windows audio output device(s) found.";
   }catch(Exception ex){output.Items.Clear();output.Items.Add(new Choice(-1,"System default"));output.SelectedIndex=0;status.Text="Device enumeration issue: "+ex.Message;}
   finally{changing=false;}
@@ -90,7 +90,7 @@ internal sealed class AudioChannel : IDisposable {
   Stop();
   lock(gate){
    try{
-    stopping=false;device=device;
+    stopping=false;this.device=device;
     reader=new AudioFileReader(path);
     output=new WaveOutEvent{DeviceNumber=device<0?-1:device};
     output.PlaybackStopped+=PlaybackStopped;
