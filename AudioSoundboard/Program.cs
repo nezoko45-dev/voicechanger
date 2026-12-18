@@ -38,7 +38,7 @@ public sealed class SoundboardForm : Form {
   try{
    string? prev=(output.SelectedItem as Choice)?.Id; output.Items.Clear(); output.Items.Add(new Choice(null,"System default"));
    var devices=footsteps.AudioOutputDeviceEnum;
-   if(devices!=null) foreach(var d in devices){string id=d.Device??""; string name=d.Description??id; if(id!=""&&!output.Items.Cast<Choice>().Any(x=>x.Id==id)) output.Items.Add(new Choice(id,name));}
+   if(devices!=null) foreach(var d in devices){string id=d.DeviceIdentifier??""; string name=d.Description??id; if(id!=""&&!output.Items.Cast<Choice>().Any(x=>x.Id==id)) output.Items.Add(new Choice(id,name));}
    int selected=0; for(int i=1;i<output.Items.Count;i++) if(((Choice)output.Items[i]!).Id==prev){selected=i;break;}
    output.SelectedIndex=selected; status.Text=$"{output.Items.Count-1} named output device(s) found.";
   }catch(Exception ex){output.Items.Clear();output.Items.Add(new Choice(null,"System default"));output.SelectedIndex=0;status.Text="Device enumeration issue: "+ex.Message;}
