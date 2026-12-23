@@ -20,7 +20,7 @@ input[type=range]{width:100%;accent-color:var(--pink);cursor:pointer}.range-meta
 </head>
 <body>
 <main>
-<header class="top"><div class="logo">↝</div><div><h1>Voicechanger Morphing</h1><p class="sub">Real-time voice transformation · DSP pitch, formant, EQ and dynamics</p></div></header>
+<header class="top"><div class="logo">↝</div><div><h1>Voicechanger Morphing</h1><p class="sub">Real-time voice shaping · DSP.js filters, resonance and dynamics</p></div></header>
 
 <section class="panel">
 <h2>Live audio</h2>
@@ -37,49 +37,42 @@ input[type=range]{width:100%;accent-color:var(--pink);cursor:pointer}.range-meta
 <section class="panel">
 <h2>Morph presets</h2>
 <div class="presets">
-<button class="preset active" data-pitch="2" data-formant="1.5" data-air="25" data-muffle="38" data-warmth="1.5"><strong>Soft feminine</strong><small>Gentle, natural, slightly muffled</small></button>
-<button class="preset" data-pitch="0" data-formant="0" data-air="12" data-muffle="12" data-warmth="0"><strong>Natural</strong><small>Light correction, clear voice</small></button>
-<button class="preset" data-pitch="3.5" data-formant="2.5" data-air="48" data-muffle="25" data-warmth="0.5"><strong>Airy light</strong><small>Brighter resonance and breath</small></button>
-<button class="preset" data-pitch="-2" data-formant="-1.5" data-air="5" data-muffle="18" data-warmth="3"><strong>Deep warm</strong><small>Lower tone and fuller body</small></button>
+<button class="preset active" data-tone="2" data-resonance="1.5" data-air="25" data-muffle="38" data-warmth="1.5"><strong>Soft feminine</strong><small>Gentle, natural, slightly muffled</small></button>
+<button class="preset" data-tone="0" data-resonance="0" data-air="12" data-muffle="12" data-warmth="0"><strong>Natural</strong><small>Light correction, clear voice</small></button>
+<button class="preset" data-tone="3.5" data-resonance="2.5" data-air="48" data-muffle="25" data-warmth="0.5"><strong>Airy light</strong><small>Brighter resonance and breath</small></button>
+<button class="preset" data-tone="-2" data-resonance="-1.5" data-air="5" data-muffle="18" data-warmth="3"><strong>Deep warm</strong><small>Lower tone and fuller body</small></button>
 </div>
-<div class="control"><label for="pitch"><span>Pitch shift</span><output id="pitchValue">+2.0 semitones</output></label><input id="pitch" type="range" min="-8" max="8" step=".25" value="2"><div class="range-meta"><span>Lower</span><span>Higher</span></div></div>
-<div class="control"><label for="formant"><span>Formant / vocal resonance</span><output id="formantValue">+1.5 semitones</output></label><input id="formant" type="range" min="-6" max="6" step=".25" value="1.5"><div class="range-meta"><span>Deeper</span><span>Lighter</span></div></div>
+<div class="control"><label for="tone"><span>Low tone / body</span><output id="toneValue">+2.0 dB</output></label><input id="tone" type="range" min="-8" max="8" step=".25" value="2"><div class="range-meta"><span>Lower</span><span>Higher</span></div></div>
+<div class="control"><label for="resonance"><span>Vocal resonance EQ</span><output id="resonanceValue">+1.5 dB</output></label><input id="resonance" type="range" min="-6" max="6" step=".25" value="1.5"><div class="range-meta"><span>Deeper</span><span>Lighter</span></div></div>
 <div class="control"><label for="air"><span>Air / presence</span><output id="airValue">25%</output></label><input id="air" type="range" min="0" max="100" step="1" value="25"><div class="range-meta"><span>Soft</span><span>Airy</span></div></div>
 <div class="control"><label for="muffle"><span>Muffle</span><output id="muffleValue">38%</output></label><input id="muffle" type="range" min="0" max="100" step="1" value="38"><div class="range-meta"><span>Clear</span><span>Covered</span></div></div>
 <div class="control"><label for="warmth"><span>Low warmth</span><output id="warmthValue">+1.5 dB</output></label><input id="warmth" type="range" min="-4" max="5" step=".5" value="1.5"><div class="range-meta"><span>Lean</span><span>Full</span></div></div>
-<p class="note">Pitch and formant are handled by Signalsmith time-stretch DSP. The remaining controls shape the signal with live Web Audio filters and dynamics. Extreme shifts can sound less natural.</p>
+<p class="note">DSP.js provides the live biquad filtering and signal processing here. It does not include a pitch-shifting or formant-preserving time-stretch engine, so these two controls shape vocal tone and resonance rather than changing fundamental pitch.</p>
 </section>
 
 <section class="panel">
 <h2>DSP chain</h2>
-<p class="sub">Microphone → pitch/formant morphing → rumble filter → warmth EQ → air EQ → muffle filter → compressor → selected output.</p>
+<p class="sub">Microphone → DSP.js high-pass → low-tone EQ → vocal-resonance EQ → presence EQ → low-pass → soft limiter → selected output.</p>
 <p class="note">All processing runs locally in your browser. Microphone audio is not uploaded or recorded. The page needs HTTPS and microphone permission. Chrome or Edge recommended.</p>
 </section>
-<footer>Voicechanger Morphing · Browser-based real-time DSP</footer>
+<footer>Voicechanger Morphing · DSP.js real-time processing</footer>
 </main>
-<script type="module">
+<script src="https://cdn.jsdelivr.net/gh/corbanbrook/dsp.js@master/dsp.js"></script>
+<script>
 const $=id=>document.getElementById(id);
-let context=null,stream=null,stretch=null,source=null,monitor=null,analyser=null,raf=0;
-let highpass=null,warmth=null,presence=null,lowpass=null,compressor=null;
+let context=null,stream=null,source=null,processor=null,monitor=null,analyser=null,raf=0;
+let filters=[],toneFilter=null,resonanceFilter=null,airFilter=null,lowFilter=null;
 const setStatus=(s,live=false)=>{$('status').textContent=s;$('dot').classList.toggle('live',live)};
-const read=()=>({pitch:+$('pitch').value,formant:+$('formant').value,air:+$('air').value,muffle:+$('muffle').value,warmth:+$('warmth').value});
-function labels(){const v=read();$('pitchValue').textContent=(v.pitch>=0?'+':'')+v.pitch.toFixed(2)+' semitones';$('formantValue').textContent=(v.formant>=0?'+':'')+v.formant.toFixed(2)+' semitones';$('airValue').textContent=v.air+'%';$('muffleValue').textContent=v.muffle+'%';$('warmthValue').textContent=(v.warmth>=0?'+':'')+v.warmth.toFixed(1)+' dB';apply();}
-function apply(){if(!context)return;const v=read();stretch?.schedule({active:true,semitones:v.pitch,formantSemitones:v.formant,formantCompensation:true,formantBaseHz:150});const t=context.currentTime;warmth?.gain.setTargetAtTime(v.warmth,t,.05);presence?.gain.setTargetAtTime(v.air*.055,t,.05);lowpass?.frequency.setTargetAtTime(10000-v.muffle*72,t,.05);}
-['pitch','formant','air','muffle','warmth'].forEach(id=>$(id).addEventListener('input',()=>{document.querySelectorAll('.preset').forEach(b=>b.classList.remove('active'));labels()}));
-document.querySelectorAll('.preset').forEach(b=>b.addEventListener('click',()=>{for(const k of ['pitch','formant','air','muffle','warmth'])$(k).value=b.dataset[k];document.querySelectorAll('.preset').forEach(x=>x.classList.toggle('active',x===b));labels()}));
-async function refreshDevices(){if(!navigator.mediaDevices?.enumerateDevices)return;const ds=await navigator.mediaDevices.enumerateDevices();for(const [id,kind,title] of [['mic','audioinput','Default microphone'],['output','audiooutput','Default speakers']]){const el=$(id),old=el.value;el.innerHTML='';const op=document.createElement('option');op.value='';op.textContent=title;el.append(op);ds.filter(d=>d.kind===kind).forEach((d,i)=>{const o=document.createElement('option');o.value=d.deviceId;o.textContent=d.label||kind+' '+(i+1);el.append(o)});if([...el.options].some(o=>o.value===old))el.value=old;}}
-async function stopAudio(){cancelAnimationFrame(raf);try{stretch?.stop()}catch{}try{source?.disconnect()}catch{}try{stretch?.disconnect()}catch{}if(monitor){monitor.pause();monitor.srcObject=null;monitor.remove();monitor=null}stream?.getTracks().forEach(t=>t.stop());stream=null;if(context){try{await context.close()}catch{}context=null}source=stretch=analyser=highpass=warmth=presence=lowpass=compressor=null;$('start').disabled=false;$('stop').disabled=true;$('meter').style.width='0%';setStatus('Stopped.');}
-$('start').addEventListener('click',async()=>{ $('start').disabled=true;setStatus('Opening microphone and loading DSP…');try{if(!isSecureContext)throw Error('Microphone access requires HTTPS. Open this page through GitHub Pages.');const micId=$('mic').value,outId=$('output').value;stream=await navigator.mediaDevices.getUserMedia({audio:{deviceId:micId?{exact:micId}:undefined,echoCancellation:false,noiseSuppression:false,autoGainControl:false,channelCount:1}});await refreshDevices();context=new AudioContext({latencyHint:'interactive'});await context.resume();const {default:SignalsmithStretch}=await import('https://cdn.jsdelivr.net/npm/signalsmith-stretch@1.3.2/SignalsmithStretch.mjs');stretch=await SignalsmithStretch(context);source=context.createMediaStreamSource(stream);
-highpass=context.createBiquadFilter();highpass.type='highpass';highpass.frequency.value=85;highpass.Q.value=.707;
-warmth=context.createBiquadFilter();warmth.type='peaking';warmth.frequency.value=240;warmth.Q.value=.85;
-presence=context.createBiquadFilter();presence.type='highshelf';presence.frequency.value=5200;presence.gain.value=0;
-lowpass=context.createBiquadFilter();lowpass.type='lowpass';lowpass.frequency.value=7300;lowpass.Q.value=.707;
-compressor=context.createDynamicsCompressor();compressor.threshold.value=-20;compressor.knee.value=16;compressor.ratio.value=2.5;compressor.attack.value=.008;compressor.release.value=.15;
-const dest=context.createMediaStreamDestination();stretch.connect(highpass);highpass.connect(warmth);warmth.connect(presence);presence.connect(lowpass);lowpass.connect(compressor);compressor.connect(dest);
-monitor=document.createElement('audio');monitor.autoplay=true;monitor.playsInline=true;monitor.srcObject=dest.stream;monitor.style.cssText='position:fixed;width:1px;height:1px;opacity:0;pointer-events:none';document.body.append(monitor);if(outId){if(typeof monitor.setSinkId!=='function')throw Error('This browser cannot select an output device.');await monitor.setSinkId(outId)}
-await stretch.start();source.connect(stretch);apply();await monitor.play();$('stop').disabled=false;setStatus('Morphing live — processed audio is running.',true);
-analyser=context.createAnalyser();analyser.fftSize=256;source.connect(analyser);const data=new Uint8Array(analyser.frequencyBinCount);const draw=()=>{if(!context||context.state==='closed')return;analyser.getByteTimeDomainData(data);let sum=0;for(const n of data){const x=(n-128)/128;sum+=x*x}$('meter').style.width=Math.min(100,Math.sqrt(sum/data.length)*240)+'%';raf=requestAnimationFrame(draw)};draw();
-}catch(e){console.error(e);await stopAudio();setStatus(e.message||'Could not start audio. Check microphone permissions.');$('start').disabled=false;}});
+const read=()=>({tone:+$('tone').value,resonance:+$('resonance').value,air:+$('air').value,muffle:+$('muffle').value,warmth:+$('warmth').value});
+function makeFilter(type,freq,q,gain=0){const f=new DSP.Biquad(type,context.sampleRate);f.setF0(freq);f.setQ(q);if(gain!==0)f.setDbGain(gain);return f}
+function buildFilters(){toneFilter=makeFilter(DSP.LOW_SHELF,180,.8);resonanceFilter=makeFilter(DSP.PEAKING_EQ,2700,1.15);airFilter=makeFilter(DSP.HIGH_SHELF,6200,.8);lowFilter=makeFilter(DSP.LPF,10000,.707);filters=[makeFilter(DSP.HPF,85,.707),toneFilter,resonanceFilter,airFilter,lowFilter]}
+function apply(){if(!context)return;const v=read();toneFilter.setDbGain(v.tone+v.warmth);resonanceFilter.setDbGain(v.resonance);airFilter.setDbGain(v.air*.055);lowFilter.setF0(10000-v.muffle*72)}
+function labels(){const v=read();$('toneValue').textContent=(v.tone>=0?'+':'')+v.tone.toFixed(1)+' dB';$('resonanceValue').textContent=(v.resonance>=0?'+':'')+v.resonance.toFixed(1)+' dB';$('airValue').textContent=v.air+'%';$('muffleValue').textContent=v.muffle+'%';$('warmthValue').textContent=(v.warmth>=0?'+':'')+v.warmth.toFixed(1)+' dB';apply()}
+['tone','resonance','air','muffle','warmth'].forEach(id=>$(id).addEventListener('input',()=>{document.querySelectorAll('.preset').forEach(b=>b.classList.remove('active'));labels()}));
+document.querySelectorAll('.preset').forEach(b=>b.addEventListener('click',()=>{for(const k of ['tone','resonance','air','muffle','warmth'])$(k).value=b.dataset[k];document.querySelectorAll('.preset').forEach(x=>x.classList.toggle('active',x===b));labels()}));
+async function refreshDevices(){if(!navigator.mediaDevices?.enumerateDevices)return;const ds=await navigator.mediaDevices.enumerateDevices();for(const [id,kind,title] of [['mic','audioinput','Default microphone'],['output','audiooutput','Default speakers']]){const el=$(id),old=el.value;el.innerHTML='';const op=document.createElement('option');op.value='';op.textContent=title;el.append(op);ds.filter(d=>d.kind===kind).forEach((d,i)=>{const o=document.createElement('option');o.value=d.deviceId;o.textContent=d.label||kind+' '+(i+1);el.append(o)});if([...el.options].some(o=>o.value===old))el.value=old}}
+async function stopAudio(){cancelAnimationFrame(raf);try{source?.disconnect();processor?.disconnect()}catch{}if(monitor){monitor.pause();monitor.srcObject=null;monitor.remove();monitor=null}stream?.getTracks().forEach(t=>t.stop());stream=null;if(context){try{await context.close()}catch{}context=null}source=processor=analyser=null;filters=[];$('start').disabled=false;$('stop').disabled=true;$('meter').style.width='0%';setStatus('Stopped.')}
+$('start').addEventListener('click',async()=>{$('start').disabled=true;setStatus('Opening microphone and starting DSP.js…');try{if(!window.DSP?.Biquad)throw Error('DSP.js did not load. Check your internet connection and reload.');if(!isSecureContext)throw Error('Microphone access requires HTTPS. Open this page through GitHub Pages.');const micId=$('mic').value,outId=$('output').value;stream=await navigator.mediaDevices.getUserMedia({audio:{deviceId:micId?{exact:micId}:undefined,echoCancellation:false,noiseSuppression:false,autoGainControl:false,channelCount:1}});await refreshDevices();context=new AudioContext({latencyHint:'interactive'});await context.resume();source=context.createMediaStreamSource(stream);processor=context.createScriptProcessor(1024,1,1);buildFilters();apply();processor.onaudioprocess=e=>{const input=e.inputBuffer.getChannelData(0);let data=new Float64Array(input);for(const f of filters)data=f.process(data);const out=e.outputBuffer.getChannelData(0);for(let i=0;i<out.length;i++){const x=data[i];out[i]=x/(1+Math.abs(x)*.18)}};const dest=context.createMediaStreamDestination();source.connect(processor);processor.connect(dest);monitor=document.createElement('audio');monitor.autoplay=true;monitor.playsInline=true;monitor.srcObject=dest.stream;monitor.style.cssText='position:fixed;width:1px;height:1px;opacity:0;pointer-events:none';document.body.append(monitor);if(outId){if(typeof monitor.setSinkId!=='function')throw Error('This browser cannot select an output device.');await monitor.setSinkId(outId)}await monitor.play();$('stop').disabled=false;setStatus('DSP.js morphing live — processed audio is running.',true);analyser=context.createAnalyser();analyser.fftSize=256;source.connect(analyser);const data=new Uint8Array(analyser.frequencyBinCount);const draw=()=>{if(!context||context.state==='closed')return;analyser.getByteTimeDomainData(data);let sum=0;for(const n of data){const x=(n-128)/128;sum+=x*x}$('meter').style.width=Math.min(100,Math.sqrt(sum/data.length)*240)+'%';raf=requestAnimationFrame(draw)};draw()}catch(e){console.error(e);await stopAudio();setStatus(e.message||'Could not start audio. Check microphone permissions.');$('start').disabled=false}});
 $('stop').addEventListener('click',stopAudio);navigator.mediaDevices?.addEventListener?.('devicechange',refreshDevices);refreshDevices().catch(()=>{});labels();window.addEventListener('beforeunload',()=>{try{stream?.getTracks().forEach(t=>t.stop());context?.close()}catch{}});
 </script>
 </body>
