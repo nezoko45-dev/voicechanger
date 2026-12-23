@@ -2320,3 +2320,5 @@ if (typeof module !== 'undefined' && module && module.exports) {
     Reverb: Reverb
   };
 }
+// Expose the Biquad constructor on the browser-global DSP namespace.
+DSP.Biquad = Biquad;
