@@ -2385,6 +2385,7 @@ if (typeof module !== 'undefined' && module && module.exports) {
 }
 // Expose the Biquad constructor on the browser-global DSP namespace.
 DSP.Biquad = Biquad;
+if (typeof window !== "undefined") window.DSP = DSP;
 
 </script>
 <script>
