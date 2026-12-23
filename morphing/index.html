@@ -2412,46 +2412,78 @@ function labels(){const v=read();$('toneValue').textContent=(v.tone>=0?'+':'')+v
 ['tone','resonance','air','muffle','warmth','pitch','formant'].forEach(id=>$(id).addEventListener('input',()=>{document.querySelectorAll('.preset').forEach(b=>b.classList.remove('active'));labels()}));
 document.querySelectorAll('.preset').forEach(b=>b.addEventListener('click',()=>{for(const k of ['tone','resonance','air','muffle','warmth'])$(k).value=b.dataset[k];$('pitch').value=5;$('formant').value=2.5;document.querySelectorAll('.preset').forEach(x=>x.classList.toggle('active',x===b));labels()}));
 async function refreshDevices(){if(!navigator.mediaDevices?.enumerateDevices)return;const ds=await navigator.mediaDevices.enumerateDevices();for(const [id,kind,title] of [['mic','audioinput','Default microphone'],['output','audiooutput','Default speakers']]){const el=$(id),old=el.value;el.innerHTML='';const op=document.createElement('option');op.value='';op.textContent=title;el.append(op);ds.filter(d=>d.kind===kind).forEach((d,i)=>{const o=document.createElement('option');o.value=d.deviceId;o.textContent=d.label||kind+' '+(i+1);el.append(o)});if([...el.options].some(o=>o.value===old))el.value=old}}
-// Autocorrelation pitch estimate. Search range corresponds to roughly 65–420 Hz.
-function detectPeriod(x,sr){
- const dec=4,n=Math.floor(x.length/dec),z=new Float32Array(n);let mean=0;
- for(let i=0;i<n;i++){z[i]=x[i*dec];mean+=z[i]}mean/=n;
- let energy=0;for(let i=0;i<n;i++){z[i]-=mean;energy+=z[i]*z[i]}
- if(energy<1e-5)return 0;
- const minLag=Math.max(2,Math.floor(sr/dec/420)),maxLag=Math.min(Math.floor(sr/dec/65),Math.floor(n*.48));
- let best=0,bestScore=0;
- for(let lag=minLag;lag<=maxLag;lag++){let corr=0,a=0,b=0;for(let i=lag;i<n;i++){const u=z[i],v=z[i-lag];corr+=u*v;a+=u*u;b+=v*v}const score=corr/Math.sqrt((a*b)||1);if(score>bestScore){bestScore=score;best=lag}}
- return bestScore>.30?best*dec:0;
+// Track voiced periods across overlapping 40ms frames, every 10ms.
+function detectPeriods(x,sr){
+ const dec=4, frame=Math.max(64,Math.floor(sr*.040/dec)), hop=Math.max(32,Math.floor(sr*.010/dec));
+ const z=new Float32Array(Math.ceil(x.length/dec));
+ for(let i=0;i<z.length;i++)z[i]=x[Math.min(x.length-1,i*dec)]||0;
+ const minLag=Math.max(2,Math.floor(sr/dec/400)),maxLag=Math.min(Math.floor(sr/dec/70),Math.floor(frame*.48));
+ const periods=[],centers=[];
+ for(let at=0;at+frame<z.length;at+=hop){
+  let mean=0;for(let i=0;i<frame;i++)mean+=z[at+i];mean/=frame;
+  let energy=0;for(let i=0;i<frame;i++){const v=z[at+i]-mean;energy+=v*v}
+  let best=0,bestScore=0;
+  if(energy>1e-5)for(let lag=minLag;lag<=maxLag;lag++){
+   let corr=0,a=0,b=0;
+   for(let i=lag;i<frame;i++){const u=z[at+i]-mean,v=z[at+i-lag]-mean;corr+=u*v;a+=u*u;b+=v*v}
+   const score=corr/Math.sqrt((a*b)||1);
+   if(score>bestScore){bestScore=score;best=lag}
+  }
+  centers.push((at+frame*.5)*dec);
+  periods.push(bestScore>.32?best*dec:0);
+ }
+ // Median smooth only voiced estimates to reject octave jumps and transients.
+ const smooth=periods.map((p,i)=>{
+  const a=periods.slice(Math.max(0,i-2),Math.min(periods.length,i+3)).filter(v=>v>0).sort((u,v)=>u-v);
+  return a.length?a[Math.floor(a.length/2)]:0;
+ });
+ return {centers,periods:smooth,hop:hop*dec};
 }
-// PSOLA: re-space pitch-synchronous waveform grains; local source scaling adjusts formant character.
-function psola(input,sr,pitchSemitones,formantSemitones){
- const n=input.length,period=detectPeriod(input,sr);
- if(!period)return input.slice();
+function feminize(input,sr,pitchSemitones,formantSemitones){
+ const n=input.length,track=detectPeriods(input,sr);
+ if(!track.periods.some(p=>p>0))return input.slice();
  const ratio=Math.pow(2,pitchSemitones/12),formantScale=Math.pow(2,formantSemitones/12);
  if(Math.abs(ratio-1)<.008&&Math.abs(formantScale-1)<.008)return input.slice();
+ const periodAt=pos=>{
+  const i=Math.max(0,Math.min(track.periods.length-1,Math.round(pos/track.hop)));
+  return track.periods[i]||0;
+ };
  const marks=[];
- for(let p=0;p<n;p+=period){let best=p,peak=-Infinity;const lo=Math.max(1,p-Math.floor(period*.22)),hi=Math.min(n-2,p+Math.floor(period*.22));for(let i=lo;i<=hi;i++){const v=input[i];if(v>peak){peak=v;best=i}}if(!marks.length||best-marks[marks.length-1]>period*.45)marks.push(best)}
+ for(let p=0;p<n;){
+  const period=periodAt(p);if(!period){p+=Math.max(1,Math.floor(sr*.005));continue}
+  let best=p,peak=-Infinity;
+  const radius=Math.max(2,Math.floor(period*.22));
+  for(let i=Math.max(1,p-radius);i<Math.min(n-1,p+radius);i++){const v=input[i];if(v>peak){peak=v;best=i}}
+  if(!marks.length||best-marks[marks.length-1]>period*.45)marks.push(best);
+  p+=period;
+ }
  if(marks.length<2)return input.slice();
- const out=new Float32Array(n),weight=new Float32Array(n),synthHop=period/ratio,half=Math.max(8,Math.round(period*.92));
- let si=0,sourceIndex=0;
- for(let center=0;center<n;center+=synthHop){
+ const out=input.slice(),weight=new Float32Array(n),sum=new Float32Array(n);
+ let sourceIndex=0;
+ for(let center=0;center<n;){
+  const period=periodAt(center);
+  if(!period){center+=Math.max(1,Math.floor(sr*.005));continue}
   while(sourceIndex+1<marks.length&&Math.abs(marks[sourceIndex+1]-center)<Math.abs(marks[sourceIndex]-center))sourceIndex++;
-  const src=marks[sourceIndex];
+  const src=marks[sourceIndex],half=Math.max(8,Math.round(period*.9)),synthHop=Math.max(1,period/ratio);
   const left=Math.max(-half,-center),right=Math.min(half,n-1-center);
   for(let j=left;j<=right;j++){
-   const dst=center+j,srcPos=src+j*formantScale,idx=Math.floor(srcPos),frac=srcPos-idx;
+   const dst=Math.round(center+j),srcPos=src+j*formantScale,idx=Math.floor(srcPos),frac=srcPos-idx;
    if(idx<0||idx+1>=n)continue;
    const sample=input[idx]*(1-frac)+input[idx+1]*frac;
    const w=.5+.5*Math.cos(Math.PI*j/(half+1));
-   out[dst]+=sample*w;weight[dst]+=w;
+   sum[dst]+=sample*w;weight[dst]+=w;
   }
-  si++;
+  center+=synthHop;
  }
- for(let i=0;i<n;i++)out[i]=weight[i]>.0001?out[i]/weight[i]:input[i];
- // Short edge blends reduce discontinuities between callback frames.
- const fade=Math.min(Math.floor(sr*.003),Math.floor(n/4));
- for(let i=0;i<fade;i++){const t=(i+1)/(fade+1);out[i]=input[i]*(1-t)+out[i]*t;const k=n-1-i;out[k]=input[k]*(1-t)+out[k]*t}
+ for(let i=0;i<n;i++)if(weight[i]>.0001)out[i]=sum[i]/weight[i];
+ // Keep short unvoiced/transient edges natural instead of forcing them through PSOLA.
+ const edge=Math.min(Math.floor(sr*.005),Math.floor(n/4));
+ for(let i=0;i<edge;i++){const t=(i+1)/(edge+1),k=n-1-i;out[i]=input[i]*(1-t)+out[i]*t;out[k]=input[k]*(1-t)+out[k]*t}
  return out;
+}
+// Backward-compatible name for the live processing chain.
+function psola(input,sr,pitchSemitones,formantSemitones){
+ return feminize(input,sr,pitchSemitones,formantSemitones);
 }
 async function stopAudio(){cancelAnimationFrame(raf);try{source?.disconnect();processor?.disconnect()}catch{}if(monitor){monitor.pause();monitor.srcObject=null;monitor.remove();monitor=null}stream?.getTracks().forEach(t=>t.stop());stream=null;if(context){try{await context.close()}catch{}context=null}source=processor=analyser=null;filters=[];previousTail=null;$('start').disabled=false;$('stop').disabled=true;$('meter').style.width='0%';setStatus('Stopped.')}
 $('start').addEventListener('click',async()=>{$('start').disabled=true;setStatus('Opening microphone and initializing PSOLA…');try{if(!window.DSP?.Biquad){const detail=window.__dspBootstrapError||('window.DSP='+typeof window.DSP+', DSP.Biquad='+typeof window.DSP?.Biquad);throw Error('DSP.js bootstrap failed: '+detail+'.');}if(!isSecureContext)throw Error('Microphone access requires HTTPS. Open this page through GitHub Pages.');const micId=$('mic').value,outId=$('output').value;stream=await navigator.mediaDevices.getUserMedia({audio:{deviceId:micId?{exact:micId}:undefined,echoCancellation:false,noiseSuppression:false,autoGainControl:false,channelCount:1}});await refreshDevices();context=new AudioContext({latencyHint:'interactive'});await context.resume();source=context.createMediaStreamSource(stream);processor=context.createScriptProcessor(4096,1,1);buildFilters();apply();processor.onaudioprocess=e=>{const input=e.inputBuffer.getChannelData(0);const v=read();let data=psola(input,context.sampleRate,v.pitch,v.formant);for(const f of filters)data=f.process(new Float64Array(data));const out=e.outputBuffer.getChannelData(0);for(let i=0;i<out.length;i++){const x=data[i]||0;out[i]=x/(1+Math.abs(x)*.18)}};const dest=context.createMediaStreamDestination();source.connect(processor);processor.connect(dest);monitor=document.createElement('audio');monitor.autoplay=true;monitor.controls=true;monitor.volume=1;monitor.playsInline=true;monitor.srcObject=dest.stream;monitor.setAttribute('aria-label','Processed voice output');monitor.style.cssText='display:block;width:100%;margin-top:14px;border-radius:12px';$('start').closest('.panel').append(monitor);if(outId){if(typeof monitor.setSinkId!=='function')throw Error('This browser cannot select an output device.');await monitor.setSinkId(outId)}await monitor.play();$('stop').disabled=false;setStatus('PSOLA pitch + formant morphing live — listen to the Processed audio player below.',true);analyser=context.createAnalyser();analyser.fftSize=256;source.connect(analyser);const data=new Uint8Array(analyser.frequencyBinCount);const draw=()=>{if(!context||context.state==='closed')return;analyser.getByteTimeDomainData(data);let sum=0;for(const n of data){const x=(n-128)/128;sum+=x*x}$('meter').style.width=Math.min(100,Math.sqrt(sum/data.length)*240)+'%';raf=requestAnimationFrame(draw)};draw()}catch(e){console.error(e);await stopAudio();setStatus(e.message||'Could not start audio. Check microphone permissions.');$('start').disabled=false}});
