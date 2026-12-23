@@ -43,13 +43,13 @@ input[type=range]{width:100%;accent-color:var(--pink);cursor:pointer}.range-meta
 <button class="preset" data-tone="-2" data-resonance="-1.5" data-air="5" data-muffle="18" data-warmth="3"><strong>Deep warm</strong><small>Lower tone and fuller body</small></button>
 </div>
 <div class="control"><label for="tone"><span>Low tone / body</span><output id="toneValue">+2.0 dB</output></label><input id="tone" type="range" min="-8" max="8" step=".25" value="2"><div class="range-meta"><span>Lower</span><span>Higher</span></div></div>
-<div class="control"><label for="resonance"><span>Vocal resonance EQ</span><output id="resonanceValue">+1.5 dB</output></label><input id="resonance" type="range" min="-6" max="6" step=".25" value="2.5"><div class="range-meta"><span>Deeper</span><span>Lighter</span></div></div>
+<div class="control"><label for="resonance"><span>Vocal resonance EQ</span><output id="resonanceValue">+1.5 dB</output></label><input id="resonance" type="range" min="-6" max="6" step=".25" value="1.5"><div class="range-meta"><span>Deeper</span><span>Lighter</span></div></div>
 <div class="control"><label for="air"><span>Air / presence</span><output id="airValue">25%</output></label><input id="air" type="range" min="0" max="100" step="1" value="25"><div class="range-meta"><span>Soft</span><span>Airy</span></div></div>
 <div class="control"><label for="muffle"><span>Muffle</span><output id="muffleValue">38%</output></label><input id="muffle" type="range" min="0" max="100" step="1" value="38"><div class="range-meta"><span>Clear</span><span>Covered</span></div></div>
 <div class="control"><label for="warmth"><span>Low warmth</span><output id="warmthValue">+1.5 dB</output></label><input id="warmth" type="range" min="-4" max="5" step=".5" value="1.5"><div class="range-meta"><span>Lean</span><span>Full</span></div></div>
 
 <div class="control"><label for="pitch"><span>Pitch shift</span><output id="pitchValue">+3.5 semitones</output></label><input id="pitch" type="range" min="-4" max="8" step=".25" value="5"><div class="range-meta"><span>Lower</span><span>Higher</span></div></div>
-<div class="control"><label for="formant"><span>Formant shift</span><output id="formantValue">+1.5 semitones</output></label><input id="formant" type="range" min="-4" max="5" step=".25" value="1.5"><div class="range-meta"><span>Deeper</span><span>Lighter</span></div></div>
+<div class="control"><label for="formant"><span>Formant shift</span><output id="formantValue">+1.5 semitones</output></label><input id="formant" type="range" min="-4" max="5" step=".25" value="2.5"><div class="range-meta"><span>Deeper</span><span>Lighter</span></div></div>
 <p class="note">PSOLA changes pitch by placing detected voice cycles at new synthesis intervals. Formant scaling adjusts the spectral character, while DSP.js handles finishing EQ. Pitch/formant controls work on voiced sounds; unvoiced consonants are kept close to the original signal.</p>
 </section>
 
