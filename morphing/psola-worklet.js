@@ -59,7 +59,7 @@ class RealtimePSOLAProcessor extends AudioWorkletProcessor {
       this.correlation[lag] = score;
       if (score > best) { best = score; bestLag = lag; }
     }
-    if (best > 0.42 && bestLag > 0) {
+    if (best > 0.35 && bestLag > 0) {
       const threshold = Math.max(0.38, best * 0.82);
       for (let lag = 70; lag < 343; lag++) {
         const score = this.correlation[lag];
@@ -121,7 +121,7 @@ class RealtimePSOLAProcessor extends AudioWorkletProcessor {
 
       const crossing = this.previousSample <= 0 && x > 0;
       const distance = this.lastMark < 0 ? Infinity : n - this.lastMark;
-      if (this.confidence >= 0.40) {
+      if (this.confidence >= 0.30) {
         if (this.lastMark < 0 && crossing) {
           this.lastMark = n;
           this.enqueueMark(n);
@@ -156,9 +156,8 @@ class RealtimePSOLAProcessor extends AudioWorkletProcessor {
         // Keep consonants, breaths, and brief pitch-tracker dropouts audible.
         // Fade between the PSOLA grains and latency-matched dry audio instead
         // of outputting digital silence whenever no grain covers a sample.
-        const targetMix = this.enabled && this.confidence >= 0.40 && weight > 0.015
-          ? Math.min(1, weight / 0.22) : 0;
-        const mixSmoothing = 1 - Math.exp(-1 / (sampleRate * 0.012));
+        const targetMix = this.enabled && this.confidence >= 0.30 && weight > 0.002 ? 1 : 0;
+        const mixSmoothing = 1 - Math.exp(-1 / (sampleRate * 0.002));
         this.outputMix += (targetMix - this.outputMix) * mixSmoothing;
         output[i] = dry * (1 - this.outputMix) + synthesized * this.outputMix;
         this.ola[slot] = 0;
