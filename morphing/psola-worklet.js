@@ -36,7 +36,7 @@ class RealtimePSOLAProcessor extends AudioWorkletProcessor {
     let bestLag = 0;
     let best = -1;
     let energy = 0;
-    for (let i = 0; i < count; i += 2) {
+    for (let i = 0; i < count; i++) {
       const x = this.inputRing[(end - (count - i) * 2) & this.mask];
       energy += x * x;
     }
@@ -44,9 +44,9 @@ class RealtimePSOLAProcessor extends AudioWorkletProcessor {
       this.confidence *= 0.7;
       return;
     }
-    for (let lag = 35; lag <= 345; lag++) {
+    for (let lag = 69; lag <= 343; lag++) {
       let cross = 0, a2 = 0, b2 = 0;
-      for (let i = lag; i < count; i += 2) {
+      for (let i = lag; i < count; i++) {
         const a = this.inputRing[(end - (count - i) * 2) & this.mask];
         const b = this.inputRing[(end - (count - i + lag) * 2) & this.mask];
         cross += a * b;
