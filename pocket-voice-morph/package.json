@@ -29,6 +29,7 @@
       "node_modules/**/*"
     ],
     "asarUnpack": [
+      "tts-worker.js",
       "node_modules/sherpa-onnx-node/**/*"
     ],
     "npmRebuild": true,
