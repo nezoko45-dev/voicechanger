@@ -18,6 +18,7 @@ class PhaseVocoderProcessor extends AudioWorkletProcessor {
     this.synthPhase=new Float64Array(this.half+1);
     this.mag=new Float32Array(this.half+1);
     this.analysisPhase=new Float32Array(this.half+1);
+    this.peakOf=new Int16Array(this.half+1);
     this.inputSpectrumRe=new Float32Array(this.N); this.inputSpectrumIm=new Float32Array(this.N);
     this.phaseInitialized=false;
     this.instFreq=new Float32Array(this.half+1);
@@ -74,14 +75,30 @@ class PhaseVocoderProcessor extends AudioWorkletProcessor {
       this.mag[k]=Math.hypot(this.re[k],this.im[k]);
       this.analysisPhase[k]=phase;
     }
+    // Assign each bin to its nearest local spectral peak. Phase locking keeps
+    // neighboring harmonics coherent instead of giving every bin an unrelated phase.
+    for(let k=0;k<=half;k++){
+      let peak=k;
+      if(k>0&&k<half){
+        let left=k,right=k;
+        while(left>1&&this.mag[left-1]>this.mag[left])left--;
+        while(right<half-1&&this.mag[right+1]>this.mag[right])right++;
+        peak=this.mag[left]>=this.mag[right]?left:right;
+      }
+      this.peakOf[k]=peak;
+    }
     this.re.fill(0);this.im.fill(0);
     for(let k=0;k<=half;k++){
       const outBin=k*ratio;
       if(outBin>half-1)continue;
       const mag=this.mag[k];
       if(mag<1e-9)continue;
-      const phase=this.phaseInitialized?this.synthPhase[k]+this.instFreq[k]*H:this.analysisPhase[k];
-      this.synthPhase[k]=phase;
+      const peak=this.peakOf[k];
+      const peakPhase=this.phaseInitialized?this.synthPhase[peak]+this.instFreq[peak]*H:this.analysisPhase[peak];
+      if(k===peak)this.synthPhase[k]=peakPhase;
+      let relative=this.analysisPhase[k]-this.analysisPhase[peak];
+      relative-=twoPi*Math.round(relative/twoPi);
+      const phase=peakPhase+relative;
       const lo=Math.floor(outBin),frac=outBin-lo;
       const c=Math.cos(phase)*mag,s=Math.sin(phase)*mag;
       const a=1-frac,b=frac;
