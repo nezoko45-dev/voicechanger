@@ -1,3 +1,10 @@
+function perlin1D(x){
+  const i=Math.floor(x),f=x-i,fade=f*f*f*(f*(f*6-15)+10);
+  const hash=n=>{n=(n<<13)^n;return 1-(((n*(n*n*15731+789221)+1376312589)&0x7fffffff)/1073741824);};
+  const a=hash(i)*f,b=hash(i+1)*(f-1);
+  return Math.max(-1,Math.min(1,(a+(b-a)*fade)*1.65));
+}
+
 class RealtimePSOLAProcessor extends AudioWorkletProcessor {
   constructor(options) {
     super();
@@ -18,6 +25,9 @@ class RealtimePSOLAProcessor extends AudioWorkletProcessor {
     this.outputMix = 0;
     this.synthesisCenter = NaN;
     this.pitchSemitones = 2;
+    this.perlinEnabled = false;
+    this.pitchVariation = 0.25;
+    this.noiseRate = 0.30;
     this.enabled = true;
     this.markQueue = new Float64Array(64);
     this.periodQueue = new Float32Array(64);
@@ -29,6 +39,9 @@ class RealtimePSOLAProcessor extends AudioWorkletProcessor {
         this.pitchSemitones = Math.max(-4, Math.min(12, data.pitchSemitones));
       }
       if (typeof data.enabled === 'boolean') this.enabled = data.enabled;
+      if (typeof data.perlinEnabled === 'boolean') this.perlinEnabled = data.perlinEnabled;
+      if (Number.isFinite(data.pitchVariation)) this.pitchVariation = Math.max(0, Math.min(0.8, data.pitchVariation));
+      if (Number.isFinite(data.noiseRate)) this.noiseRate = Math.max(0.05, Math.min(1, data.noiseRate));
     };
   }
 
@@ -87,7 +100,9 @@ class RealtimePSOLAProcessor extends AudioWorkletProcessor {
   scheduleGrain(mark, period) {
     if (!this.enabled || this.confidence < 0.40) return;
     const half = Math.max(40, Math.min(700, Math.round(period)));
-    const ratio = Math.pow(2, this.pitchSemitones / 12);
+    const time = mark / sampleRate;
+    const wander = this.perlinEnabled ? perlin1D(time * this.noiseRate) * this.pitchVariation : 0;
+    const ratio = Math.pow(2, (this.pitchSemitones + wander) / 12);
     if (!Number.isFinite(this.synthesisCenter)) {
       this.synthesisCenter = mark;
     } else {
