@@ -20,7 +20,7 @@ input[type=range]{width:100%;accent-color:var(--pink);cursor:pointer}.range-meta
 </head>
 <body>
 <main>
-<header class="top"><div class="logo">↝</div><div><h1>Voicechanger Morphing</h1><p class="sub">Real-time PSOLA pitch + formant morphing · smoother pitch-mark tracking</p></div></header>
+<header class="top"><div class="logo">↝</div><div><h1>Voicechanger Morphing</h1><p class="sub">Real-time Signalsmith Stretch + PSOLA feminize morphing</p></div></header>
 
 <section class="panel">
 <h2>Live audio</h2>
@@ -35,13 +35,13 @@ input[type=range]{width:100%;accent-color:var(--pink);cursor:pointer}.range-meta
 </section>
 
 <section class="panel">
-<h2>PSOLA controls</h2>
+<h2>Voice morph controls</h2>
 <div class="control"><label for="pitch"><span>Pitch shift</span><output id="pitchValue">+3.00 semitones</output></label><input id="pitch" type="range" min="-4" max="8" step=".25" value="3"><div class="range-meta"><span>Lower</span><span>Higher</span></div></div>
 <div class="control"><label for="formant"><span>Formant shift</span><output id="formantValue">+1.00 semitones</output></label><input id="formant" type="range" min="-4" max="5" step=".25" value="1"><div class="range-meta"><span>Deeper</span><span>Lighter</span></div></div>
-<p class="note">Only PSOLA pitch and formant processing is applied. No second dry voice is mixed into the output.</p>
+<p class="note">Signalsmith Stretch handles 65% of each shift; PSOLA feminize morph handles the remaining 35%. No dry voice is mixed into the output.</p>
 </section>
 
-<footer>Voicechanger Morphing · PSOLA + feminize</footer>
+<footer>Voicechanger Morphing · Signalsmith Stretch + PSOLA feminize</footer>
 </main>
 <script type="module">
 import SignalsmithStretch from './SignalsmithStretch.mjs';
