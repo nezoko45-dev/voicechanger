@@ -52,7 +52,7 @@ let context=null,stream=null,source=null,stretchNode=null,monitor=null,analyser=
 const setStatus=(s,live=false)=>{$('status').textContent=s;$('dot').classList.toggle('live',live)};
 const read=()=>({pitch:+$('pitch').value,formant:+$('formant').value});
 function labels(){const v=read();$('pitchValue').textContent=(v.pitch>=0?'+':'')+v.pitch.toFixed(2)+' semitones';$('formantValue').textContent=(v.formant>=0?'+':'')+v.formant.toFixed(2)+' semitones'}
-async function updateMorph(){labels();if(!stretchNode||!context)return;const v=read();try{await stretchNode.schedule({output:context.currentTime+stretchNode.latency(),active:true,semitones:v.pitch,formantSemitones:v.formant,formantCompensation:true,formantBaseHz:0});}catch(e){console.warn('Signalsmith parameter update:',e)}}
+async function updateMorph(){labels();if(!stretchNode||!context)return;const v=read();try{const when=context.currentTime+stretchNode.latency();await stretchNode.schedule({outputTime:when,output:when,active:true,rate:1,semitones:v.pitch,formantSemitones:v.formant,formantCompensation:true,formantBaseHz:0});$('status').textContent='Pitch '+(v.pitch>=0?'+':'')+v.pitch.toFixed(2)+' st · formants '+(v.formant>=0?'+':'')+v.formant.toFixed(2)+' st · Signalsmith updated';}catch(e){console.error('Signalsmith parameter update failed:',e);setStatus('Voice morph update failed: '+(e.message||e));}}
 ['pitch','formant'].forEach(id=>$(id).addEventListener('input',updateMorph));
 async function refreshDevices(){if(!navigator.mediaDevices?.enumerateDevices)return;const ds=await navigator.mediaDevices.enumerateDevices();for(const [id,kind,title] of [['mic','audioinput','Default microphone'],['output','audiooutput','Default speakers']]){const el=$(id),old=el.value;el.innerHTML='';const op=document.createElement('option');op.value='';op.textContent=title;el.append(op);ds.filter(d=>d.kind===kind).forEach((d,i)=>{const o=document.createElement('option');o.value=d.deviceId;o.textContent=d.label||kind+' '+(i+1);el.append(o)});if([...el.options].some(o=>o.value===old))el.value=old}}
 async function stopAudio(){cancelAnimationFrame(raf);try{source?.disconnect();stretchNode?.stop();stretchNode?.disconnect();effectNodes.forEach(n=>{try{n.disconnect()}catch{}})}catch{}if(monitor){monitor.pause();monitor.srcObject=null;monitor.remove();monitor=null}stream?.getTracks().forEach(t=>t.stop());stream=null;if(context){try{await context.close()}catch{}context=null}source=stretchNode=analyser=null;effectNodes=[];$('start').disabled=false;$('stop').disabled=true;$('meter').style.width='0%';setStatus('Stopped.')}
@@ -67,7 +67,8 @@ $('start').addEventListener('click',async()=>{
   stretchNode=await SignalsmithStretch(context,{numberOfInputs:1,numberOfOutputs:1,outputChannelCount:[1],channelCount:1,channelCountMode:'explicit'});
   await stretchNode.configure({blockMs:120,intervalMs:30,splitComputation:true});
   const initial=read();
-  await stretchNode.schedule({output:context.currentTime+stretchNode.latency(),active:true,semitones:initial.pitch,formantSemitones:initial.formant,formantCompensation:true,formantBaseHz:0});
+  const morphStartTime=context.currentTime+stretchNode.latency();
+  await stretchNode.start({outputTime:morphStartTime,output:morphStartTime,active:true,rate:1,semitones:initial.pitch,formantSemitones:initial.formant,formantCompensation:true,formantBaseHz:0});
   // Gentle tone shaping: one clean pitch/formant stage, followed by subtle
   // EQ and compression. Reverb is mixed only with the processed signal.
   const highpass=context.createBiquadFilter();highpass.type='highpass';highpass.frequency.value=78;highpass.Q.value=.707;
