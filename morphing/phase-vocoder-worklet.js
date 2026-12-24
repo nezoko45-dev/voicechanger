@@ -17,6 +17,7 @@ class PhaseVocoderProcessor extends AudioWorkletProcessor {
     this.prevPhase=new Float32Array(this.half+1);
     this.synthPhase=new Float64Array(this.half+1);
     this.mag=new Float32Array(this.half+1);
+    this.analysisPhase=new Float32Array(this.half+1);
     this.inputSpectrumRe=new Float32Array(this.N); this.inputSpectrumIm=new Float32Array(this.N);
     this.phaseInitialized=false;
     this.instFreq=new Float32Array(this.half+1);
@@ -71,6 +72,7 @@ class PhaseVocoderProcessor extends AudioWorkletProcessor {
       const omega=twoPi*k/N+delta/H;
       this.instFreq[k]=omega*ratio;
       this.mag[k]=Math.hypot(this.re[k],this.im[k]);
+      this.analysisPhase[k]=phase;
     }
     this.re.fill(0);this.im.fill(0);
     for(let k=0;k<=half;k++){
@@ -78,8 +80,7 @@ class PhaseVocoderProcessor extends AudioWorkletProcessor {
       if(outBin>half-1)continue;
       const mag=this.mag[k];
       if(mag<1e-9)continue;
-      const analysisPhase=Math.atan2(this.im[k],this.re[k]);
-      const phase=this.phaseInitialized?this.synthPhase[k]+this.instFreq[k]*H:analysisPhase;
+      const phase=this.phaseInitialized?this.synthPhase[k]+this.instFreq[k]*H:this.analysisPhase[k];
       this.synthPhase[k]=phase;
       const lo=Math.floor(outBin),frac=outBin-lo;
       const c=Math.cos(phase)*mag,s=Math.sin(phase)*mag;
@@ -87,6 +88,10 @@ class PhaseVocoderProcessor extends AudioWorkletProcessor {
       this.re[lo]+=c*a;this.im[lo]+=s*a;
       if(lo+1<=half){this.re[lo+1]+=c*b;this.im[lo+1]+=s*b;}
     }
+    // Restore Hermitian symmetry so the inverse FFT produces real audio.
+    for(let k=1;k<half;k++){this.re[N-k]=this.re[k];this.im[N-k]=-this.im[k];}
+    this.im[0]=0;this.im[half]=0;
+    this.phaseInitialized=true;
     this.fft(true);
     const ringMask=this.outputRing.length-1;
     const frameStart=(this.write-N)&ringMask;
