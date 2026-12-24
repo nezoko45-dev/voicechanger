@@ -2,32 +2,38 @@
 setlocal
 cd /d "%~dp0"
 echo ==========================================
-echo   Pocket Voice Morph - Voice Engine Setup
+echo   Pocket Voice Morph - Pocket TTS Setup
 echo ==========================================
-where python >nul 2>nul
+where node >nul 2>nul
 if errorlevel 1 (
-  echo Python 3.10-3.14 is required. Install it from https://www.python.org/downloads/
+  echo Node.js 22 or newer is required: https://nodejs.org/
   pause
   exit /b 1
 )
-if not exist "%LOCALAPPDATA%\PocketVoiceMorph\python" (
-  python -m venv "%LOCALAPPDATA%\PocketVoiceMorph\python"
-  if errorlevel 1 goto failed
-)
-set "PY=%LOCALAPPDATA%\PocketVoiceMorph\python\Scripts\python.exe"
-"%PY%" -m pip install --upgrade pip
+where npm >nul 2>nul
 if errorlevel 1 goto failed
-"%PY%" -m pip install -r requirements.txt
-if errorlevel 1 goto failed
-if not exist "%LOCALAPPDATA%\PocketVoiceMorph\vosk-model-small-en-us-0.15" (
-  echo Downloading offline English speech recognition model...
-  powershell -NoProfile -ExecutionPolicy Bypass -Command "$ProgressPreference='SilentlyContinue'; Invoke-WebRequest 'https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip' -OutFile '%TEMP%\vosk-model.zip'; Expand-Archive -Force '%TEMP%\vosk-model.zip' '%LOCALAPPDATA%\PocketVoiceMorph'; Remove-Item '%TEMP%\vosk-model.zip'"
+
+set "ROOT=%LOCALAPPDATA%\PocketVoiceMorph"
+set "MODEL=%ROOT%\sherpa-onnx-pocket-tts-int8-2026-01-26"
+set "ARCHIVE=%TEMP%\pocket-tts-model.tar.bz2"
+if not exist "%MODEL%\lm_flow.int8.onnx" (
+  if not exist "%ROOT%" mkdir "%ROOT%"
+  echo Downloading Pocket TTS voice-cloning model...
+  powershell -NoProfile -ExecutionPolicy Bypass -Command "$ProgressPreference='SilentlyContinue'; Invoke-WebRequest 'https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/sherpa-onnx-pocket-tts-int8-2026-01-26.tar.bz2' -OutFile '%ARCHIVE%'"
   if errorlevel 1 goto failed
+  echo Extracting model files...
+  tar -xjf "%ARCHIVE%" -C "%ROOT%"
+  if errorlevel 1 goto failed
+  del "%ARCHIVE%" >nul 2>nul
 )
+echo Installing Electron and the native Pocket TTS engine...
+call npm install
+if errorlevel 1 goto failed
 echo.
-echo Voice engine installed. You can now launch Pocket Voice Morph.
+echo Pocket TTS is ready. No Python installation is used.
 pause
 exit /b 0
+
 :failed
 echo.
 echo Setup failed. Check the error above and try again.
