@@ -52,8 +52,8 @@
     </div>
     <div class="playerbox">
       <div class="playerhead"><span class="live"></span><span>STREAMINGPLAYER OUTPUT</span><span id="streamState">Waiting for audio</span></div>
-      <audio id="player" controls playsinline></audio>
-      <p class="muted small">Audio is fed directly into one persistent player. Pocket TTS may produce internal audio packets, but they are not exposed as separate clips or played one-by-one.</p>
+      <div class="output-note">Live audio output is routed directly through StreamingPlayer to your selected browser audio device.</div>
+      <p class="muted small">Audio is fed directly into one persistent StreamingPlayer and played through your browser audio output. Internal packets are joined automatically, not exposed as separate clips.</p>
     </div>
     <p id="streamStatus" class="status">Clone a reference voice, enter text, then start the stream.</p>
     <p id="metrics" class="status muted"></p>
