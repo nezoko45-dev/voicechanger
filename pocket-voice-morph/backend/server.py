@@ -2,6 +2,8 @@ import argparse, asyncio, json, os, queue, threading, time, uuid
 from pathlib import Path
 import numpy as np
 import sounddevice as sd
+from scipy.signal import resample_poly
+from math import gcd
 from vosk import Model, KaldiRecognizer
 from fastapi import FastAPI, UploadFile, File, HTTPException
 from fastapi.responses import FileResponse
@@ -20,6 +22,7 @@ SPEECH_DIR = USER / "speech"
 SPEECH_DIR.mkdir(exist_ok=True)
 voice_state_cache = None
 RATE = 16000
+input_rate = RATE
 app = FastAPI()
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 tts = None
@@ -53,6 +56,10 @@ async def recognize_loop():
     while is_listening:
         try: chunk = await asyncio.to_thread(audio_queue.get, True, 0.5)
         except queue.Empty: continue
+        if input_rate != RATE:
+            divisor = gcd(input_rate, RATE)
+            audio = np.frombuffer(chunk, dtype=np.int16)
+            chunk = resample_poly(audio, RATE // divisor, input_rate // divisor).astype(np.int16).tobytes()
         if recognizer.AcceptWaveform(chunk):
             result = json.loads(recognizer.Result())
             text = (result.get("text") or "").strip()
@@ -113,7 +120,7 @@ async def upload_voice(file: UploadFile = File(...)):
 
 @app.post("/start")
 async def start(req: StartRequest):
-    global mic_stream, recognizer, is_listening, worker_task
+    global mic_stream, recognizer, is_listening, worker_task, input_rate
     if vosk_model is None: raise HTTPException(503, "Offline dictation model is missing. Run SETUP-VOICE-ENGINE.bat.")
     if not VOICE_FILE.exists(): raise HTTPException(400, "Upload your cloned voice WAV first.")
     if is_listening: return {"ok":True}
@@ -122,7 +129,9 @@ async def start(req: StartRequest):
         try: audio_queue.get_nowait()
         except queue.Empty: break
     try:
-        mic_stream = sd.RawInputStream(samplerate=RATE, blocksize=8000, device=req.device, dtype="int16", channels=1, callback=audio_callback)
+        device_info = sd.query_devices(req.device, "input")
+        input_rate = int(device_info["default_samplerate"])
+        mic_stream = sd.RawInputStream(samplerate=input_rate, blocksize=max(1, input_rate // 2), device=req.device, dtype="int16", channels=1, callback=audio_callback)
         mic_stream.start()
     except Exception as e: raise HTTPException(400, f"Could not open microphone: {e}")
     is_listening = True
