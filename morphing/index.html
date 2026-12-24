@@ -37,7 +37,7 @@ input[type=range]{width:100%;accent-color:var(--pink);cursor:pointer}.range-meta
 
 <section class="panel">
 <h2>Voice morph controls</h2>
-<div class="control"><label for="pitch"><span>Pitch shift</span><output id="pitchValue">+12.00 semitones</output></label><input id="pitch" type="range" min="-2" max="12" step=".25" value="12"><div class="range-meta"><span>Lower</span><span>Higher</span></div></div>
+<div class="control"><label for="pitch"><span>Pitch shift</span><output id="pitchValue">+8.009 semitones</output></label><input id="pitch" type="range" min="-2" max="12" step=".001" value="8.009"><div class="range-meta"><span>Lower</span><span>Higher</span></div></div>
 <div class="control"><label for="formant"><span>Feminize / formant shift</span><output id="formantValue">1.18×</output></label><input id="formant" type="range" min="1" max="1.35" step=".01" value="1.18"><div class="range-meta"><span>Natural / original</span><span>Brighter / smaller vocal tract</span></div></div>
 <p class="note">Pitch and formants are separate controls. PSOLA shifts vocal pitch; the spectral-envelope processor moves the vocal resonance pattern upward to create the feminine tone. The original microphone signal is not mixed in as a parallel dry track.</p>
 </section>
@@ -49,7 +49,7 @@ input[type=range]{width:100%;accent-color:var(--pink);cursor:pointer}.range-meta
 const $=id=>document.getElementById(id);
 let context=null,stream=null,source=null,psolaNode=null,formantNode=null,monitor=null,analyser=null,raf=0,effectNodes=[];
 const setStatus=(s,live=false)=>{$('status').textContent=s;$('dot').classList.toggle('live',live)};
-function updatePitch(){const v=+$('pitch').value;$('pitchValue').textContent=(v>=0?'+':'')+v.toFixed(2)+' semitones';if(psolaNode)psolaNode.port.postMessage({pitchSemitones:v});}
+function updatePitch(){const v=+$('pitch').value;$('pitchValue').textContent=(v>=0?'+':'')+v.toFixed(3)+' semitones';if(psolaNode)psolaNode.port.postMessage({pitchSemitones:v});}
 function updateFormant(){const v=+$('formant').value;$('formantValue').textContent=v.toFixed(2)+'×';if(formantNode)formantNode.port.postMessage({formantRatio:v,mix:1});}
 $('pitch').addEventListener('input',updatePitch);$('formant').addEventListener('input',updateFormant);
 async function refreshDevices(){if(!navigator.mediaDevices?.enumerateDevices)return;const ds=await navigator.mediaDevices.enumerateDevices();for(const [id,kind,title] of [['mic','audioinput','Default microphone'],['output','audiooutput','Default speakers']]){const el=$(id),old=el.value;el.innerHTML='';const op=document.createElement('option');op.value='';op.textContent=title;el.append(op);ds.filter(d=>d.kind===kind).forEach((d,i)=>{const o=document.createElement('option');o.value=d.deviceId;o.textContent=d.label||kind+' '+(i+1);el.append(o)});if([...el.options].some(o=>o.value===old))el.value=old}}
