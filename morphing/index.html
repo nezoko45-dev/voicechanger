@@ -39,6 +39,10 @@ input[type=range]{width:100%;accent-color:var(--pink);cursor:pointer}.range-meta
 <h2>Voice morph controls</h2>
 <div class="control"><label for="pitch"><span>Pitch shift</span><output id="pitchValue">+5.00 semitones</output></label><input id="pitch" type="range" min="-4" max="12" step=".25" value="5"><div class="range-meta"><span>Lower</span><span>Higher</span></div></div>
 <div class="control"><label for="formant"><span>Formant shift</span><output id="formantValue">+1.00 semitones</output></label><input id="formant" type="range" min="-4" max="5" step=".25" value="1"><div class="range-meta"><span>Deeper</span><span>Lighter</span></div></div>
+<div class="control"><label for="psolaPitch"><span>PSOLA overlapping pitch</span><output id="psolaPitchValue">+2.00 semitones</output></label><input id="psolaPitch" type="range" min="-2" max="8" step=".25" value="2"><div class="range-meta"><span>Lower layer</span><span>Higher layer</span></div></div>
+<div class="control"><label for="psolaBlend"><span>PSOLA layer blend</span><output id="psolaBlendValue">22%</output></label><input id="psolaBlend" type="range" min="0" max="50" step="1" value="22"><div class="range-meta"><span>Signalsmith only</span><span>Equal blend</span></div></div>
+<p class="note">The custom real-time PSOLA AudioWorklet adds a separately pitch-shifted, pitch-synchronous layer over Signalsmith. Both layers come from the microphone, and neither sends an unprocessed dry-mic path to the output.</p>
+
 <p class="note">Signalsmith performs one continuous pitch and formant shift. Gentle EQ, light compression, and a 6.5% room reverb polish the processed voice. No unprocessed microphone signal is mixed in.</p>
 </section>
 
@@ -48,14 +52,17 @@ input[type=range]{width:100%;accent-color:var(--pink);cursor:pointer}.range-meta
 <script type="module">
 import SignalsmithStretch from './SignalsmithStretch.mjs';
 const $=id=>document.getElementById(id);
-let context=null,stream=null,source=null,stretchNode=null,monitor=null,analyser=null,raf=0,effectNodes=[];
+let context=null,stream=null,source=null,stretchNode=null,psolaNode=null,monitor=null,analyser=null,raf=0,effectNodes=[],stretchGain=null,psolaGain=null;
 const setStatus=(s,live=false)=>{$('status').textContent=s;$('dot').classList.toggle('live',live)};
 const read=()=>({pitch:+$('pitch').value,formant:+$('formant').value});
-function labels(){const v=read();$('pitchValue').textContent=(v.pitch>=0?'+':'')+v.pitch.toFixed(2)+' semitones';$('formantValue').textContent=(v.formant>=0?'+':'')+v.formant.toFixed(2)+' semitones'}
+function labels(){const v=read();$('pitchValue').textContent=(v.pitch>=0?'+':'')+v.pitch.toFixed(2)+' semitones';$('formantValue').textContent=(v.formant>=0?'+':'')+v.formant.toFixed(2)+' semitones';$('psolaPitchValue').textContent=(+$('psolaPitch').value>=0?'+':'')+(+$('psolaPitch').value).toFixed(2)+' semitones';$('psolaBlendValue').textContent=$('psolaBlend').value+'%';}
+function updatePSOLA(){labels();if(psolaNode)psolaNode.port.postMessage({pitchSemitones:+$('psolaPitch').value});if(psolaGain&&stretchGain&&context){const blend=(+$('psolaBlend').value)/100;psolaGain.gain.setTargetAtTime(blend,context.currentTime,.025);stretchGain.gain.setTargetAtTime(1-blend,context.currentTime,.025);}}
 async function updateMorph(){labels();if(!stretchNode||!context)return;const v=read();try{const when=context.currentTime+stretchNode.latency();await stretchNode.schedule({outputTime:when,output:when,active:true,rate:1,semitones:v.pitch,formantSemitones:v.formant,formantCompensation:true,formantBaseHz:0});$('status').textContent='Pitch '+(v.pitch>=0?'+':'')+v.pitch.toFixed(2)+' st · formants '+(v.formant>=0?'+':'')+v.formant.toFixed(2)+' st · Signalsmith updated';}catch(e){console.error('Signalsmith parameter update failed:',e);setStatus('Voice morph update failed: '+(e.message||e));}}
 ['pitch','formant'].forEach(id=>$(id).addEventListener('input',updateMorph));
+$('psolaPitch').addEventListener('input',updatePSOLA);
+$('psolaBlend').addEventListener('input',updatePSOLA);
 async function refreshDevices(){if(!navigator.mediaDevices?.enumerateDevices)return;const ds=await navigator.mediaDevices.enumerateDevices();for(const [id,kind,title] of [['mic','audioinput','Default microphone'],['output','audiooutput','Default speakers']]){const el=$(id),old=el.value;el.innerHTML='';const op=document.createElement('option');op.value='';op.textContent=title;el.append(op);ds.filter(d=>d.kind===kind).forEach((d,i)=>{const o=document.createElement('option');o.value=d.deviceId;o.textContent=d.label||kind+' '+(i+1);el.append(o)});if([...el.options].some(o=>o.value===old))el.value=old}}
-async function stopAudio(){cancelAnimationFrame(raf);try{source?.disconnect();stretchNode?.stop();stretchNode?.disconnect();effectNodes.forEach(n=>{try{n.disconnect()}catch{}})}catch{}if(monitor){monitor.pause();monitor.srcObject=null;monitor.remove();monitor=null}stream?.getTracks().forEach(t=>t.stop());stream=null;if(context){try{await context.close()}catch{}context=null}source=stretchNode=analyser=null;effectNodes=[];$('start').disabled=false;$('stop').disabled=true;$('meter').style.width='0%';setStatus('Stopped.')}
+async function stopAudio(){cancelAnimationFrame(raf);try{source?.disconnect();stretchNode?.stop();stretchNode?.disconnect();psolaNode?.disconnect();effectNodes.forEach(n=>{try{n.disconnect()}catch{}})}catch{}if(monitor){monitor.pause();monitor.srcObject=null;monitor.remove();monitor=null}stream?.getTracks().forEach(t=>t.stop());stream=null;if(context){try{await context.close()}catch{}context=null}source=stretchNode=psolaNode=analyser=null;stretchGain=psolaGain=null;effectNodes=[];$('start').disabled=false;$('stop').disabled=true;$('meter').style.width='0%';setStatus('Stopped.')}
 $('start').addEventListener('click',async()=>{
  $('start').disabled=true;setStatus('Opening microphone and preparing natural voice morph…');
  try{
@@ -64,8 +71,18 @@ $('start').addEventListener('click',async()=>{
   stream=await navigator.mediaDevices.getUserMedia({audio:{deviceId:micId?{exact:micId}:undefined,echoCancellation:false,noiseSuppression:false,autoGainControl:false,channelCount:1}});
   await refreshDevices();context=new AudioContext({latencyHint:'interactive'});await context.resume();
   source=context.createMediaStreamSource(stream);
+  await context.audioWorklet.addModule('./psola-worklet.js');
+  psolaNode=new AudioWorkletNode(context,'realtime-psola',{numberOfInputs:1,numberOfOutputs:1,outputChannelCount:[1],channelCount:1,channelCountMode:'explicit'});
   stretchNode=await SignalsmithStretch(context,{numberOfInputs:1,numberOfOutputs:1,outputChannelCount:[1],channelCount:1,channelCountMode:'explicit'});
   await stretchNode.configure({blockMs:120,intervalMs:30,splitComputation:true});
+  psolaNode.port.postMessage({pitchSemitones:+$('psolaPitch').value});
+  stretchGain=context.createGain();psolaGain=context.createGain();
+  const psolaLatency=2048/context.sampleRate,stretchLatency=stretchNode.latency(),commonLatency=Math.max(psolaLatency,stretchLatency);
+  const stretchAlign=context.createDelay(2),psolaAlign=context.createDelay(2);
+  stretchAlign.delayTime.value=Math.max(0,commonLatency-stretchLatency);
+  psolaAlign.delayTime.value=Math.max(0,commonLatency-psolaLatency);
+  const sum=context.createGain();
+  effectNodes=[stretchGain,psolaGain,stretchAlign,psolaAlign,sum];
   const initial=read();
   const morphStartTime=context.currentTime+stretchNode.latency();
   await stretchNode.start({outputTime:morphStartTime,output:morphStartTime,active:true,rate:1,semitones:initial.pitch,formantSemitones:initial.formant,formantCompensation:true,formantBaseHz:0});
@@ -82,9 +99,12 @@ $('start').addEventListener('click',async()=>{
   convolver.buffer=impulse;convolver.normalize=true;
   const wet=context.createGain();wet.gain.value=.065;
   const dest=context.createMediaStreamDestination();
-  source.connect(stretchNode);stretchNode.connect(highpass);highpass.connect(warmth);warmth.connect(presence);presence.connect(air);air.connect(compressor);
+  source.connect(stretchNode);source.connect(psolaNode);
+  stretchNode.connect(stretchAlign);stretchAlign.connect(stretchGain);psolaNode.connect(psolaAlign);psolaAlign.connect(psolaGain);
+  const blend=(+$('psolaBlend').value)/100;stretchGain.gain.value=1-blend;psolaGain.gain.value=blend;
+  stretchGain.connect(sum);psolaGain.connect(sum);sum.connect(highpass);highpass.connect(warmth);warmth.connect(presence);presence.connect(air);air.connect(compressor);
   compressor.connect(direct);direct.connect(dest);compressor.connect(convolver);convolver.connect(wet);wet.connect(dest);
-  effectNodes=[highpass,warmth,presence,air,compressor,direct,convolver,wet];
+  effectNodes.push(highpass,warmth,presence,air,compressor,direct,convolver,wet);
   monitor=document.createElement('audio');monitor.autoplay=true;monitor.controls=true;monitor.volume=1;monitor.playsInline=true;monitor.srcObject=dest.stream;monitor.setAttribute('aria-label','Processed natural voice output');monitor.style.cssText='display:block;width:100%;margin-top:14px;border-radius:12px';$('start').closest('.panel').append(monitor);
   if(outId){if(typeof monitor.setSinkId!=='function')throw Error('This browser cannot select an output device.');await monitor.setSinkId(outId)}
   await monitor.play();$('stop').disabled=false;setStatus('Natural pitch + formant morph live — subtle processed-voice reverb and studio tone shaping.',true);
