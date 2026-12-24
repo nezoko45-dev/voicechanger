@@ -14,7 +14,7 @@ function waitForBackend() {
         else retry();
       }).on("error", retry);
       function retry() {
-        if (Date.now() - started > 90000) reject(new Error("Pocket TTS backend did not start. Run SETUP-VOICE-ENGINE.bat."));
+        if (Date.now() - started > 300000) reject(new Error("Pocket TTS backend did not start. Run SETUP-VOICE-ENGINE.bat."));
         else setTimeout(check, 700);
       }
     };
@@ -25,7 +25,7 @@ function startBackend() {
   const root = app.isPackaged ? path.join(process.resourcesPath, "backend") : path.join(__dirname, "backend");
   const script = path.join(root, "server.py");
   const candidates = [
-    path.join(app.getPath("userData"), "python", "Scripts", "python.exe"),
+    path.join(process.env.LOCALAPPDATA || app.getPath("userData"), "PocketVoiceMorph", "python", "Scripts", "python.exe"),
     "python"
   ];
   let command = candidates[0];
