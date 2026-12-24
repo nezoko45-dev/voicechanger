@@ -123,6 +123,8 @@ class RealtimePSOLAProcessor extends AudioWorkletProcessor {
         }
       } else {
         this.lastMark = -1;
+        this.synthesisCenter = NaN;
+        this.queueRead = this.queueWrite;
       }
       this.previousSample = x;
 
