@@ -6,7 +6,7 @@ export default defineConfig({
     target: "es2022",
     outDir: "dist",
     emptyOutDir: true,
-    rollupOptions: { input: ["index.html", "dictation.html"] }
+    rollupOptions: { input: ["index.html", "dictation.html", "female.html"] }
   },
   optimizeDeps: { exclude: ["pocket-tts-js"] }
 });
