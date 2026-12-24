@@ -88,7 +88,7 @@ class RealtimePSOLAProcessor extends AudioWorkletProcessor {
     const half = Math.max(40, Math.min(700, Math.round(period)));
     const ratio = Math.pow(2, this.pitchSemitones / 12);
     if (!Number.isFinite(this.synthesisCenter)) {
-      this.synthesisCenter = mark + this.delaySamples;
+      this.synthesisCenter = mark;
     } else {
       this.synthesisCenter += period / ratio;
     }
