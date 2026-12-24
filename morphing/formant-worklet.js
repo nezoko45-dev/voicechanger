@@ -1,3 +1,10 @@
+function perlin1D(x){
+  const i=Math.floor(x),f=x-i,fade=f*f*f*(f*(f*6-15)+10);
+  const hash=n=>{n=(n<<13)^n;return 1-(((n*(n*n*15731+789221)+1376312589)&0x7fffffff)/1073741824);};
+  const a=hash(i)*f,b=hash(i+1)*(f-1);
+  return Math.max(-1,Math.min(1,(a+(b-a)*fade)*1.65));
+}
+
 class FormantMorphProcessor extends AudioWorkletProcessor {
   constructor() {
     super();
@@ -11,11 +18,15 @@ class FormantMorphProcessor extends AudioWorkletProcessor {
     this.envelope=new Float32Array(this.N/2+1);
     this.gain=new Float32Array(this.N/2+1);
     this.formantRatio=1.18; this.mix=1;
+    this.perlinEnabled=false; this.formantVariation=0.015; this.noiseRate=0.30;
     for(let i=0;i<this.N;i++) this.window[i]=0.5-0.5*Math.cos(2*Math.PI*i/(this.N-1));
     this.port.onmessage=e=>{
       const d=e.data||{};
       if(Number.isFinite(d.formantRatio)) this.formantRatio=Math.max(1,Math.min(1.4,d.formantRatio));
       if(Number.isFinite(d.mix)) this.mix=Math.max(0,Math.min(1,d.mix));
+      if(typeof d.perlinEnabled==='boolean') this.perlinEnabled=d.perlinEnabled;
+      if(Number.isFinite(d.formantVariation)) this.formantVariation=Math.max(0,Math.min(0.05,d.formantVariation));
+      if(Number.isFinite(d.noiseRate)) this.noiseRate=Math.max(0.05,Math.min(1,d.noiseRate));
     };
   }
   fft(inv=false){
@@ -35,7 +46,9 @@ class FormantMorphProcessor extends AudioWorkletProcessor {
     for(let k=0;k<=half;k++)mag[k]=Math.hypot(this.re[k],this.im[k]);
     // Smooth the short-term spectrum to isolate its vocal-tract/formant envelope.
     for(let k=0;k<=half;k++){let sum=0,w=0;for(let d=-6;d<=6;d++){const q=k+d;if(q>=0&&q<=half){const ww=7-Math.abs(d);sum+=mag[q]*ww;w+=ww;}}this.envelope[k]=sum/(w||1);}
-    const ratio=this.formantRatio;
+    const time=this.write/sampleRate;
+    const wander=this.perlinEnabled?perlin1D(time*this.noiseRate+37.1)*this.formantVariation:0;
+    const ratio=Math.max(1,Math.min(1.4,this.formantRatio+wander));
     for(let k=0;k<=half;k++){
       const source=k/ratio,lo=Math.floor(source),frac=source-lo;
       const a=this.envelope[Math.min(half,lo)],b=this.envelope[Math.min(half,lo+1)];
