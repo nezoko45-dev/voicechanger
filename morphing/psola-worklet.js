@@ -15,6 +15,7 @@ class RealtimePSOLAProcessor extends AudioWorkletProcessor {
     this.smoothedVoicing = 0;
     this.lastMark = -1;
     this.previousSample = 0;
+    this.outputMix = 0;
     this.synthesisCenter = NaN;
     this.pitchSemitones = 2;
     this.enabled = true;
@@ -150,7 +151,16 @@ class RealtimePSOLAProcessor extends AudioWorkletProcessor {
       if (readIndex >= 0) {
         const slot = readIndex & this.mask;
         const weight = this.weights[slot];
-        output[i] = weight > 0.0001 ? this.ola[slot] / weight : 0;
+        const dry = this.delayRing[slot];
+        const synthesized = weight > 0.00001 ? this.ola[slot] / weight : dry;
+        // Keep consonants, breaths, and brief pitch-tracker dropouts audible.
+        // Fade between the PSOLA grains and latency-matched dry audio instead
+        // of outputting digital silence whenever no grain covers a sample.
+        const targetMix = this.enabled && this.confidence >= 0.40 && weight > 0.015
+          ? Math.min(1, weight / 0.22) : 0;
+        const mixSmoothing = 1 - Math.exp(-1 / (sampleRate * 0.012));
+        this.outputMix += (targetMix - this.outputMix) * mixSmoothing;
+        output[i] = dry * (1 - this.outputMix) + synthesized * this.outputMix;
         this.ola[slot] = 0;
         this.weights[slot] = 0;
       } else {
