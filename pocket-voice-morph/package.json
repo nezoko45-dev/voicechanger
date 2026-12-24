@@ -10,7 +10,7 @@
     "productName": "Pocket Voice Morph",
     "directories": { "output": "release" },
     "files": ["main.js", "preload.js", "renderer/**/*", "package.json"],
-    "extraResources": [{ "from": "backend", "to": "backend" }],
+    "extraResources": [{ "from": "backend", "to": "backend" }, { "from": "SETUP-VOICE-ENGINE.bat", "to": "SETUP-VOICE-ENGINE.bat" }],
     "win": { "target": ["nsis"], "artifactName": "Pocket-Voice-Morph-Setup-${version}.${ext}" },
     "nsis": { "oneClick": false, "allowToChangeInstallationDirectory": true, "perMachine": false }
   }
