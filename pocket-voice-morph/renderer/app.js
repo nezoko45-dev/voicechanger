@@ -31,5 +31,5 @@ function connect(){
 }
 $("start").onclick=async()=>{try{await request("/start",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({device:Number($("device").value)})});$("start").disabled=true;$("stop").disabled=false;status("Listening continuously. Speak a sentence.");}catch(e){status(e.message)}};
 $("stop").onclick=async()=>{await request("/stop",{method:"POST"});$("start").disabled=false;$("stop").disabled=true;status("Stopped listening.");};
-async function outputs(){if(!navigator.mediaDevices?.enumerateDevices)return;const ds=await navigator.mediaDevices.enumerateDevices();$("output").innerHTML=ds.filter(d=>d.kind==="audiooutput").map(d=>`<option value="${d.deviceId}">${d.label||"Audio output"}</option>`).join("");}
+async function outputs(){if(!navigator.mediaDevices?.enumerateDevices)return;try{const temp=await navigator.mediaDevices.getUserMedia({audio:true});temp.getTracks().forEach(t=>t.stop());}catch{}const ds=await navigator.mediaDevices.enumerateDevices();$("output").innerHTML=ds.filter(d=>d.kind==="audiooutput").map(d=>`<option value="${d.deviceId}">${d.label||"Audio output"}</option>`).join("");}
 connect();init();outputs();navigator.mediaDevices?.addEventListener?.("devicechange",outputs);
