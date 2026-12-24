@@ -3,160 +3,173 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#111827">
-<title>Dictation Studio — Neural AI Voices</title>
+<meta name="theme-color" content="#171426">
+<title>Dictation Studio — VoiceChanger</title>
 <style>
-:root{color-scheme:dark;--bg:#0b1020;--panel:#141c31;--panel2:#1a2540;--line:#2b3858;--text:#eef3ff;--muted:#a8b5d1;--accent:#9b8cff;--mint:#63d8c5}
-*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 15% 0%,#24204d 0,transparent 42%),var(--bg);color:var(--text);font:15px/1.5 system-ui,-apple-system,Segoe UI,sans-serif}
-main{max-width:1080px;margin:auto;padding:28px 18px 60px}.top{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:22px}.brand{display:flex;align-items:center;gap:13px}.logo{width:46px;height:46px;border-radius:15px;background:linear-gradient(135deg,var(--accent),#5b9bff);display:grid;place-items:center;font-size:23px}h1{font-size:clamp(24px,4vw,34px);margin:0;letter-spacing:-.7px}.sub{color:var(--muted);margin:3px 0 0}.tag{border:1px solid #426b65;color:#a5f2df;background:#15342f;padding:6px 11px;border-radius:99px;font-size:12px}
-.layout{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(280px,.8fr);gap:16px}.panel{background:linear-gradient(160deg,#18223aee,#11192bee);border:1px solid var(--line);border-radius:19px;padding:19px;box-shadow:0 14px 40px #0002}.panel h2{font-size:17px;margin:0 0 13px}.toolbar{display:flex;flex-wrap:wrap;gap:9px;margin-bottom:13px}button,select,input{font:inherit}button{border:1px solid var(--line);border-radius:11px;padding:10px 14px;color:var(--text);background:var(--panel2);cursor:pointer;font-weight:650}button:hover{filter:brightness(1.15)}button:disabled{opacity:.4;cursor:not-allowed}.primary{background:linear-gradient(135deg,#8876ff,#657fe9);border:0;color:white}.stop{border-color:#71394b;color:#ffb0bd}.subtle{background:transparent}.status{display:flex;align-items:center;gap:9px;color:var(--muted);font-size:13px;margin:9px 0 13px}.dot{width:9px;height:9px;border-radius:50%;background:#78839b}.dot.live{background:#54e0ad;box-shadow:0 0 0 5px #54e0ad20}
-textarea{width:100%;min-height:310px;resize:vertical;border:1px solid var(--line);border-radius:13px;background:#0c1427;color:var(--text);padding:15px;font:16px/1.7 system-ui;outline:none}textarea:focus,select:focus{border-color:var(--accent)}.under{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;color:var(--muted);font-size:12px;margin-top:9px}
-.field{display:grid;gap:6px;margin:0 0 14px}.field label{font-size:13px;color:#c5d0e7}.field select{width:100%;background:#0c1427;color:var(--text);border:1px solid var(--line);border-radius:10px;padding:10px}.rangehead{display:flex;justify-content:space-between;gap:12px}.rangehead output{color:var(--mint);font-variant-numeric:tabular-nums}input[type=range]{width:100%;accent-color:var(--accent)}.check{display:flex;align-items:center;gap:9px;color:var(--muted);font-size:13px;margin:10px 0}.check input{accent-color:var(--accent)}.hint{border:1px solid #34476a;background:#111d34;border-radius:12px;padding:12px;color:var(--muted);font-size:12px;margin-top:14px}.hint strong{color:#e1e8ff}.bar{height:7px;background:#273451;border-radius:9px;overflow:hidden;margin:9px 0 4px}.bar>i{display:block;height:100%;width:0;background:linear-gradient(90deg,#8d7aff,#63d8c5);transition:width .2s}.footer{text-align:center;color:#8492b0;font-size:12px;margin-top:18px}
-@media(max-width:760px){.layout{grid-template-columns:1fr}.tag{display:none}textarea{min-height:240px}}
+:root{color-scheme:dark;--bg:#11101b;--panel:#1b1929;--panel2:#242136;--line:#39344e;--text:#f7f3ff;--muted:#aaa3bf;--pink:#f18acb;--violet:#a995ff;--good:#8be0bd;--red:#ff9ba9}
+*{box-sizing:border-box}body{margin:0;min-height:100vh;background:radial-gradient(ellipse at 50% -20%,#45305d 0,transparent 55%),var(--bg);color:var(--text);font:15px/1.5 Inter,ui-sans-serif,system-ui,Segoe UI,sans-serif;padding:28px 16px}
+main{width:min(1050px,100%);margin:auto}.top{display:flex;justify-content:space-between;align-items:center;gap:16px;margin-bottom:22px}.brand{display:flex;align-items:center;gap:14px}.logo{width:48px;height:48px;border-radius:16px;background:linear-gradient(135deg,var(--pink),var(--violet));display:grid;place-items:center;font-size:24px;color:#20162c}h1{font-size:clamp(25px,5vw,35px);line-height:1.1;margin:0}.sub{color:var(--muted);margin:5px 0 0}.back{color:#e8c5ef;text-decoration:none;border:1px solid var(--line);padding:9px 12px;border-radius:11px;font-size:13px}
+.layout{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(270px,.8fr);gap:15px}.panel{background:linear-gradient(160deg,#211e31,#191725);border:1px solid var(--line);border-radius:20px;padding:20px;box-shadow:0 18px 55px #0003}.panel h2{font-size:17px;margin:0 0 14px}.toolbar{display:flex;gap:9px;flex-wrap:wrap;margin:12px 0}button,select,textarea,input{font:inherit}button{border:1px solid var(--line);border-radius:12px;padding:11px 14px;background:var(--panel2);color:var(--text);font-weight:650;cursor:pointer}button:hover{filter:brightness(1.12)}button:disabled{opacity:.42;cursor:not-allowed}.primary{background:linear-gradient(100deg,#e98bc7,#a995ff);color:#21172b;border:0}.danger{border-color:#71394b;color:var(--red)}.status{display:flex;align-items:center;gap:10px;color:var(--muted);font-size:13px;min-height:24px;margin:10px 0}.dot{width:9px;height:9px;border-radius:50%;background:#777;flex:none}.dot.live{background:var(--good);box-shadow:0 0 12px var(--good)}textarea{width:100%;min-height:330px;resize:vertical;background:#100e1a;border:1px solid var(--line);border-radius:13px;padding:15px;color:var(--text);font:16px/1.7 system-ui;outline:none}textarea:focus,select:focus{border-color:var(--pink)}.field{display:grid;gap:6px;margin:0 0 15px}.field label,.field>label{font-size:13px;color:#d9d2e9;font-weight:600}.field select{width:100%;background:#100e1a;border:1px solid var(--line);border-radius:10px;padding:10px;color:var(--text)}.rangehead{display:flex;justify-content:space-between;gap:10px}.rangehead output{color:var(--good);font-variant-numeric:tabular-nums}input[type=range]{width:100%;accent-color:var(--pink)}.check{display:flex;gap:9px;align-items:flex-start;color:var(--muted);font-size:13px;margin:12px 0}.check input{accent-color:var(--pink);margin-top:4px}.note{border:1px solid #34476a;background:#111d34;border-radius:12px;padding:12px;color:var(--muted);font-size:12px;margin-top:15px}.note strong{color:#e1e8ff}.stats{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;color:var(--muted);font-size:12px;margin-top:9px}.badge{border:1px solid #426b65;color:#a5f2df;background:#15342f;padding:5px 9px;border-radius:99px;font-size:11px}.footer{text-align:center;color:#827b98;font-size:12px;padding:20px}
+@media(max-width:760px){.layout{grid-template-columns:1fr}textarea{min-height:250px}.back{display:none}.panel{padding:16px}}
 </style>
 </head>
 <body>
 <main>
-<header class="top"><div class="brand"><div class="logo">🎙️</div><div><h1>Dictation Studio</h1><p class="sub">Live dictation · Chatterbox voice cloning · No API key</p></div></div><span class="tag">CHATTERBOX · LOCAL</span></header>
+<header class="top"><div class="brand"><div class="logo">🎙️</div><div><h1>Dictation Studio</h1><p class="sub">Continuous Chrome dictation · Automatic read aloud · Echo protection</p></div></div><a class="back" href="../">← VoiceChanger home</a></header>
 <div class="layout">
 <section class="panel">
-<h2>Live dictation</h2>
+<h2>Live transcript</h2>
 <div class="toolbar">
-<button class="primary" id="start">▶ Start continuous dictation</button><button class="stop" id="stop" disabled>■ Stop</button><button id="pause" disabled>Ⅱ Pause</button><button class="subtle" id="clear">Clear text</button>
+<button class="primary" id="start">▶ Start continuous dictation</button>
+<button class="danger" id="stop" disabled>■ Stop</button>
+<button id="pause" disabled>Ⅱ Pause</button>
+<button id="read">🔊 Read text</button>
+<button id="stopRead">Stop read aloud</button>
 </div>
-<div class="status"><span class="dot" id="dot"></span><span id="status">Start Chrome speech recognition. It will automatically restart when a recognition session ends.</span></div>
-<textarea id="transcript" placeholder="Your recognized speech will appear here. You can edit it and use Read text aloud…"></textarea>
-<div class="under"><span id="count">0 characters</span><span id="sttSupport">Chrome Speech Recognition</span></div>
-<div class="toolbar" style="margin-top:14px">
-<button class="primary" id="read">🔊 Read with AI voice</button><button id="pauseRead">Ⅱ Pause / Resume</button><button id="copy">Copy transcript</button>
+<div class="status"><span class="dot" id="dot"></span><span id="status">Ready. Press Start and allow microphone access.</span></div>
+<textarea id="transcript" spellcheck="true" placeholder="Your recognized speech will appear here. You can edit this text and read it aloud…"></textarea>
+<div class="stats"><span id="count">0 characters</span><span id="session">Recognition: idle</span></div>
+<div class="toolbar">
+<button id="copy">Copy transcript</button>
+<button id="clear">Clear text</button>
 </div>
+<div class="note"><strong>How it works:</strong> Chrome recognition continuously listens and automatically reconnects when a session ends. Finalized phrases enter a speech queue so read-aloud doesn't overlap or repeat the same recognition result.</div>
 </section>
 <aside class="panel">
-<h2>Neural AI voice</h2>
-<div class="toolbar"><button class="primary" id="load">⬇ Load Chatterbox model</button><button id="preview">▶ Preview voice</button></div>
-<div class="status"><span class="dot" id="modelDot"></span><span id="modelStatus">Not loaded · first download is about 1.5 GB</span></div>
-<div class="bar"><i id="progress"></i></div>
-<div class="field"><label>Reference voice sample</label><button id="recordVoice" type="button">● Record 8-second sample</button><label for="voiceFile">Or upload a WAV, MP3, M4A, or audio file</label><input id="voiceFile" type="file" accept="audio/*"><small id="voiceName" style="color:var(--muted)">No reference sample loaded</small></div><div class="field"><div class="rangehead"><label for="exaggeration">Expressiveness</label><output id="exaggerationOut">0.50</output></div><input id="exaggeration" type="range" min="0" max="1.5" step="0.05" value="0.5"></div>
-<div class="field"><div class="rangehead"><label for="speed">Playback speed</label><output id="speedOut">1.00×</output></div><input id="speed" type="range" min=".75" max="1.25" step=".05" value="1"></div>
-<div class="field"><div class="rangehead"><label for="volume">Playback volume</label><output id="volumeOut">100%</output></div><input id="volume" type="range" min="0" max="1" step=".05" value="1"></div>
-<div class="field"><label for="language">Dictation language</label><select id="language"><option value="en-US">English (United States)</option><option value="en-GB">English (United Kingdom)</option></select></div>
-<label class="check"><input type="checkbox" id="autoRead" checked> Read each completed phrase automatically</label>
-<label class="check"><input type="checkbox" id="pauseMic" checked disabled> Keep microphone indicator steady during dictation</label>
-<div class="hint"><strong>This is local AI voice cloning.</strong><br>Chatterbox runs in your browser with the WASM CPU backend; WebGPU is not required. Upload or record a clear 5–10 second reference voice. The model download is about 1.5 GB and may take a while. The reference audio and generated speech stay in your browser.</div>
+<h2>Read-aloud settings</h2>
+<div class="field"><label for="voice">Installed voice</label><select id="voice"><option value="">Loading browser voices…</option></select></div>
+<div class="field"><label for="language">Recognition language</label><select id="language"><option value="en-US">English (United States)</option><option value="en-GB">English (United Kingdom)</option><option value="en-CA">English (Canada)</option><option value="en-AU">English (Australia)</option><option value="es-US">Spanish (United States)</option><option value="es-ES">Spanish (Spain)</option><option value="fr-FR">French</option><option value="de-DE">German</option><option value="ja-JP">Japanese</option></select></div>
+<div class="field"><div class="rangehead"><label for="rate">Speaking speed</label><output id="rateOut">1.00×</output></div><input id="rate" type="range" min=".65" max="1.35" step=".05" value="1"></div>
+<div class="field"><div class="rangehead"><label for="pitch">Voice pitch</label><output id="pitchOut">1.00</output></div><input id="pitch" type="range" min=".7" max="1.3" step=".05" value="1"></div>
+<div class="field"><div class="rangehead"><label for="volume">Read-aloud volume</label><output id="volumeOut">100%</output></div><input id="volume" type="range" min="0" max="1" step=".05" value="1"></div>
+<label class="check"><input id="autoRead" type="checkbox" checked> Automatically read each completed phrase</label>
+<label class="check"><input id="pauseDuringSpeech" type="checkbox" checked> Pause recognition while speaking (prevents speaker echo)</label>
+<label class="check"><input id="autoClear" type="checkbox"> Clear text after each phrase finishes reading</label>
+<div class="toolbar"><button id="testVoice">▶ Test selected voice</button></div>
+<div class="note"><strong>Voice availability:</strong> Chrome shows voices installed on your computer. Select a voice that sounds right; a female voice is not guaranteed to be installed. Speech playback uses your browser's built-in speech synthesis, not a voice-cloning model.</div>
 </aside>
 </div>
-<p class="footer">Dictation uses Chrome Speech Recognition; spoken output is generated locally by Chatterbox.</p>
+<p class="footer">VoiceChanger · Dictation Studio · Best supported in desktop Google Chrome over HTTPS</p>
 </main>
-<script type="module">
+<script>
+(()=>{
+'use strict';
 const $=id=>document.getElementById(id);
-const SpeechRecognition=window.SpeechRecognition||window.webkitSpeechRecognition;
-const textBox=$('transcript');
-let listening=false,paused=false,recognition=null,restartTimer=null,recognitionStarting=false;
-let recognitionFinalText='',restartAttempts=0,queue=[],playing=false,currentAudio=null;
-let worker=null,workerReady=false,speakerEncoded=false,speakerSamples=null;
-const SPEAKER_ID='reference-voice';
-function status(s,live=listening){$('status').textContent=s;$('dot').classList.toggle('live',live)}
-function modelStatus(s,loaded=false){$('modelStatus').textContent=s;$('modelDot').classList.toggle('live',loaded)}
-function count(){$('count').textContent=textBox.value.length.toLocaleString()+' characters'}
-function controls(){$('start').disabled=listening;$('stop').disabled=!listening;$('pause').disabled=!listening}
-function getWorker(){
- if(worker)return worker;
- worker=new Worker(new URL('chatterbox-worker.js',import.meta.url),{type:'module'});
- worker.addEventListener('message',e=>{
-  const {type,data={}}=e.data||{};
-  if(type==='progress'){if(typeof data.progress==='number')$('progress').style.width=Math.max(2,Math.min(100,data.progress))+'%';if(data.status)modelStatus('Chatterbox: '+data.status);return}
-  const pending=worker._pending;
-  if(type==='error'){if(pending){worker._pending=null;pending.reject(new Error(data.message||'Chatterbox worker error'))}return}
-  if(pending&&type===pending.expected){worker._pending=null;pending.resolve(data)}
- });
- worker.addEventListener('error',e=>{if(worker?._pending){worker._pending.reject(new Error(e.message||'Chatterbox worker crashed'));worker._pending=null}});
- return worker;
+const Recognition=window.SpeechRecognition||window.webkitSpeechRecognition;
+let voices=[],running=false,paused=false,currentRecognition=null,restartTimer=null,startPending=false;
+let finalText='',interimText='',lastResultIndex=0,speechQueue=[],speechActive=false,recognitionPausedForSpeech=false;
+const synth=window.speechSynthesis;
+function setStatus(message,live=running){$('status').textContent=message;$('dot').classList.toggle('live',live)}
+function updateCount(){$('count').textContent=$('transcript').value.length.toLocaleString()+' characters'}
+function updateTranscript(){const value=[finalText,interimText].filter(Boolean).join(finalText&&interimText?' ':'');$('transcript').value=value;updateCount()}
+function syncButtons(){$('start').disabled=running;$('stop').disabled=!running;$('pause').disabled=!running;$('pause').textContent=paused?'▶ Resume':'Ⅱ Pause';$('session').textContent=running?(paused?'paused':'active'):'idle'}
+function refreshVoices(){
+ if(!synth){$('voice').innerHTML='<option value="">Speech synthesis unavailable</option>';return}
+ const previous=$('voice').value;voices=synth.getVoices();$('voice').innerHTML='';
+ if(!voices.length){$('voice').innerHTML='<option value="">No voices reported yet</option>';return}
+ const likelyFemale=/(female|woman|zira|aria|jenny|sara|sonia|natasha|hazel|susan|eva|jane|linda|helen|catherine|samantha|karen|victoria|michelle|monica|tessa|olivia|ava|emma|mia|amy|libby|maisie|elsie|bella|clara|serena|priya|neerja|swara|ananya|andrea|paulina|lucia|elena|laura|silvia|francesca|katja|anna|petra|marie|amelie|julie|lea|lisa|natalie|yuna|haruka|nanami|xiaoxiao|xiaoyi|huihui|tingting)/i;
+ const sorted=[...voices].sort((a,b)=>Number(likelyFemale.test(b.name))-Number(likelyFemale.test(a.name))||a.name.localeCompare(b.name));
+ sorted.forEach(v=>{const o=document.createElement('option');o.value=String(voices.indexOf(v));o.textContent=v.name+' · '+v.lang+(v.default?' · default':'');$('voice').append(o)});
+ if(previous&&[...$('voice').options].some(o=>o.value===previous))$('voice').value=previous;
+ else{const preferred=sorted.find(v=>likelyFemale.test(v.name));if(preferred)$('voice').value=String(voices.indexOf(preferred))}
 }
-function workerCall(type,data={},transfer=[]){
- const w=getWorker();if(w._pending)return Promise.reject(new Error('Chatterbox is still processing.'));
- const expected=type+':complete';
- return new Promise((resolve,reject)=>{w._pending={expected,resolve,reject};w.postMessage({type,data},transfer)});
+if(synth){synth.addEventListener?.('voiceschanged',refreshVoices);refreshVoices();setTimeout(refreshVoices,400);setTimeout(refreshVoices,1200)}
+function selectedVoice(){return voices[Number($('voice').value)]||null}
+function speakNext(){
+ if(speechActive||!speechQueue.length)return;
+ const phrase=speechQueue.shift();
+ if(!phrase){speakNext();return}
+ speechActive=true;
+ if(running&&!paused&&$('pauseDuringSpeech').checked&&currentRecognition){recognitionPausedForSpeech=true;try{currentRecognition.stop()}catch(e){}}
+ const utterance=new SpeechSynthesisUtterance(phrase),voice=selectedVoice();
+ if(voice){utterance.voice=voice;utterance.lang=voice.lang}
+ utterance.rate=Number($('rate').value);utterance.pitch=Number($('pitch').value);utterance.volume=Number($('volume').value);
+ utterance.onend=()=>finishUtterance();
+ utterance.onerror=e=>{setStatus('Read-aloud error: '+e.error,running);finishUtterance()}
+ try{synth.speak(utterance)}catch(e){setStatus('Could not speak: '+e.message,running);finishUtterance()}
 }
-async function loadModel(){
- if(workerReady)return;
- $('load').disabled=true;$('progress').style.width='2%';modelStatus('Starting Chatterbox · WASM CPU mode…');
- try{await workerCall('load');workerReady=true;$('progress').style.width='100%';modelStatus('Chatterbox loaded · WASM CPU mode',true);$('load').textContent='✓ Chatterbox loaded';$('load').disabled=false;if(speakerSamples)await encodeSpeaker()}
- catch(e){workerReady=false;$('load').disabled=false;$('progress').style.width='0%';modelStatus('Load failed: '+e.message);throw e}
+function finishUtterance(){
+ speechActive=false;
+ if($('autoClear').checked){finalText='';interimText='';updateTranscript()}
+ if(speechQueue.length){speakNext();return}
+ if(running&&!paused){if(recognitionPausedForSpeech){recognitionPausedForSpeech=false;scheduleRestart(300)}else setStatus('Listening continuously.',true)}
+ else setStatus('Read aloud finished.',false);
 }
-async function decodeTo24kMono(file){
- const raw=await file.arrayBuffer(),ctx=new AudioContext();let decoded;
- try{decoded=await ctx.decodeAudioData(raw)}finally{await ctx.close()}
- const length=Math.max(1,Math.round(decoded.duration*24000)),offline=new OfflineAudioContext(1,length,24000);
- const source=offline.createBufferSource();source.buffer=decoded;source.connect(offline.destination);source.start();
- return new Float32Array((await offline.startRendering()).getChannelData(0));
+function enqueuePhrase(value){
+ const phrase=value.replace(/\s+/g,' ').trim();if(!phrase)return;
+ finalText=(finalText?(finalText+' '):'')+phrase;interimText='';updateTranscript();
+ if($('autoRead').checked){speechQueue.push(phrase);setStatus('Reading recognized phrase…',true);speakNext()}
 }
-async function encodeSpeaker(){
- if(!speakerSamples)throw new Error('Upload or record a reference voice sample first.');
- if(!workerReady)await loadModel();
- modelStatus('Preparing your reference voice…');
- const copy=new Float32Array(speakerSamples);
- await workerCall('encode_speaker',{id:SPEAKER_ID,audioData:copy.buffer},[copy.buffer]);
- speakerEncoded=true;modelStatus('Chatterbox ready · reference voice loaded',true);
+function scheduleRestart(delay=700){
+ clearTimeout(restartTimer);if(!running||paused||speechActive)return;
+ restartTimer=setTimeout(()=>{restartTimer=null;startRecognitionSession()},delay);
 }
-async function setSpeakerFile(file){
- if(!file)return;speakerEncoded=false;modelStatus('Reading reference audio…');
- try{
-  speakerSamples=await decodeTo24kMono(file);
-  if(speakerSamples.length<24000*3)throw new Error('Please use at least 3 seconds of clear speech.');
-  if(speakerSamples.length>24000*20)speakerSamples=speakerSamples.slice(0,24000*20);
-  $('voiceName').textContent=file.name+' · '+(speakerSamples.length/24000).toFixed(1)+' sec';
-  if(workerReady)await encodeSpeaker();else modelStatus('Reference sample ready · load Chatterbox to encode it');
- }catch(e){speakerSamples=null;$('voiceName').textContent='No usable sample loaded';modelStatus('Voice sample error: '+e.message)}
-}
-function audioToWav(float32,sampleRate=24000){
- const samples=float32 instanceof Float32Array?float32:new Float32Array(float32),buffer=new ArrayBuffer(44+samples.length*2),view=new DataView(buffer);
- const write=(o,s)=>{for(let i=0;i<s.length;i++)view.setUint8(o+i,s.charCodeAt(i))};
- write(0,'RIFF');view.setUint32(4,36+samples.length*2,true);write(8,'WAVE');write(12,'fmt ');view.setUint32(16,16,true);view.setUint16(20,1,true);view.setUint16(22,1,true);view.setUint32(24,sampleRate,true);view.setUint32(28,sampleRate*2,true);view.setUint16(32,2,true);view.setUint16(34,16,true);write(36,'data');view.setUint32(40,samples.length*2,true);
- for(let i=0,o=44;i<samples.length;i++,o+=2){const s=Math.max(-1,Math.min(1,samples[i]));view.setInt16(o,s<0?s*32768:s*32767,true)}
- return new Blob([buffer],{type:'audio/wav'});
-}
-async function makeSpeech(text){
- if(!speakerSamples)throw new Error('Add a reference voice sample in the right panel first.');
- if(!workerReady)await loadModel();if(!speakerEncoded)await encodeSpeaker();
- modelStatus('Generating Chatterbox speech…',true);
- const result=await workerCall('generate',{text,speakerId:SPEAKER_ID,exaggeration:Number($('exaggeration').value)});
- return {url:URL.createObjectURL(audioToWav(new Float32Array(result.waveform),result.sampleRate||24000))};
-}
-async function playQueue(){
- if(playing||!queue.length)return;playing=true;
- while(queue.length){const phrase=queue.shift();try{
-  status('Generating Chatterbox voice…',listening&&!paused);const result=await makeSpeech(phrase);
-  await new Promise(resolve=>{currentAudio=new Audio(result.url);currentAudio.volume=Number($('volume').value);currentAudio.playbackRate=Number($('speed').value);currentAudio.onended=()=>{URL.revokeObjectURL(result.url);resolve()};currentAudio.onerror=()=>{URL.revokeObjectURL(result.url);resolve()};currentAudio.play().catch(()=>resolve())});
- }catch(e){status('Chatterbox error: '+e.message,listening&&!paused)}}
- currentAudio=null;playing=false;if(listening&&!paused)status('Listening · Chrome Speech Recognition',true);else status('Ready.',false);
-}
-function enqueue(text){if(text.trim()){queue.push(text.trim());playQueue()}}
-function appendFinal(text){const clean=(text||'').replace(/\s+/g,' ').trim();if(!clean)return;recognitionFinalText=(recognitionFinalText?recognitionFinalText+' ':'')+clean;textBox.value=recognitionFinalText+' ';count();if($('autoRead').checked)enqueue(clean)}
-function scheduleRecognitionRestart(){if(!listening||paused)return;clearTimeout(restartTimer);const delay=Math.min(2500,400*Math.pow(1.5,Math.min(restartAttempts,4)));restartAttempts++;status('Speech session ended · restarting…',true);restartTimer=setTimeout(()=>{restartTimer=null;startRecognitionSession()},delay)}
 function startRecognitionSession(){
- if(!listening||paused||recognitionStarting||recognition)return;
- if(!SpeechRecognition){listening=false;controls();status('Chrome Speech Recognition is unavailable.',false);return}
- try{
-  recognitionStarting=true;const rec=new SpeechRecognition();recognition=rec;rec.lang=$('language').value;rec.continuous=true;rec.interimResults=true;rec.maxAlternatives=1;
-  rec.onstart=()=>{if(recognition!==rec)return;recognitionStarting=false;restartAttempts=0;status('Listening · speak normally; words appear as you talk.',true)};
-  rec.onresult=e=>{if(recognition!==rec||!listening||paused)return;let finalChunk='',interim='';for(let i=e.resultIndex;i<e.results.length;i++){const item=e.results[i];if(item.isFinal)finalChunk+=item[0].transcript+' ';else interim+=item[0].transcript}if(finalChunk)appendFinal(finalChunk);textBox.value=recognitionFinalText+(interim?(recognitionFinalText?' ':'')+interim:'');count();if(interim)status('Recognizing: '+interim,true);else status('Listening · Chrome Speech Recognition',true)};
-  rec.onerror=e=>{if(recognition!==rec)return;recognitionStarting=false;if(['not-allowed','service-not-allowed','language-not-supported'].includes(e.error)){listening=false;paused=false;clearTimeout(restartTimer);recognition=null;controls();status(e.error==='language-not-supported'?'Choose a supported dictation language.':'Chrome blocked microphone or speech recognition. Check site permissions.',false)}else if(e.error==='network')status('Chrome speech service network error · retrying…',true);else if(e.error==='audio-capture')status('Microphone unavailable · retrying…',true);else if(e.error!=='no-speech'&&e.error!=='aborted')status('Speech error: '+e.error+' · retrying…',true)};
-  rec.onend=()=>{if(recognition!==rec)return;recognition=null;recognitionStarting=false;if(listening&&!paused)scheduleRecognitionRestart()};rec.start();
- }catch(e){recognition=null;recognitionStarting=false;if(listening&&!paused)scheduleRecognitionRestart();status('Could not start recognition: '+e.message,true)}
+ if(!running||paused||speechActive||startPending||currentRecognition)return;
+ if(!Recognition){running=false;syncButtons();setStatus('Chrome Speech Recognition is unavailable. Open this page in Google Chrome.',false);return}
+ const rec=new Recognition();currentRecognition=rec;startPending=true;lastResultIndex=0;interimText='';
+ rec.lang=$('language').value;rec.continuous=true;rec.interimResults=true;rec.maxAlternatives=1;
+ rec.onstart=()=>{if(currentRecognition!==rec)return;startPending=false;setStatus('Listening continuously. Speak normally.',true)};
+ rec.onresult=e=>{
+  if(currentRecognition!==rec||!running||paused)return;
+  let interim='';
+  const from=Math.max(e.resultIndex,lastResultIndex);
+  for(let i=from;i<e.results.length;i++){
+   const result=e.results[i];
+   if(result.isFinal){enqueuePhrase(result[0].transcript);lastResultIndex=i+1}
+   else interim+=result[0].transcript;
+  }
+  interimText=interim.trim();updateTranscript();
+  if(interimText&&!speechActive)setStatus('Recognizing: '+interimText,true);
+ };
+ rec.onerror=e=>{
+  if(currentRecognition!==rec)return;
+  startPending=false;
+  if(e.error==='not-allowed'||e.error==='service-not-allowed'){
+   running=false;paused=false;currentRecognition=null;clearTimeout(restartTimer);syncButtons();setStatus('Microphone permission denied. Allow microphone access for this site, then start again.',false);
+  }else if(e.error==='audio-capture'){
+   setStatus('No microphone detected. Check Windows input settings and retry.',true);
+  }else if(e.error!=='no-speech'&&e.error!=='aborted')setStatus('Recognition error: '+e.error+' · reconnecting…',true);
+ };
+ rec.onend=()=>{
+  if(currentRecognition!==rec)return;
+  currentRecognition=null;startPending=false;interimText='';updateTranscript();
+  if(running&&!paused&&!speechActive){setStatus('Recognition session ended · restarting automatically…',true);scheduleRestart(650)}
+ };
+ try{rec.start()}catch(e){currentRecognition=null;startPending=false;if(running&&!paused)scheduleRestart(1000);setStatus('Reconnecting to Chrome recognition…',true)}
 }
-function start(){if(listening)return;if(!SpeechRecognition){status('Chrome Speech Recognition is unavailable. Open this page in Chrome.',false);return}listening=true;paused=false;restartAttempts=0;recognitionFinalText=textBox.value.trimEnd();controls();$('pause').textContent='Ⅱ Pause';status('Starting Chrome Speech Recognition…',true);startRecognitionSession()}
-function stop(){listening=false;paused=false;clearTimeout(restartTimer);restartTimer=null;const rec=recognition;recognition=null;recognitionStarting=false;if(rec){rec.onend=null;rec.onerror=null;rec.onresult=null;try{rec.stop()}catch(e){}}queue=[];if(currentAudio){currentAudio.pause();currentAudio=null}playing=false;controls();status('Dictation stopped.',false)}
-$('load').onclick=()=>loadModel().catch(()=>{});
-$('start').onclick=start;$('stop').onclick=stop;
-$('pause').onclick=()=>{if(!listening)return;paused=!paused;$('pause').textContent=paused?'▶ Resume':'Ⅱ Pause';if(paused){clearTimeout(restartTimer);restartTimer=null;const rec=recognition;recognition=null;recognitionStarting=false;if(rec){rec.onend=null;rec.onerror=null;rec.onresult=null;try{rec.stop()}catch(e){}}status('Dictation paused.',false)}else{status('Resuming dictation…',true);startRecognitionSession()}};
-$('read').onclick=()=>enqueue(textBox.value.trim());$('preview').onclick=()=>enqueue('Hello! This is a preview of your Chatterbox cloned voice.');$('pauseRead').onclick=()=>{if(currentAudio){if(currentAudio.paused)currentAudio.play();else currentAudio.pause()}};
-$('clear').onclick=()=>{recognitionFinalText='';textBox.value='';count()};
-$('copy').onclick=async()=>{try{await navigator.clipboard.writeText(textBox.value);status('Transcript copied.',false)}catch(e){textBox.select();document.execCommand('copy');status('Transcript copied.',false)}};
-$('voiceFile').onchange=e=>setSpeakerFile(e.target.files?.[0]);
-$('recordVoice').onclick=async()=>{const button=$('recordVoice');if(!navigator.mediaDevices?.getUserMedia||!window.MediaRecorder){modelStatus('Audio recording is not supported.');return}button.disabled=true;let stream,recorder,timer;try{stream=await navigator.mediaDevices.getUserMedia({audio:true});recorder=new MediaRecorder(stream);const chunks=[];recorder.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)};const stopped=new Promise(resolve=>recorder.onstop=resolve);recorder.start();button.textContent='● Recording 8 seconds…';modelStatus('Recording a clear voice sample…');timer=setTimeout(()=>{if(recorder.state!=='inactive')recorder.stop()},8000);await stopped;clearTimeout(timer);stream.getTracks().forEach(t=>t.stop());const blob=new Blob(chunks,{type:recorder.mimeType||'audio/webm'});await setSpeakerFile(new File([blob],'recorded-reference.webm',{type:blob.type}))}catch(e){if(stream)stream.getTracks().forEach(t=>t.stop());modelStatus('Recording failed: '+e.message)}finally{button.disabled=false;button.textContent='● Record 8-second sample'}};
-$('speed').oninput=()=>$('speedOut').textContent=Number($('speed').value).toFixed(2)+'×';$('volume').oninput=()=>{$('volumeOut').textContent=Math.round(Number($('volume').value)*100)+'%';if(currentAudio)currentAudio.volume=Number($('volume').value)};$('exaggeration').oninput=()=>$('exaggerationOut').textContent=Number($('exaggeration').value).toFixed(2);
-textBox.addEventListener('input',()=>{recognitionFinalText=textBox.value.trimEnd();count()});$('sttSupport').textContent='Chrome Speech Recognition';if(!SpeechRecognition){$('start').disabled=true;status('Chrome Speech Recognition is unavailable. Open this page in Chrome.',false)}
-
+function start(){
+ if(!Recognition){setStatus('Chrome Speech Recognition is not supported here. Open this page in desktop Chrome.',false);return}
+ if(running)return;
+ running=true;paused=false;syncButtons();setStatus('Starting microphone…',true);startRecognitionSession()
+}
+function stop(){
+ running=false;paused=false;clearTimeout(restartTimer);restartTimer=null;
+ const rec=currentRecognition;currentRecognition=null;startPending=false;recognitionPausedForSpeech=false;
+ if(rec){rec.onend=null;rec.onerror=null;rec.onresult=null;try{rec.stop()}catch(e){}}
+ speechQueue=[];if(synth)synth.cancel();speechActive=false;interimText='';updateTranscript();syncButtons();setStatus('Dictation stopped.',false)
+}
+function pause(){
+ if(!running)return;
+ paused=!paused;
+ if(paused){clearTimeout(restartTimer);const rec=currentRecognition;currentRecognition=null;startPending=false;if(rec){rec.onend=null;rec.onerror=null;rec.onresult=null;try{rec.stop()}catch(e){}}setStatus('Dictation paused.',false)}
+ else{setStatus('Resuming Chrome recognition…',true);startRecognitionSession()}
+ syncButtons()
+}
+$('start').addEventListener('click',start);$('stop').addEventListener('click',stop);$('pause').addEventListener('click',pause);
+$('read').addEventListener('click',()=>{const value=$('transcript').value.trim();if(!value)return;speechQueue=[];if(synth)synth.cancel();speechActive=false;speechQueue.push(value);speakNext()});
+$('stopRead').addEventListener('click',()=>{speechQueue=[];if(synth)synth.cancel();speechActive=false;if(running&&!paused){if(recognitionPausedForSpeech){recognitionPausedForSpeech=false;scheduleRestart(250)}setStatus('Read aloud stopped. Listening.',true)}else setStatus('Read aloud stopped.',false)});
+$('clear').addEventListener('click',()=>{finalText='';interimText='';updateTranscript();speechQueue=[];if(synth)synth.cancel();speechActive=false;if(running&&!paused)setStatus('Text cleared. Listening.',true)});
+$('copy').addEventListener('click',async()=>{try{await navigator.clipboard.writeText($('transcript').value);setStatus('Transcript copied.',running)}catch(e){$('transcript').select();document.execCommand('copy');setStatus('Transcript copied.',running)}});
+$('testVoice').addEventListener('click',()=>{if(!synth)return;synth.cancel();const u=new SpeechSynthesisUtterance('Hello! This is a test of your selected read aloud voice.');const v=selectedVoice();if(v){u.voice=v;u.lang=v.lang}u.rate=Number($('rate').value);u.pitch=Number($('pitch').value);u.volume=Number($('volume').value);synth.speak(u)});
+$('rate').addEventListener('input',()=>$('rateOut').textContent=Number($('rate').value).toFixed(2)+'×');
+$('pitch').addEventListener('input',()=>$('pitchOut').textContent=Number($('pitch').value).toFixed(2));
+$('volume').addEventListener('input',()=>$('volumeOut').textContent=Math.round(Number($('volume').value)*100)+'%');
+$('language').addEventListener('change',()=>{if(!running)return;const rec=currentRecognition;if(rec){currentRecognition=null;rec.onend=null;try{rec.stop()}catch(e){}}scheduleRestart(250);setStatus('Changing recognition language…',true)});
+$('transcript').addEventListener('input',()=>{finalText=$('transcript').value;interimText='';updateCount()});
+if(!Recognition){$('start').disabled=true;setStatus('Speech recognition is not available. Use the latest desktop Google Chrome.',false)}
+window.addEventListener('beforeunload',stop);
+})();
 </script>
 </body>
 </html>
