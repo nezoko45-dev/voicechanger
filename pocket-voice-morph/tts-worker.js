@@ -1,15 +1,16 @@
 const { parentPort, workerData } = require("node:worker_threads");
 const sherpa = require("sherpa-onnx-node");
 const path = require("node:path");
+const fs = require("node:fs");
 let tts = null;
 let voice = null;
 
 function ensureEngine() {
   if (tts) return tts;
   const dir = workerData.modelDir;
-  if (!require("node:fs").existsSync(path.join(dir, "lm_flow.int8.onnx"))) {
-    throw new Error("Pocket TTS model is missing. Run SETUP-VOICE-ENGINE.bat.");
-  }
+  const required = ["lm_flow.int8.onnx", "lm_main.int8.onnx", "encoder.onnx", "decoder.int8.onnx", "text_conditioner.onnx", "vocab.json", "token_scores.json"];
+  const missing = required.filter(file => !fs.existsSync(path.join(dir, file)));
+  if (missing.length) throw new Error("Pocket TTS model is incomplete. Missing: " + missing.join(", "));
   tts = new sherpa.OfflineTts({
     model: {
       pocket: {
