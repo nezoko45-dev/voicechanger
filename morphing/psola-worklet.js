@@ -26,7 +26,7 @@ class RealtimePSOLAProcessor extends AudioWorkletProcessor {
     this.port.onmessage = event => {
       const data = event.data || {};
       if (Number.isFinite(data.pitchSemitones)) {
-        this.pitchSemitones = Math.max(-4, Math.min(8, data.pitchSemitones));
+        this.pitchSemitones = Math.max(-4, Math.min(12, data.pitchSemitones));
       }
       if (typeof data.enabled === 'boolean') this.enabled = data.enabled;
     };
