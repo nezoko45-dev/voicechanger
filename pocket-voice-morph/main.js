@@ -54,12 +54,41 @@ ipcMain.handle("pocket:status", () => ({
   voiceLoaded
 }));
 
-ipcMain.handle("pocket:load-voice", async (_event, bytes) => {
+ipcMain.handle("pocket:load-voice", async (_event, incoming) => {
   const dir = path.join(app.getPath("userData"), "voice");
   fs.mkdirSync(dir, { recursive: true });
   const wavPath = path.join(dir, "reference.wav");
-  fs.writeFileSync(wavPath, Buffer.from(bytes));
-  const result = await callWorker("load-voice", { wavPath });
+
+  let bytes;
+  if (Buffer.isBuffer(incoming)) {
+    bytes = incoming;
+  } else if (incoming instanceof ArrayBuffer) {
+    bytes = Buffer.from(incoming);
+  } else if (ArrayBuffer.isView(incoming)) {
+    bytes = Buffer.from(incoming.buffer, incoming.byteOffset, incoming.byteLength);
+  } else if (incoming && incoming.type === "Buffer" && Array.isArray(incoming.data)) {
+    bytes = Buffer.from(incoming.data);
+  } else {
+    throw new Error("The selected WAV could not be transferred from the app window. Please choose the WAV again.");
+  }
+
+  if (bytes.length < 44) throw new Error("This WAV file is empty or too small to contain audio.");
+  if (bytes.toString("ascii", 0, 4) !== "RIFF" || bytes.toString("ascii", 8, 12) !== "WAVE") {
+    throw new Error("The selected file is not a standard WAV file. Export it as PCM WAV and try again.");
+  }
+
+  fs.writeFileSync(wavPath, bytes);
+  const saved = fs.statSync(wavPath);
+  if (saved.size !== bytes.length || saved.size < 44) {
+    throw new Error("Electron could not save the complete WAV file. Please try selecting it again.");
+  }
+
+  let result;
+  try {
+    result = await callWorker("load-voice", { wavPath });
+  } catch (error) {
+    throw new Error("Pocket TTS could not decode this WAV. Try a PCM 16-bit WAV recording. Details: " + (error.message || String(error)));
+  }
   voiceLoaded = true;
   return result;
 });
