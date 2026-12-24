@@ -20,7 +20,7 @@ input[type=range]{width:100%;accent-color:var(--pink);cursor:pointer}.range-meta
 </head>
 <body>
 <main>
-<header class="top"><div class="logo">↝</div><div><h1>Voicechanger Morphing</h1><p class="sub">Real-time PSOLA pitch + formant morphing</p></div></header>
+<header class="top"><div class="logo">↝</div><div><h1>Voicechanger Morphing</h1><p class="sub">Real-time PSOLA pitch + formant morphing · smoother pitch-mark tracking</p></div></header>
 
 <section class="panel">
 <h2>Live audio</h2>
@@ -77,35 +77,69 @@ function feminize(input,sr,pitchSemitones,formantSemitones){
  if(!track.periods.some(p=>p>0))return input.slice();
  const ratio=Math.pow(2,pitchSemitones/12),formantScale=Math.pow(2,formantSemitones/12);
  if(Math.abs(ratio-1)<.008&&Math.abs(formantScale-1)<.008)return input.slice();
- const periodAt=pos=>{const i=Math.max(0,Math.min(track.periods.length-1,Math.round(pos/track.hop)));return track.periods[i]||0};
+ // Interpolate using the actual analysis-frame centers. The first estimate is
+ // centered 20ms into the block; treating it as time zero shifts every mark.
+ const periodAt=pos=>{
+  const centers=track.centers,periods=track.periods;
+  if(!centers.length||pos<centers[0]||pos>centers[centers.length-1])return 0;
+  let lo=0,hi=centers.length-1;
+  while(lo<hi){const mid=(lo+hi)>>1;if(centers[mid]<pos)lo=mid+1;else hi=mid}
+  if(lo===0)return periods[0]||0;
+  const p0=periods[lo-1],p1=periods[lo];
+  if(!p0||!p1)return p0||p1||0;
+  const t=(pos-centers[lo-1])/(centers[lo]-centers[lo-1]);
+  return p0+(p1-p0)*t;
+ };
+ // Find source pitch marks at positive waveform peaks, stepping by the
+ // locally measured period instead of repeatedly reusing a block-edge estimate.
  const marks=[];
- for(let p=0;p<n;){
-  const period=periodAt(p);if(!period){p+=Math.max(1,Math.floor(sr*.005));continue}
-  let best=p,peak=-Infinity;const radius=Math.max(2,Math.floor(period*.22));
-  for(let i=Math.max(1,p-radius);i<Math.min(n-1,p+radius);i++){const v=input[i];if(v>peak){peak=v;best=i}}
-  if(!marks.length||best-marks[marks.length-1]>period*.45)marks.push(best);
+ for(let p=track.centers[0];p<n-track.centers[0];){
+  const period=periodAt(p);
+  if(!period){p+=Math.max(1,Math.floor(sr*.005));continue}
+  let best=Math.round(p),peak=-Infinity;
+  const radius=Math.max(2,Math.floor(period*.22));
+  for(let i=Math.max(1,Math.round(p)-radius);i<Math.min(n-1,Math.round(p)+radius);i++){
+   const v=input[i];if(v>peak){peak=v;best=i}
+  }
+  if(!marks.length||best-marks[marks.length-1]>period*.5)marks.push(best);
   p+=period;
  }
  if(marks.length<2)return input.slice();
  const sum=new Float32Array(n),weight=new Float32Array(n);
- let sourceIndex=0;
- for(let center=0;center<n;){
-  const period=periodAt(center);if(!period){center+=Math.max(1,Math.floor(sr*.005));continue}
-  while(sourceIndex+1<marks.length&&Math.abs(marks[sourceIndex+1]-center)<Math.abs(marks[sourceIndex]-center))sourceIndex++;
-  const src=marks[sourceIndex],half=Math.max(8,Math.round(period*.9)),synthHop=Math.max(1,period/ratio);
-  const left=Math.max(-half,-center),right=Math.min(half,n-1-center);
+ let sourcePos=marks[0],center=marks[0],markIndex=0,guard=0;
+ while(center<n&&sourcePos<n&&guard++<n){
+  const period=periodAt(sourcePos);
+  if(!period){sourcePos+=sr*.005;center+=sr*.005;continue}
+  while(markIndex+1<marks.length&&marks[markIndex+1]<sourcePos)markIndex++;
+  if(markIndex+1<marks.length&&Math.abs(marks[markIndex+1]-sourcePos)<Math.abs(marks[markIndex]-sourcePos))markIndex++;
+  const src=marks[markIndex],half=Math.max(12,Math.round(period*.95));
+  const left=Math.max(-half,-Math.round(center)),right=Math.min(half,n-1-Math.round(center));
   for(let j=left;j<=right;j++){
    const dst=Math.round(center+j),srcPos=src+j*formantScale,idx=Math.floor(srcPos),frac=srcPos-idx;
    if(idx<0||idx+1>=n)continue;
-   const sample=input[idx]*(1-frac)+input[idx+1]*frac,w=.5+.5*Math.cos(Math.PI*j/(half+1));
+   const sample=input[idx]*(1-frac)+input[idx+1]*frac;
+   const w=.5+.5*Math.cos(Math.PI*j/(half+1));
    sum[dst]+=sample*w;weight[dst]+=w;
   }
-  center+=synthHop;
+  // Advance source by one natural pitch period, but place the next grain at
+  // the pitch-shifted synthesis interval. This avoids the old nearest-time
+  // lookup repeatedly selecting/skipping grains and sounding chopped.
+  sourcePos+=period;
+  center+=period/ratio;
  }
- // No parallel dry voice: voiced samples are replaced by PSOLA output.
- // Unvoiced samples (such as s, f, and t) pass through so consonants remain intelligible.
  const out=new Float32Array(n);
- for(let i=0;i<n;i++)out[i]=weight[i]>.0001?sum[i]/weight[i]:input[i];
+ for(let i=0;i<n;i++){
+  // Unvoiced consonants remain untouched; voiced regions are PSOLA-only.
+  out[i]=weight[i]>.0001?sum[i]/weight[i]:input[i];
+ }
+ // Fade only the block edges to avoid abrupt discontinuities between
+ // independently processed audio callbacks; this is not a parallel dry mix.
+ const edge=Math.min(Math.floor(sr*.004),Math.floor(n/4));
+ for(let i=0;i<edge;i++){
+  const t=(i+1)/(edge+1),k=n-1-i;
+  out[i]=input[i]*(1-t)+out[i]*t;
+  out[k]=input[k]*(1-t)+out[k]*t;
+ }
  return out;
 }
 function psola(input,sr,pitchSemitones,formantSemitones){return feminize(input,sr,pitchSemitones,formantSemitones)}
@@ -117,7 +151,7 @@ $('start').addEventListener('click',async()=>{
   const micId=$('mic').value,outId=$('output').value;
   stream=await navigator.mediaDevices.getUserMedia({audio:{deviceId:micId?{exact:micId}:undefined,echoCancellation:false,noiseSuppression:false,autoGainControl:false,channelCount:1}});
   await refreshDevices();context=new AudioContext({latencyHint:'interactive'});await context.resume();
-  source=context.createMediaStreamSource(stream);processor=context.createScriptProcessor(4096,1,1);
+  source=context.createMediaStreamSource(stream);processor=context.createScriptProcessor(8192,1,1);
   processor.onaudioprocess=e=>{
    const input=e.inputBuffer.getChannelData(0),v=read();
    const data=psola(input,context.sampleRate,v.pitch,v.formant),out=e.outputBuffer.getChannelData(0);
