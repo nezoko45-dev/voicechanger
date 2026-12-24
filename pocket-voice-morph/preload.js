@@ -1,4 +1,7 @@
-const { contextBridge } = require("electron");
+const { contextBridge, ipcRenderer } = require("electron");
+
 contextBridge.exposeInMainWorld("pocketMorph", {
-  api: "http://127.0.0.1:8765"
+  status: () => ipcRenderer.invoke("pocket:status"),
+  loadVoice: bytes => ipcRenderer.invoke("pocket:load-voice", bytes),
+  synthesize: text => ipcRenderer.invoke("pocket:synthesize", text)
 });
