@@ -38,8 +38,8 @@ input[type=range]{width:100%;accent-color:var(--pink);cursor:pointer}.range-meta
 
 <section class="panel">
 <h2>Voice morph controls</h2>
-<div class="control"><label for="pitch"><span>Pitch shift</span><output id="pitchValue">+3.500 semitones</output></label><input id="pitch" type="range" min="-2" max="12" step=".001" value="3.5"><div class="range-meta"><span>Lower</span><span>Higher</span></div></div>
-<div class="control"><label for="formant"><span>Feminize / formant shift</span><output id="formantValue">1.06×</output></label><input id="formant" type="range" min="1" max="1.35" step=".01" value="1.06"><div class="range-meta"><span>Natural / original</span><span>Brighter / smaller vocal tract</span></div></div>
+<div class="control"><label for="pitch"><span>Pitch shift</span><output id="pitchValue">+2.500 semitones</output></label><input id="pitch" type="range" min="-2" max="12" step=".001" value="2.5"><div class="range-meta"><span>Lower</span><span>Higher</span></div></div>
+<div class="control"><label for="formant"><span>Feminize / formant shift</span><output id="formantValue">1.04×</output></label><input id="formant" type="range" min="1" max="1.35" step=".01" value="1.04"><div class="range-meta"><span>Natural / original</span><span>Brighter / smaller vocal tract</span></div></div>
 <p class="note">Start gently: a small pitch lift and subtle formant shift usually sound more natural than extreme settings. Perlin variation is off by default so the voice stays stable. The original microphone signal is not mixed in as a parallel dry track.</p>
 </section>
 
@@ -64,7 +64,7 @@ const setStatus=(s,live=false)=>{$('status').textContent=s;$('dot').classList.to
 function perlinSettings(){return {perlinEnabled:$('perlinEnabled').checked,pitchVariation:+$('pitchWander').value,formantVariation:+$('formantWander').value,noiseRate:+$('noiseRate').value};}
 function sendPerlin(){const settings=perlinSettings();if(pitchNode)pitchNode.port.postMessage(settings);if(formantNode)formantNode.port.postMessage(settings);}
 function updatePitch(){const v=+$('pitch').value;$('pitchValue').textContent=(v>=0?'+':'')+v.toFixed(3)+' semitones';if(pitchNode)pitchNode.port.postMessage({pitchSemitones:v});}
-function updateFormant(){const v=+$('formant').value;$('formantValue').textContent=v.toFixed(2)+'×';if(formantNode)formantNode.port.postMessage({formantRatio:v,mix:1});}
+function updateFormant(){const v=+$('formant').value;$('formantValue').textContent=v.toFixed(2)+'×';if(formantNode)formantNode.port.postMessage({formantRatio:v,mix:.45});}
 function updatePerlinLabels(){$('pitchWanderValue').textContent='±'+(+$('pitchWander').value).toFixed(2)+' semitones';$('formantWanderValue').textContent='±'+(+$('formantWander').value).toFixed(3)+'×';$('noiseRateValue').textContent=(+$('noiseRate').value).toFixed(2)+' Hz';sendPerlin();}
 $('pitch').addEventListener('input',updatePitch);$('formant').addEventListener('input',updateFormant);
 ['perlinEnabled','pitchWander','formantWander','noiseRate'].forEach(id=>$(id).addEventListener('input',updatePerlinLabels));
@@ -81,7 +81,7 @@ $('start').addEventListener('click',async()=>{
   await context.audioWorklet.addModule('./phase-vocoder-worklet.js');await context.audioWorklet.addModule('./formant-worklet.js');
   pitchNode=new AudioWorkletNode(context,'phase-vocoder-pitch',{numberOfInputs:1,numberOfOutputs:1,outputChannelCount:[1],channelCount:1,channelCountMode:'explicit'});
   pitchNode.port.postMessage({pitchSemitones:+$('pitch').value,enabled:true,...perlinSettings()});
-  formantNode=new AudioWorkletNode(context,'formant-morph',{numberOfInputs:1,numberOfOutputs:1,outputChannelCount:[1],channelCount:1,channelCountMode:'explicit'});formantNode.port.postMessage({formantRatio:+$('formant').value,mix:1,...perlinSettings()});
+  formantNode=new AudioWorkletNode(context,'formant-morph',{numberOfInputs:1,numberOfOutputs:1,outputChannelCount:[1],channelCount:1,channelCountMode:'explicit'});formantNode.port.postMessage({formantRatio:+$('formant').value,mix:.45,...perlinSettings()});
   const highpass=context.createBiquadFilter();highpass.type='highpass';highpass.frequency.value=78;highpass.Q.value=.707;
   const warmth=context.createBiquadFilter();warmth.type='lowshelf';warmth.frequency.value=180;warmth.gain.value=-1.2;
   const presence=context.createBiquadFilter();presence.type='peaking';presence.frequency.value=2850;presence.Q.value=.85;presence.gain.value=.5;
@@ -98,9 +98,9 @@ $('start').addEventListener('click',async()=>{
   effectNodes=[pitchNode,formantNode,highpass,warmth,presence,air,compressor,direct,convolver,wet];
   monitor=document.createElement('audio');monitor.autoplay=true;monitor.controls=true;monitor.volume=1;monitor.playsInline=true;monitor.srcObject=dest.stream;monitor.setAttribute('aria-label','phase-vocoder processed voice output');monitor.style.cssText='display:block;width:100%;margin-top:14px;border-radius:12px';$('start').closest('.panel').append(monitor);
   if(outId){if(typeof monitor.setSinkId!=='function')throw Error('This browser cannot select an output device.');await monitor.setSinkId(outId)}
-  await monitor.play();$('stop').disabled=false;setStatus('Real-time pitch + formant feminization active — processed voice only.',true);
+  await monitor.play();$('stop').disabled=false;setStatus('Real-time pitch + gentle formant processing active — processed voice only.',true);
   analyser=context.createAnalyser();analyser.fftSize=1024;source.connect(analyser);const data=new Float32Array(analyser.fftSize);const frequencyData=new Float32Array(analyser.frequencyBinCount);let dspFrame=0;
-  const draw=()=>{if(!context||context.state==='closed')return;analyser.getFloatTimeDomainData(data);let rms=0;try{rms=typeof window.DSP?.RMS==='function'?window.DSP.RMS(data):Math.sqrt(data.reduce((sum,x)=>sum+x*x,0)/data.length)}catch{rms=0}if(!Number.isFinite(rms))rms=0;$('meter').style.width=Math.min(100,rms*240)+'%';if((dspFrame++%6)===0){analyser.getFloatFrequencyData(frequencyData);let peak=-Infinity,peakBin=0;for(let i=2;i<frequencyData.length;i++){if(Number.isFinite(frequencyData[i])&&frequencyData[i]>peak){peak=frequencyData[i];peakBin=i}}const hz=peakBin*context.sampleRate/analyser.fftSize;$('dspReadout').textContent='DSP.js RMS + Web Audio spectrum analyzer · phase-vocoder pitch + formant morph active · dominant peak: '+(Number.isFinite(peak)?Math.round(hz)+' Hz':'—')+' · RMS: '+rms.toFixed(3)+' · phase-vocoder pitch engine active';}raf=requestAnimationFrame(draw)};draw();
+  const draw=()=>{if(!context||context.state==='closed')return;analyser.getFloatTimeDomainData(data);let rms=0;try{rms=typeof window.DSP?.RMS==='function'?window.DSP.RMS(data):Math.sqrt(data.reduce((sum,x)=>sum+x*x,0)/data.length)}catch{rms=0}if(!Number.isFinite(rms))rms=0;$('meter').style.width=Math.min(100,rms*240)+'%';if((dspFrame++%6)===0){analyser.getFloatFrequencyData(frequencyData);let peak=-Infinity,peakBin=0;for(let i=2;i<frequencyData.length;i++){if(Number.isFinite(frequencyData[i])&&frequencyData[i]>peak){peak=frequencyData[i];peakBin=i}}const hz=peakBin*context.sampleRate/analyser.fftSize;$('dspReadout').textContent='DSP.js RMS + Web Audio spectrum analyzer · phase-locked pitch + gentle formant morph active · dominant peak: '+(Number.isFinite(peak)?Math.round(hz)+' Hz':'—')+' · RMS: '+rms.toFixed(3)+' · phase-vocoder pitch engine active';}raf=requestAnimationFrame(draw)};draw();
  }catch(e){console.error(e);await stopAudio();setStatus(e.message||'Could not start audio. Check microphone permissions.');$('start').disabled=false}
 });
 $('stop').addEventListener('click',stopAudio);navigator.mediaDevices?.addEventListener?.('devicechange',refreshDevices);refreshDevices().catch(()=>{});updatePitch();updateFormant();updatePerlinLabels();window.addEventListener('beforeunload',()=>{try{stream?.getTracks().forEach(t=>t.stop());context?.close()}catch{}});
