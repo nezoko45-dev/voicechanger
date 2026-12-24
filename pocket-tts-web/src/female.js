@@ -10,7 +10,7 @@ $("clone").addEventListener("click",clone);
 async function setupPlayer(){if(!player){player=new StreamingPlayer({sampleRate:tts.sampleRate,primeSeconds:.18,leadSeconds:.05,onUnderrun:i=>{status("streamStatus","Audio scheduling gap detected ("+i.count+").");log("StreamingPlayer underrun: "+i.gapSeconds.toFixed(3)+"s")}});await player.resume();audioContext=player.audioContext;if(!player.analyser)throw new Error("StreamingPlayer did not initialize its audio output.");log("StreamingPlayer connected directly to browser audio output at "+audioContext.sampleRate+" Hz.")}else await player.resume()}
 async function speakText(text){text=(text||"").trim();if(!text||busy||!tts||!voiceRef)return;busy=true;controls();badge("playBadge","Speaking",true);status("streamState","Speaking recognized sentence");status("streamStatus","Generating one complete recognized sentence…");status("metrics","");const started=performance.now();let first=0;const chunks=[];let playbackUrl=null;try{await setupPlayer();await audioContext.resume();await player.resume();player.reset();const metrics=await tts.generate(text,{voice:voiceRef,onChunk:(pcm,meta)=>{if(!pcm?.length)return;chunks.push(pcm.slice());if(!first){first=performance.now();status("streamStatus","Receiving cloned voice audio…")}player.play(pcm,meta)}});player.flush();const remaining=Math.max(0,(player._nextStartTime-audioContext.currentTime)*1000);if(remaining)await new Promise(r=>setTimeout(r,remaining+100));if(!chunks.length)throw new Error("Pocket TTS generated no audio chunks. Check the voice clone and diagnostics.");const audio=$("audioPlayer");const wav=chunksToWavBlob(chunks,tts.sampleRate);playbackUrl=URL.createObjectURL(wav);if(audio.dataset.objectUrl)URL.revokeObjectURL(audio.dataset.objectUrl);audio.dataset.objectUrl=playbackUrl;audio.srcObject=null;audio.src=playbackUrl;audio.load();try{await audio.play()}catch(e){status("streamStatus","Audio generated. Press Play in the audio player to hear it: "+e.message)}badge("playBadge","Complete",true);status("streamState","Sentence complete");status("streamStatus","Generated "+chunks.length+" audio chunks. Use the audio player controls to replay or seek.");status("metrics","First audio: "+(first?Math.round(first-started):"—")+" ms · Generation: "+Math.round(metrics.genTime)+" ms · Audio: "+metrics.audioDuration.toFixed(2)+" s");$("text").value=""}catch(e){badge("playBadge","Error");status("streamState","Playback error");status("streamStatus","Streaming failed: "+e.message);log("Streaming error: "+(e.stack||e))}finally{busy=false;controls();if(micWanted){paused=false;restartRecognition()}}}
 let voskModel=null,voskRecognizer=null,micStream=null,micContext=null,micSource=null,micProcessor=null,micMute=null,voskLoading=null;
-async function ensureVosk(){
+async function ensureVosk(sampleRate){
  if(voskRecognizer)return true;
  if(!window.Vosk){throw new Error("Vosk library did not load. Refresh the page and check the network connection.");}
  if(!voskLoading){
@@ -19,7 +19,7 @@ async function ensureVosk(){
   voskLoading=(async()=>{
    voskModel=await window.Vosk.createModel("https://ccoreilly.github.io/vosk-browser/models/vosk-model-small-en-us-0.15.tar.gz");
    voskModel.setLogLevel?.(-1);
-   voskRecognizer=new voskModel.KaldiRecognizer();
+   voskRecognizer=new voskModel.KaldiRecognizer(sampleRate);
    voskRecognizer.on("result",message=>{
     const words=(message.result?.text||"").trim();
     if(!words||!micWanted||paused||busy)return;
@@ -40,10 +40,10 @@ async function ensureVosk(){
 }
 async function startVoskMic(){
  if(micStream&&micProcessor){paused=false;status("micStatus","Vosk is listening to your microphone…");badge("micBadge","Listening",true);return}
- await ensureVosk();
  micStream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true,channelCount:1},video:false});
  micContext=new(window.AudioContext||window.webkitAudioContext)();
  await micContext.resume();
+ await ensureVosk(micContext.sampleRate);
  micSource=micContext.createMediaStreamSource(micStream);
  micProcessor=micContext.createScriptProcessor(4096,1,1);
  micMute=micContext.createGain();micMute.gain.value=0;
@@ -53,7 +53,7 @@ async function startVoskMic(){
  };
  micSource.connect(micProcessor);micProcessor.connect(micMute);micMute.connect(micContext.destination);
  paused=false;status("micStatus","Vosk is listening to your microphone…");badge("micBadge","Listening",true);
- log("Microphone connected to Vosk at "+micContext.sampleRate+" Hz.");
+ log("Vosk recognizer and microphone both configured at "+micContext.sampleRate+" Hz.");
 }
 function restartRecognition(){
  if(!micWanted||busy)return;
