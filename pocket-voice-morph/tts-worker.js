@@ -53,7 +53,7 @@ parentPort.on("message", message => {
       });
       const audio = engine.generate({ text: payload.text, generationConfig });
       const samples = new Float32Array(audio.samples);
-      parentPort.postMessage({ id, result: { samples, sampleRate: audio.sampleRate }, transfer: samples.buffer }, [samples.buffer]);
+      parentPort.postMessage({ id, result: { samples, sampleRate: audio.sampleRate } }, [samples.buffer]);
       return;
     }
     throw new Error("Unknown Pocket TTS worker command: " + type);
