@@ -40,9 +40,10 @@ async function ensureVosk(sampleRate){
 }
 async function startVoskMic(){
  if(micStream&&micProcessor){paused=false;status("micStatus","Vosk is listening to your microphone…");badge("micBadge","Listening",true);return}
- micStream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true,channelCount:1},video:false});
- micContext=new(window.AudioContext||window.webkitAudioContext)();
+ micStream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true,channelCount:1,sampleRate:16000},video:false});
+ micContext=new(window.AudioContext||window.webkitAudioContext)({sampleRate:16000});
  await micContext.resume();
+ if(micContext.sampleRate!==16000)throw new Error("Browser audio is running at "+micContext.sampleRate+" Hz; Vosk needs 16000 Hz input. Try Chrome again after closing other audio apps.");
  await ensureVosk(micContext.sampleRate);
  micSource=micContext.createMediaStreamSource(micStream);
  micProcessor=micContext.createScriptProcessor(4096,1,1);
