@@ -16,7 +16,9 @@ class PhaseVocoderProcessor extends AudioWorkletProcessor {
     this.re=new Float32Array(this.N); this.im=new Float32Array(this.N);
     this.prevPhase=new Float32Array(this.half+1);
     this.synthPhase=new Float64Array(this.half+1);
-    this.mag=new Float32Array(this.half+1);\n    this.inputSpectrumRe=new Float32Array(this.N); this.inputSpectrumIm=new Float32Array(this.N);\n    this.phaseInitialized=false;
+    this.mag=new Float32Array(this.half+1);
+    this.inputSpectrumRe=new Float32Array(this.N); this.inputSpectrumIm=new Float32Array(this.N);
+    this.phaseInitialized=false;
     this.instFreq=new Float32Array(this.half+1);
     this.write=0; this.sinceFrame=0;
     this.pitchSemitones=8.009; this.pitchVariation=0.25;
