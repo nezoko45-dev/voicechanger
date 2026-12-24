@@ -11,6 +11,7 @@ class FormantMorphProcessor extends AudioWorkletProcessor {
     this.N=1024; this.H=256; this.mask=this.N-1;
     this.input=new Float32Array(this.N);
     this.outputRing=new Float32Array(this.N*4);
+    this.normRing=new Float32Array(this.N*4);
     this.write=0; this.read=0; this.sinceFrame=0;
     this.frame=new Float32Array(this.N);
     this.re=new Float32Array(this.N); this.im=new Float32Array(this.N);
@@ -54,13 +55,15 @@ class FormantMorphProcessor extends AudioWorkletProcessor {
       const a=this.envelope[Math.min(half,lo)],b=this.envelope[Math.min(half,lo+1)];
       const shifted=a+(b-a)*frac;
       // Clamp correction to avoid boosting noise or creating harsh spectral holes.
-      this.gain[k]=Math.max(0.55,Math.min(1.85,(shifted+0.00002)/(this.envelope[k]+0.00002)));
+      this.gain[k]=Math.max(0.78,Math.min(1.28,(shifted+0.00002)/(this.envelope[k]+0.00002)));
     }
     for(let k=0;k<=half;k++){const g=1+(this.gain[k]-1)*this.mix;this.re[k]*=g;this.im[k]*=g;if(k>0&&k<half){this.re[N-k]*=g;this.im[N-k]*=g;}}
     this.fft(true);
     for(let i=0;i<N;i++){
       const pos=(this.read+i)&(this.outputRing.length-1);
-      this.outputRing[pos]+=this.re[i]*this.window[i]*0.5;
+      const w=this.window[i];
+      this.outputRing[pos]+=this.re[i]*w;
+      this.normRing[pos]+=w*w;
     }
     this.read=(this.read+this.H)&(this.outputRing.length-1);
   }
@@ -73,7 +76,9 @@ class FormantMorphProcessor extends AudioWorkletProcessor {
       this.write++;this.sinceFrame++;
       if(this.sinceFrame>=this.H&&this.write>=this.N){this.sinceFrame=0;const start=this.write-this.N;for(let j=0;j<this.N;j++)this.frame[j]=this.input[(start+j)&this.mask];this.analyzeFrame();}
       const idx=(this.write-this.N)&(this.outputRing.length-1);
-      y[i]=this.outputRing[idx];this.outputRing[idx]=0;
+      const norm=this.normRing[idx];
+      y[i]=norm>1e-7?this.outputRing[idx]/norm:0;
+      this.outputRing[idx]=0;this.normRing[idx]=0;
     }
     return true;
   }
