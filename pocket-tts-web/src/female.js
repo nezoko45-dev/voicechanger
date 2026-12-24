@@ -9,31 +9,69 @@ async function clone(){const file=$("voiceFile").files[0];if(!file||!tts||busy)r
 $("clone").addEventListener("click",clone);
 async function setupPlayer(){if(!player){player=new StreamingPlayer({sampleRate:tts.sampleRate,primeSeconds:.18,leadSeconds:.05,onUnderrun:i=>{status("streamStatus","Audio scheduling gap detected ("+i.count+").");log("StreamingPlayer underrun: "+i.gapSeconds.toFixed(3)+"s")}});await player.resume();audioContext=player.audioContext;if(!player.analyser)throw new Error("StreamingPlayer did not initialize its audio output.");log("StreamingPlayer connected directly to browser audio output at "+audioContext.sampleRate+" Hz.")}else await player.resume()}
 async function speakText(text){text=(text||"").trim();if(!text||busy||!tts||!voiceRef)return;busy=true;controls();badge("playBadge","Speaking",true);status("streamState","Speaking recognized sentence");status("streamStatus","Generating one complete recognized sentence…");status("metrics","");const started=performance.now();let first=0;const chunks=[];let playbackUrl=null;try{await setupPlayer();await audioContext.resume();await player.resume();player.reset();const metrics=await tts.generate(text,{voice:voiceRef,onChunk:(pcm,meta)=>{if(!pcm?.length)return;chunks.push(pcm.slice());if(!first){first=performance.now();status("streamStatus","Receiving cloned voice audio…")}player.play(pcm,meta)}});player.flush();const remaining=Math.max(0,(player._nextStartTime-audioContext.currentTime)*1000);if(remaining)await new Promise(r=>setTimeout(r,remaining+100));if(!chunks.length)throw new Error("Pocket TTS generated no audio chunks. Check the voice clone and diagnostics.");const audio=$("audioPlayer");const wav=chunksToWavBlob(chunks,tts.sampleRate);playbackUrl=URL.createObjectURL(wav);if(audio.dataset.objectUrl)URL.revokeObjectURL(audio.dataset.objectUrl);audio.dataset.objectUrl=playbackUrl;audio.srcObject=null;audio.src=playbackUrl;audio.load();try{await audio.play()}catch(e){status("streamStatus","Audio generated. Press Play in the audio player to hear it: "+e.message)}badge("playBadge","Complete",true);status("streamState","Sentence complete");status("streamStatus","Generated "+chunks.length+" audio chunks. Use the audio player controls to replay or seek.");status("metrics","First audio: "+(first?Math.round(first-started):"—")+" ms · Generation: "+Math.round(metrics.genTime)+" ms · Audio: "+metrics.audioDuration.toFixed(2)+" s");$("text").value=""}catch(e){badge("playBadge","Error");status("streamState","Playback error");status("streamStatus","Streaming failed: "+e.message);log("Streaming error: "+(e.stack||e))}finally{busy=false;controls();if(micWanted){paused=false;restartRecognition()}}}
-let recognitionRetryTimer=null,recognitionStarting=false,restartDelay=350;
-function ensureRecognition(){
- if(recognition)return true;
- const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
- if(!SR){status("micStatus","Speech recognition is unavailable. Open this page in Google Chrome.");return false}
- const rec=new SR();recognition=rec;rec.lang="en-US";rec.continuous=true;rec.interimResults=true;rec.maxAlternatives=1;
- rec.onstart=()=>{recognitionStarting=false;lastFinalIndex=0;restartDelay=350;status("micStatus","Listening to your microphone…");badge("micBadge","Listening",true)};
- rec.onresult=event=>{let interim="";for(let i=event.resultIndex;i<event.results.length;i++){const r=event.results[i],s=r[0]?.transcript?.trim();if(!s)continue;if(r.isFinal&&i>=lastFinalIndex){lastFinalIndex=i+1;buffer+=(buffer?" ":"")+s;$("text").value=buffer;if(flushTimer)clearTimeout(flushTimer);flushTimer=setTimeout(flushSentence,850)}else if(!r.isFinal)interim+=s}if(interim)status("micStatus","Hearing: "+interim)};
- rec.onerror=e=>{if(e.error==="not-allowed"||e.error==="service-not-allowed"){micWanted=false;badge("micBadge","Microphone blocked");status("micStatus","Allow microphone access in Chrome site settings.");if(recognition===rec)recognition=null;controls()}else if(e.error!=="no-speech"&&e.error!=="aborted"){status("micStatus","Recognition "+e.error+" — refreshing Chrome speech recognition…");log("Speech recognition error: "+e.error)}};
- rec.onend=()=>{recognitionStarting=false;if(recognition===rec)recognition=null;if(micWanted&&!paused&&!busy){status("micStatus","Speech recognition ended — restarting microphone recognition…");if(recognitionRetryTimer)clearTimeout(recognitionRetryTimer);recognitionRetryTimer=setTimeout(()=>{recognitionRetryTimer=null;if(micWanted&&!paused&&!busy){ensureRecognition();restartRecognition()}},restartDelay);restartDelay=Math.min(Math.round(restartDelay*1.6),3000)}};
+let voskModel=null,voskRecognizer=null,micStream=null,micContext=null,micSource=null,micProcessor=null,micMute=null,voskLoading=null;
+async function ensureVosk(){
+ if(voskRecognizer)return true;
+ if(!window.Vosk){throw new Error("Vosk library did not load. Refresh the page and check the network connection.");}
+ if(!voskLoading){
+  status("micStatus","Downloading the Vosk English speech model (first use only)…");
+  badge("micBadge","Loading Vosk");
+  voskLoading=(async()=>{
+   voskModel=await window.Vosk.createModel("https://ccoreilly.github.io/vosk-browser/models/vosk-model-small-en-us-0.15.tar.gz");
+   voskModel.setLogLevel?.(-1);
+   voskRecognizer=new voskModel.KaldiRecognizer();
+   voskRecognizer.on("result",message=>{
+    const words=(message.result?.text||"").trim();
+    if(!words||!micWanted||paused||busy)return;
+    buffer+=(buffer?" ":"")+words;
+    $("text").value=buffer;
+    if(flushTimer)clearTimeout(flushTimer);
+    flushTimer=setTimeout(flushSentence,950);
+   });
+   voskRecognizer.on("partialresult",message=>{
+    const partial=(message.result?.partial||"").trim();
+    if(partial&&micWanted&&!paused&&!busy)status("micStatus","Vosk hearing: "+partial);
+   });
+   log("Vosk English model loaded in its Web Worker.");
+  })().catch(error=>{voskLoading=null;throw error});
+ }
+ await voskLoading;
  return true;
 }
-function restartRecognition(){
- if(!micWanted||paused||busy||recognitionStarting)return;
- if(!recognition&&!ensureRecognition())return;
- const rec=recognition;if(!rec)return;
- recognitionStarting=true;
- try{rec.start()}catch(e){recognitionStarting=false;if(e.name==="InvalidStateError"){if(recognition===rec)recognition=null;status("micStatus","Refreshing speech recognition…")}else{status("micStatus","Recognition restart failed: "+e.message);if(recognition===rec)recognition=null}
-  if(micWanted&&!paused&&!busy){if(recognitionRetryTimer)clearTimeout(recognitionRetryTimer);recognitionRetryTimer=setTimeout(()=>{recognitionRetryTimer=null;if(micWanted&&!paused&&!busy){ensureRecognition();restartRecognition()}},500)}
- }
+async function startVoskMic(){
+ if(micStream&&micProcessor){paused=false;status("micStatus","Vosk is listening to your microphone…");badge("micBadge","Listening",true);return}
+ await ensureVosk();
+ micStream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true,channelCount:1},video:false});
+ micContext=new(window.AudioContext||window.webkitAudioContext)();
+ await micContext.resume();
+ micSource=micContext.createMediaStreamSource(micStream);
+ micProcessor=micContext.createScriptProcessor(4096,1,1);
+ micMute=micContext.createGain();micMute.gain.value=0;
+ micProcessor.onaudioprocess=event=>{
+  if(!micWanted||paused||busy||!voskRecognizer)return;
+  try{voskRecognizer.acceptWaveform(event.inputBuffer)}catch(error){status("micStatus","Vosk audio error: "+error.message);log("Vosk acceptWaveform error: "+(error.stack||error))}
+ };
+ micSource.connect(micProcessor);micProcessor.connect(micMute);micMute.connect(micContext.destination);
+ paused=false;status("micStatus","Vosk is listening to your microphone…");badge("micBadge","Listening",true);
+ log("Microphone connected to Vosk at "+micContext.sampleRate+" Hz.");
 }
-function flushSentence(){if(flushTimer){clearTimeout(flushTimer);flushTimer=null}const sentence=buffer.trim();buffer="";if(!sentence)return;$("text").value=sentence;paused=true;try{recognition?.stop()}catch{}speakText(sentence)}
-$("startMic").addEventListener("click",async()=>{if(!voiceRef||!ensureRecognition())return;micWanted=true;paused=false;buffer="";$("text").value="";status("micStatus","Starting microphone…");badge("micBadge","Starting");controls();try{await setupPlayer();await audioContext.resume();const audio=$("audioPlayer");if(audio.paused)await audio.play().catch(()=>{})}catch(e){status("streamStatus","Audio player setup failed: "+e.message);log("Audio player error: "+(e.stack||e))}restartRecognition()});
-$("stopMic").addEventListener("click",()=>{micWanted=false;paused=false;if(flushTimer)clearTimeout(flushTimer);flushTimer=null;if(recognitionRetryTimer)clearTimeout(recognitionRetryTimer);recognitionRetryTimer=null;buffer="";try{recognition?.stop()}catch{}badge("micBadge","Microphone off");status("micStatus","Microphone stopped.");controls()});
-$("stop").addEventListener("click",async()=>{micWanted=false;paused=false;if(flushTimer)clearTimeout(flushTimer);flushTimer=null;if(recognitionRetryTimer)clearTimeout(recognitionRetryTimer);recognitionRetryTimer=null;buffer="";try{recognition?.stop()}catch{}if(tts)await tts.stop().catch(()=>{});player?.stop();busy=false;badge("playBadge","Stopped");badge("micBadge","Microphone off");status("streamState","Stopped");status("streamStatus","Speech stopped.");controls()});
+function restartRecognition(){
+ if(!micWanted||busy)return;
+ paused=false;
+ if(micStream&&micProcessor){status("micStatus","Vosk listening again…");badge("micBadge","Listening",true);return}
+ startVoskMic().catch(error=>{micWanted=false;badge("micBadge","Microphone error");status("micStatus","Could not start Vosk microphone: "+error.message);log("Vosk microphone error: "+(error.stack||error));controls()});
+}
+function stopVoskMic(){
+ try{micProcessor?.disconnect()}catch{}try{micSource?.disconnect()}catch{}try{micMute?.disconnect()}catch{}
+ micProcessor=null;micSource=null;micMute=null;
+ micStream?.getTracks().forEach(track=>track.stop());micStream=null;
+ if(micContext&&micContext.state!=="closed")micContext.close().catch(()=>{});
+ micContext=null;
+}
+function flushSentence(){if(flushTimer){clearTimeout(flushTimer);flushTimer=null}const sentence=buffer.trim();buffer="";if(!sentence)return;$("text").value=sentence;paused=true;speakText(sentence)}
+$("startMic").addEventListener("click",async()=>{if(!voiceRef)return;micWanted=true;paused=false;buffer="";$("text").value="";status("micStatus","Loading Vosk and starting microphone…");badge("micBadge","Starting");controls();try{await setupPlayer();await audioContext.resume();await startVoskMic()}catch(e){micWanted=false;stopVoskMic();badge("micBadge","Start failed");status("micStatus","Vosk startup failed: "+e.message);log("Vosk startup error: "+(e.stack||e))}controls()});
+$("stopMic").addEventListener("click",()=>{micWanted=false;paused=false;if(flushTimer)clearTimeout(flushTimer);flushTimer=null;if(recognitionRetryTimer)clearTimeout(recognitionRetryTimer);recognitionRetryTimer=null;buffer="";stopVoskMic();badge("micBadge","Microphone off");status("micStatus","Microphone stopped.");controls()});
+$("stop").addEventListener("click",async()=>{micWanted=false;paused=false;if(flushTimer)clearTimeout(flushTimer);flushTimer=null;if(recognitionRetryTimer)clearTimeout(recognitionRetryTimer);recognitionRetryTimer=null;buffer="";stopVoskMic();if(tts)await tts.stop().catch(()=>{});player?.stop();busy=false;badge("playBadge","Stopped");badge("micBadge","Microphone off");status("streamState","Stopped");status("streamStatus","Speech stopped.");controls()});
 $("reset").addEventListener("click",()=>{if(player){player.reset();badge("playBadge","Idle");status("streamState","Player reset");status("streamStatus","Player cleared.")}});
-window.addEventListener("pagehide",()=>{try{recognition?.stop();player?.destroy();tts?.destroy();audioContext?.close();if($("audioPlayer").dataset.objectUrl)URL.revokeObjectURL($("audioPlayer").dataset.objectUrl)}catch{}});
+window.addEventListener("pagehide",()=>{try{stopVoskMic();voskRecognizer?.remove();voskModel?.terminate();player?.destroy();tts?.destroy();audioContext?.close();if($("audioPlayer").dataset.objectUrl)URL.revokeObjectURL($("audioPlayer").dataset.objectUrl)}catch{}});
 controls();
