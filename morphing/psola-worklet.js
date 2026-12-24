@@ -1,0 +1,152 @@
+class RealtimePSOLAProcessor extends AudioWorkletProcessor {
+  constructor(options) {
+    super();
+    this.delaySamples = 2048;
+    this.ringSize = 32768;
+    this.mask = this.ringSize - 1;
+    this.inputRing = new Float32Array(this.ringSize);
+    this.delayRing = new Float32Array(this.ringSize);
+    this.ola = new Float32Array(this.ringSize);
+    this.weights = new Float32Array(this.ringSize);
+    this.writeIndex = 0;
+    this.period = sampleRate / 140;
+    this.confidence = 0;
+    this.smoothedVoicing = 0;
+    this.lastMark = -1;
+    this.previousSample = 0;
+    this.synthesisCenter = NaN;
+    this.pitchSemitones = 2;
+    this.enabled = true;
+    this.markQueue = new Float64Array(64);
+    this.periodQueue = new Float32Array(64);
+    this.queueRead = 0;
+    this.queueWrite = 0;
+    this.port.onmessage = event => {
+      const data = event.data || {};
+      if (Number.isFinite(data.pitchSemitones)) {
+        this.pitchSemitones = Math.max(-4, Math.min(8, data.pitchSemitones));
+      }
+      if (typeof data.enabled === 'boolean') this.enabled = data.enabled;
+    };
+  }
+
+  estimatePeriod() {
+    const end = this.writeIndex;
+    const count = 512;
+    let bestLag = 0;
+    let best = -1;
+    let energy = 0;
+    for (let i = 0; i < count; i += 2) {
+      const x = this.inputRing[(end - (count - i) * 2) & this.mask];
+      energy += x * x;
+    }
+    if (energy / (count / 2) < 0.000012) {
+      this.confidence *= 0.7;
+      return;
+    }
+    for (let lag = 35; lag <= 345; lag++) {
+      let cross = 0, a2 = 0, b2 = 0;
+      for (let i = lag; i < count; i += 2) {
+        const a = this.inputRing[(end - (count - i) * 2) & this.mask];
+        const b = this.inputRing[(end - (count - i + lag) * 2) & this.mask];
+        cross += a * b;
+        a2 += a * a;
+        b2 += b * b;
+      }
+      const score = cross / (Math.sqrt(a2 * b2) + 1e-12);
+      if (score > best) { best = score; bestLag = lag; }
+    }
+    if (best > 0.42 && bestLag > 0) {
+      const estimate = Math.max(sampleRate / 350, Math.min(sampleRate / 70, bestLag * 2));
+      this.period = this.period * 0.72 + estimate * 0.28;
+      this.confidence = Math.min(1, Math.max(0, (best - 0.30) / 0.55));
+    } else {
+      this.confidence *= 0.82;
+    }
+  }
+
+  enqueueMark(mark) {
+    const next = (this.queueWrite + 1) & 63;
+    if (next === this.queueRead) this.queueRead = (this.queueRead + 1) & 63;
+    this.markQueue[this.queueWrite] = mark;
+    this.periodQueue[this.queueWrite] = this.period;
+    this.queueWrite = next;
+  }
+
+  scheduleGrain(mark, period) {
+    if (!this.enabled || this.confidence < 0.40) return;
+    const half = Math.max(40, Math.min(700, Math.round(period)));
+    const ratio = Math.pow(2, this.pitchSemitones / 12);
+    if (!Number.isFinite(this.synthesisCenter)) {
+      this.synthesisCenter = mark + this.delaySamples;
+    } else {
+      this.synthesisCenter += period / ratio;
+    }
+    const center = Math.round(this.synthesisCenter);
+    for (let offset = -half; offset <= half; offset++) {
+      const sourceIndex = (mark + offset) & this.mask;
+      const targetIndex = (center + offset) & this.mask;
+      const phase = offset / half;
+      const window = 0.5 + 0.5 * Math.cos(Math.PI * phase);
+      this.ola[targetIndex] += this.inputRing[sourceIndex] * window;
+      this.weights[targetIndex] += window;
+    }
+  }
+
+  process(inputs, outputs) {
+    const input = inputs[0] && inputs[0][0];
+    const output = outputs[0] && outputs[0][0];
+    if (!output) return true;
+    if (!input) { output.fill(0); return true; }
+
+    for (let i = 0; i < output.length; i++) {
+      const x = input[i] || 0;
+      const n = this.writeIndex++;
+      const writeSlot = n & this.mask;
+      this.inputRing[writeSlot] = x;
+      this.delayRing[writeSlot] = x;
+
+      if ((n & 255) === 0) this.estimatePeriod();
+
+      const crossing = this.previousSample <= 0 && x > 0;
+      const distance = this.lastMark < 0 ? Infinity : n - this.lastMark;
+      if (this.confidence >= 0.40) {
+        if (this.lastMark < 0 && crossing) {
+          this.lastMark = n;
+          this.enqueueMark(n);
+        } else if (crossing && distance >= this.period * 0.68 && distance <= this.period * 1.34) {
+          this.lastMark = n;
+          this.enqueueMark(n);
+        } else if (distance > this.period * 1.34) {
+          this.lastMark = n;
+          this.enqueueMark(n);
+        }
+      } else {
+        this.lastMark = -1;
+      }
+      this.previousSample = x;
+
+      while (this.queueRead !== this.queueWrite) {
+        const mark = this.markQueue[this.queueRead];
+        const period = this.periodQueue[this.queueRead];
+        if (n < mark + period) break;
+        this.scheduleGrain(mark, period);
+        this.queueRead = (this.queueRead + 1) & 63;
+      }
+
+      const readIndex = n - this.delaySamples;
+      if (readIndex >= 0) {
+        const slot = readIndex & this.mask;
+        const weight = this.weights[slot];
+        output[i] = weight > 0.0001 ? this.ola[slot] / weight : 0;
+        this.ola[slot] = 0;
+        this.weights[slot] = 0;
+      } else {
+        output[i] = 0;
+      }
+    }
+    return true;
+  }
+}
+
+registerProcessor('realtime-psola', RealtimePSOLAProcessor);
