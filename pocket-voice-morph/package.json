@@ -1,17 +1,46 @@
 {
   "name": "pocket-voice-morph",
-  "version": "1.0.0",
-  "description": "Offline microphone dictation to a cloned Pocket TTS voice",
+  "version": "1.1.0",
+  "description": "Electron browser app for local Pocket TTS voice cloning",
   "main": "main.js",
-  "scripts": { "start": "electron .", "dist": "electron-builder --win nsis" },
-  "devDependencies": { "electron": "^41.0.0", "electron-builder": "^26.0.12" },
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win nsis"
+  },
+  "dependencies": {
+    "sherpa-onnx-node": "^1.12.20"
+  },
+  "devDependencies": {
+    "electron": "^41.0.0",
+    "electron-builder": "^26.0.12"
+  },
   "build": {
     "appId": "dev.nezoko.pocketvoicemorph",
     "productName": "Pocket Voice Morph",
-    "directories": { "output": "release" },
-    "files": ["main.js", "preload.js", "renderer/**/*", "package.json"],
-    "extraResources": [{ "from": "backend", "to": "backend" }, { "from": "SETUP-VOICE-ENGINE.bat", "to": "SETUP-VOICE-ENGINE.bat" }],
-    "win": { "target": ["nsis"], "artifactName": "Pocket-Voice-Morph-Setup-${version}.${ext}" },
-    "nsis": { "oneClick": false, "allowToChangeInstallationDirectory": true, "perMachine": false }
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "renderer/**/*",
+      "package.json",
+      "node_modules/**/*"
+    ],
+    "asarUnpack": [
+      "node_modules/sherpa-onnx-node/**/*"
+    ],
+    "npmRebuild": true,
+    "win": {
+      "target": [
+        "nsis"
+      ],
+      "artifactName": "Pocket-Voice-Morph-Setup-${version}.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "perMachine": false
+    }
   }
 }
