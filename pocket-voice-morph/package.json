@@ -32,7 +32,7 @@
       "tts-worker.js",
       "node_modules/sherpa-onnx-node/**/*"
     ],
-    "npmRebuild": true,
+    "npmRebuild": false,
     "win": {
       "target": [
         "nsis"
