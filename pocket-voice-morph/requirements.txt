@@ -1,8 +1,0 @@
-pocket-tts
-fastapi
-uvicorn[standard]
-sounddevice
-vosk
-numpy
-scipy
-python-multipart
