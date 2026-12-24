@@ -24,7 +24,10 @@ function callWorker(type, payload) {
 }
 
 function startTtsWorker() {
-  ttsWorker = new Worker(path.join(__dirname, "tts-worker.js"), {
+  const workerPath = app.isPackaged
+    ? path.join(process.resourcesPath, "app.asar.unpacked", "tts-worker.js")
+    : path.join(__dirname, "tts-worker.js");
+  ttsWorker = new Worker(workerPath, {
     workerData: { modelDir: getModelDir() }
   });
   ttsWorker.on("message", message => {
