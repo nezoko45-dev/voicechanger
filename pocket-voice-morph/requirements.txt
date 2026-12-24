@@ -1,0 +1,7 @@
+pocket-tts
+fastapi
+uvicorn[standard]
+sounddevice
+vosk
+numpy
+scipy
