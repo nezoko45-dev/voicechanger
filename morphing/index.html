@@ -36,7 +36,7 @@ input[type=range]{width:100%;accent-color:var(--pink);cursor:pointer}.range-meta
 
 <section class="panel">
 <h2>Voice morph controls</h2>
-<div class="control"><label for="pitch"><span>Pitch shift</span><output id="pitchValue">+3.00 semitones</output></label><input id="pitch" type="range" min="-4" max="8" step=".25" value="3"><div class="range-meta"><span>Lower</span><span>Higher</span></div></div>
+<div class="control"><label for="pitch"><span>Pitch shift</span><output id="pitchValue">+5.00 semitones</output></label><input id="pitch" type="range" min="-4" max="12" step=".25" value="5"><div class="range-meta"><span>Lower</span><span>Higher</span></div></div>
 <div class="control"><label for="formant"><span>Formant shift</span><output id="formantValue">+1.00 semitones</output></label><input id="formant" type="range" min="-4" max="5" step=".25" value="1"><div class="range-meta"><span>Deeper</span><span>Lighter</span></div></div>
 <p class="note">Signalsmith performs one continuous pitch and formant shift. Gentle EQ, light compression, and a 6.5% room reverb polish the processed voice. No unprocessed microphone signal is mixed in.</p>
 </section>
@@ -65,7 +65,7 @@ $('start').addEventListener('click',async()=>{
   stretchNode=await SignalsmithStretch(context,{numberOfInputs:1,numberOfOutputs:1,outputChannelCount:[1],channelCount:1,channelCountMode:'explicit'});
   await stretchNode.configure({blockMs:120,intervalMs:30,splitComputation:true});
   const initial=read();
-  await stretchNode.start({active:true,semitones:initial.pitch,formantSemitones:initial.formant,formantCompensation:true,formantBaseHz:0});
+  await stretchNode.schedule({output:context.currentTime+stretchNode.latency(),active:true,semitones:initial.pitch,formantSemitones:initial.formant,formantCompensation:true,formantBaseHz:0});
   // Gentle tone shaping: one clean pitch/formant stage, followed by subtle
   // EQ and compression. Reverb is mixed only with the processed signal.
   const highpass=context.createBiquadFilter();highpass.type='highpass';highpass.frequency.value=78;highpass.Q.value=.707;
