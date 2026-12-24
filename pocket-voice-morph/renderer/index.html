@@ -1,7 +1,35 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Pocket Voice Morph</title><link rel="stylesheet" href="style.css"></head>
-<body><main><header><div class="logo">PV</div><div><h1>Pocket Voice Morph</h1><p>Mic → dictate → cloned voice → clear → repeat</p></div></header>
-<section class="panel"><h2>1. Your cloned voice</h2><p>Choose a clean WAV recording of the voice you want Pocket TTS to imitate.</p><div class="row"><input id="voice" type="file" accept=".wav,audio/wav"><button id="upload">Load voice WAV</button></div><div id="voiceStatus" class="muted">No voice sample loaded.</div></section>
-<section class="panel"><h2>2. Audio devices</h2><div class="grid"><label>Microphone<input id="mic" type="text" readonly placeholder="Loading devices…"></label><label>Dictation input<select id="device"></select></label><label>Speech output<select id="output"></select></label></div><p class="muted">Choose your Voicemeeter input/output device as appropriate. Use headphones to avoid feedback.</p></section>
-<section class="panel"><h2>3. Continuous dictation</h2><div class="transcript" id="transcript">Your recognized sentence will appear here…</div><div class="row"><button class="primary" id="start" disabled>Start listening</button><button id="stop" disabled>Stop</button></div><div id="status" class="status">Loading Pocket TTS engine…</div><audio id="player" controls></audio></section>
-<footer>Offline Vosk dictation · Pocket TTS voice cloning · CPU inference</footer></main><script src="app.js"></script></body></html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pocket Voice Morph</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+<header><div class="logo">PV</div><div><h1>Pocket Voice Morph</h1><p>Mic → dictate → cloned Pocket TTS voice → clear → repeat</p></div></header>
+<section class="panel">
+<h2>1. Voice reference</h2>
+<p>Load a clean WAV sample of the voice you want Pocket TTS to imitate. Use a voice recording you have permission to clone.</p>
+<div class="row"><input id="voice" type="file" accept=".wav,audio/wav"><button id="upload">Load voice WAV</button></div>
+<div id="voiceStatus" class="muted">No voice sample loaded.</div>
+</section>
+<section class="panel">
+<h2>2. Audio output</h2>
+<label>Playback device<select id="output"></select></label>
+<p class="muted">Choose your speakers, headphones, or Voicemeeter playback device. Use headphones to prevent feedback.</p>
+</section>
+<section class="panel">
+<h2>3. Dictation and speech</h2>
+<div class="transcript" id="transcript">Your recognized words will appear here…</div>
+<div class="row"><button class="primary" id="start" disabled>Start listening</button><button id="stop" disabled>Stop</button><button id="speak">Speak typed text</button></div>
+<textarea id="typed" rows="3" placeholder="Or type a sentence to generate it with your cloned voice…"></textarea>
+<div id="status" class="status">Checking Pocket TTS model…</div>
+<audio id="player" controls></audio>
+</section>
+<footer>Native Pocket TTS voice cloning · Electron browser interface · No Python</footer>
+</main>
+<script src="app.js"></script>
+</body>
+</html>
