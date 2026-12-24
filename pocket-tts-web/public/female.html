@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#11111b">
+<title>Voicechanger Female · Pocket TTS</title>
+<link rel="stylesheet" href="./female.css">
+<script src="./coi-serviceworker.js"></script>
+</head>
+<body>
+<main class="app">
+  <header class="top">
+    <div class="mark">VF</div>
+    <div><p class="eyebrow">VOICECHANGER · POCKET TTS WEB</p><h1>Female Voice Stream</h1><p class="sub">One continuous playback stream · no phrase-by-phrase files</p></div>
+    <a href="./">Pocket Echo ↗</a>
+  </header>
+  <section class="hero">
+    <div><p class="eyebrow">LOCAL IN-BROWSER VOICE CLONING</p><h2>Give Pocket TTS a voice.<br><span>Stream the result smoothly.</span></h2>
+    <p>Load a WAV or MP3 reference recording, clone that voice, then generate speech into one persistent StreamingPlayer. The player joins Pocket TTS audio packets seamlessly while synthesis continues.</p></div>
+    <div class="orb" aria-hidden="true"><i></i><b></b></div>
+  </section>
+  <section class="panel">
+    <div class="heading"><div><p class="eyebrow">01 / ENGINE</p><h2>Load Pocket TTS</h2></div><span id="engineBadge" class="badge">Not loaded</span></div>
+    <p class="muted">The first load downloads the quantized Pocket TTS model and voice encoder. Model inference and voice cloning run locally in your browser.</p>
+    <button id="load" class="primary">Load Pocket TTS</button>
+    <div class="progress"><div id="progressBar"></div></div><div class="progressline"><span id="progressLabel">Waiting</span><span id="progressPct">0%</span></div>
+    <p id="engineStatus" class="status">Ready.</p>
+  </section>
+  <section class="panel">
+    <div class="heading"><div><p class="eyebrow">02 / VOICE REFERENCE</p><h2>Choose a female voice sample</h2></div><span id="voiceBadge" class="badge">No voice</span></div>
+    <p class="muted">Upload a clean 3–5 second WAV or MP3 sample of the voice you want Pocket TTS to imitate. You must own the voice or have permission to clone it.</p>
+    <div class="row"><label class="file">Choose WAV / MP3<input id="voiceFile" type="file" accept=".wav,.mp3,.m4a,.ogg,.flac,audio/*" disabled></label><button id="clone" class="secondary" disabled>Clone voice</button></div>
+    <p id="voiceStatus" class="status">Load the engine first.</p>
+  </section>
+  <section class="panel">
+    <div class="heading"><div><p class="eyebrow">03 / CONTINUOUS STREAM</p><h2>Generate and play</h2></div><span id="playBadge" class="badge">Idle</span></div>
+    <label class="field" for="text">SPEECH TEXT</label>
+    <textarea id="text" rows="5" placeholder="Type the full sentence or passage to speak in the cloned voice…" disabled></textarea>
+    <div class="row actions"><button id="speak" class="primary" disabled>▶ Start continuous stream</button><button id="stop" class="danger" disabled>Stop stream</button><button id="reset" class="secondary" disabled>Reset player</button></div>
+    <div class="playerbox"><div class="playerhead"><span class="live"></span><span>STREAMINGPLAYER OUTPUT</span><span id="streamState">Waiting for audio</span></div><audio id="player" controls playsinline></audio><p class="muted small">Audio is fed directly into one persistent player. Pocket TTS may produce internal audio packets, but they are not exposed as separate clips or played one-by-one.</p></div>
+    <p id="streamStatus" class="status">Clone a reference voice, enter text, then start the stream.</p><p id="metrics" class="status muted"></p>
+  </section>
+  <details class="panel diagnostics"><summary>Diagnostics</summary><pre id="log">Voicechanger Female ready.</pre></details>
+  <footer>GitHub Pages · Pocket TTS JS · StreamingPlayer · no Python / no Electron</footer>
+</main>
+<script type="module" src="./female.js"></script>
+</body>
+</html>
