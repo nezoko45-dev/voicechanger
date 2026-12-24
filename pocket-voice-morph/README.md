@@ -8,15 +8,17 @@ A Windows Electron app with a browser-based interface and the native Pocket TTS 
 
 Requirements:
 - Windows 10/11 x64
-- Node.js 22 or newer
+- Node.js 22 or newer (with npm)
 - Internet access for first setup and model download
 
 1. Open this folder.
 2. Double-click BUILD.bat.
-3. The setup script downloads the Pocket TTS model and installs the Electron/native Node dependencies.
+3. The setup script checks Node/npm, downloads and validates the Pocket TTS model, then installs the native addon and Electron dependencies.
 4. The Windows installer is created in release\Pocket-Voice-Morph-Setup-1.1.0.exe.
 
-No Python, pip, Vosk, or FastAPI is used. Pocket TTS runs locally through the sherpa-onnx native Node addon.
+The build uses the prebuilt sherpa-onnx native addon and disables Electron Builder's native dependency rebuild. No Python, pip, Vosk, FastAPI, Visual Studio C++ build tools, or local C++ compilation is required.
+
+If setup fails, the batch file reports which prerequisite, model file, download, or npm step failed. You can also run SETUP-VOICE-ENGINE.bat by itself to retry dependency setup.
 
 ## Use
 
