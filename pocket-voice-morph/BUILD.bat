@@ -12,6 +12,11 @@ if errorlevel 1 (
 )
 where npm >nul 2>nul
 if errorlevel 1 goto failed
+echo Installing Pocket TTS and offline microphone dictation...
+call "%~dp0SETUP-VOICE-ENGINE.bat"
+if errorlevel 1 goto failed
+echo.
+echo Building the Electron Windows installer...
 call npm install
 if errorlevel 1 goto failed
 call npm run dist
@@ -19,7 +24,7 @@ if errorlevel 1 goto failed
 echo.
 echo BUILD COMPLETE!
 echo Installer is in: %CD%\release
-echo Run SETUP-VOICE-ENGINE.bat once to install Pocket TTS and offline dictation.
+echo Pocket TTS and offline dictation were installed by this build.
 pause
 exit /b 0
 :failed
