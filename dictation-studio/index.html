@@ -36,8 +36,9 @@ main{width:min(1050px,100%);margin:auto}.top{display:flex;justify-content:space-
 <div class="note"><strong>How it works:</strong> Chrome recognition continuously listens and automatically reconnects when a session ends. Finalized phrases enter a speech queue so read-aloud doesn't overlap or repeat the same recognition result.</div>
 </section>
 <aside class="panel">
-<h2>Read-aloud settings</h2>
-<div class="field"><label for="voice">Installed voice</label><select id="voice"><option value="">Loading browser voices…</option></select></div>
+<h2>Browser voice selector</h2>
+<div class="field"><label for="voice">Voices provided by this browser</label><select id="voice"><option value="">Loading browser voices…</option></select></div>
+<div class="toolbar"><button id="refreshVoices" type="button">↻ Refresh browser voices</button></div>
 <div class="field"><label for="language">Recognition language</label><select id="language"><option value="en-US">English (United States)</option><option value="en-GB">English (United Kingdom)</option><option value="en-CA">English (Canada)</option><option value="en-AU">English (Australia)</option><option value="es-US">Spanish (United States)</option><option value="es-ES">Spanish (Spain)</option><option value="fr-FR">French</option><option value="de-DE">German</option><option value="ja-JP">Japanese</option></select></div>
 <div class="field"><div class="rangehead"><label for="rate">Speaking speed</label><output id="rateOut">1.00×</output></div><input id="rate" type="range" min=".65" max="1.35" step=".05" value="1"></div>
 <div class="field"><div class="rangehead"><label for="pitch">Voice pitch</label><output id="pitchOut">1.00</output></div><input id="pitch" type="range" min=".7" max="1.3" step=".05" value="1"></div>
@@ -74,6 +75,7 @@ function refreshVoices(){
  else{const preferred=sorted.find(v=>likelyFemale.test(v.name));if(preferred)$('voice').value=String(voices.indexOf(preferred))}
 }
 if(synth){synth.addEventListener?.('voiceschanged',refreshVoices);refreshVoices();setTimeout(refreshVoices,400);setTimeout(refreshVoices,1200)}
+$('refreshVoices').addEventListener('click',()=>{refreshVoices();setStatus('Browser voice list refreshed.',running)});
 function selectedVoice(){return voices[Number($('voice').value)]||null}
 function speakNext(){
  if(speechActive||!speechQueue.length)return;
