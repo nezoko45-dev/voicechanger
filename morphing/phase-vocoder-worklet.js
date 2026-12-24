@@ -70,17 +70,16 @@ class PhaseVocoderProcessor extends AudioWorkletProcessor {
       this.prevPhase[k]=phase;
       const omega=twoPi*k/N+delta/H;
       this.instFreq[k]=omega*ratio;
+      this.mag[k]=Math.hypot(this.re[k],this.im[k]);
     }
     this.re.fill(0);this.im.fill(0);
     for(let k=0;k<=half;k++){
       const outBin=k*ratio;
       if(outBin>half-1)continue;
-      const mag=Math.hypot(
-        // Reconstruct the analysis magnitude from the saved spectrum.
-        this.inputSpectrumRe[k],this.inputSpectrumIm[k]
-      );
+      const mag=this.mag[k];
       if(mag<1e-9)continue;
-      const phase=this.synthPhase[k]+this.instFreq[k]*H;
+      const analysisPhase=Math.atan2(this.im[k],this.re[k]);
+      const phase=this.phaseInitialized?this.synthPhase[k]+this.instFreq[k]*H:analysisPhase;
       this.synthPhase[k]=phase;
       const lo=Math.floor(outBin),frac=outBin-lo;
       const c=Math.cos(phase)*mag,s=Math.sin(phase)*mag;
@@ -90,7 +89,7 @@ class PhaseVocoderProcessor extends AudioWorkletProcessor {
     }
     this.fft(true);
     const ringMask=this.outputRing.length-1;
-    const frameStart=(this.write-N+N)&ringMask;
+    const frameStart=(this.write-N)&ringMask;
     for(let i=0;i<N;i++){
       const p=(frameStart+i)&ringMask,w=this.window[i];
       this.outputRing[p]+=this.re[i]*w;
