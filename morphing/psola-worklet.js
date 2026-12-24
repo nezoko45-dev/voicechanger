@@ -10,6 +10,7 @@ class RealtimePSOLAProcessor extends AudioWorkletProcessor {
     this.weights = new Float32Array(this.ringSize);
     this.writeIndex = 0;
     this.period = sampleRate / 140;
+    this.correlation = new Float32Array(346);
     this.confidence = 0;
     this.smoothedVoicing = 0;
     this.lastMark = -1;
@@ -54,9 +55,18 @@ class RealtimePSOLAProcessor extends AudioWorkletProcessor {
         b2 += b * b;
       }
       const score = cross / (Math.sqrt(a2 * b2) + 1e-12);
+      this.correlation[lag] = score;
       if (score > best) { best = score; bestLag = lag; }
     }
     if (best > 0.42 && bestLag > 0) {
+      const threshold = Math.max(0.38, best * 0.82);
+      for (let lag = 70; lag < 343; lag++) {
+        const score = this.correlation[lag];
+        if (score >= threshold && score >= this.correlation[lag - 1] && score >= this.correlation[lag + 1]) {
+          bestLag = lag;
+          break;
+        }
+      }
       const estimate = Math.max(sampleRate / 350, Math.min(sampleRate / 70, bestLag * 2));
       this.period = this.period * 0.72 + estimate * 0.28;
       this.confidence = Math.min(1, Math.max(0, (best - 0.30) / 0.55));
