@@ -38,17 +38,17 @@ input[type=range]{width:100%;accent-color:var(--pink);cursor:pointer}.range-meta
 
 <section class="panel">
 <h2>Voice morph controls</h2>
-<div class="control"><label for="pitch"><span>Pitch shift</span><output id="pitchValue">+8.009 semitones</output></label><input id="pitch" type="range" min="-2" max="12" step=".001" value="8.009"><div class="range-meta"><span>Lower</span><span>Higher</span></div></div>
-<div class="control"><label for="formant"><span>Feminize / formant shift</span><output id="formantValue">1.18×</output></label><input id="formant" type="range" min="1" max="1.35" step=".01" value="1.18"><div class="range-meta"><span>Natural / original</span><span>Brighter / smaller vocal tract</span></div></div>
-<p class="note">Pitch and formants are separate controls. phase-vocoder shifts vocal pitch; the spectral-envelope processor moves the vocal resonance pattern upward to create the feminine tone. The original microphone signal is not mixed in as a parallel dry track.</p>
+<div class="control"><label for="pitch"><span>Pitch shift</span><output id="pitchValue">+3.500 semitones</output></label><input id="pitch" type="range" min="-2" max="12" step=".001" value="3.5"><div class="range-meta"><span>Lower</span><span>Higher</span></div></div>
+<div class="control"><label for="formant"><span>Feminize / formant shift</span><output id="formantValue">1.06×</output></label><input id="formant" type="range" min="1" max="1.35" step=".01" value="1.06"><div class="range-meta"><span>Natural / original</span><span>Brighter / smaller vocal tract</span></div></div>
+<p class="note">Start gently: a small pitch lift and subtle formant shift usually sound more natural than extreme settings. Perlin variation is off by default so the voice stays stable. The original microphone signal is not mixed in as a parallel dry track.</p>
 </section>
 
 <section class="panel">
 <h2>Organic voice variation · Perlin noise</h2>
-<label class="toggleline"><input id="perlinEnabled" type="checkbox" checked> Enable smooth Perlin voice movement</label>
+<label class="toggleline"><input id="perlinEnabled" type="checkbox"> Enable smooth Perlin voice movement</label>
 <div class="noise-grid">
- <div class="field"><label for="pitchWander"><span>Pitch variation</span><output id="pitchWanderValue">±0.25 semitones</output></label><input id="pitchWander" type="range" min="0" max="0.8" step="0.01" value="0.25"></div>
- <div class="field"><label for="formantWander"><span>Formant variation</span><output id="formantWanderValue">±0.015×</output></label><input id="formantWander" type="range" min="0" max="0.05" step="0.001" value="0.015"></div>
+ <div class="field"><label for="pitchWander"><span>Pitch variation</span><output id="pitchWanderValue">±0.00 semitones</output></label><input id="pitchWander" type="range" min="0" max="0.8" step="0.01" value="0"></div>
+ <div class="field"><label for="formantWander"><span>Formant variation</span><output id="formantWanderValue">±0.000×</output></label><input id="formantWander" type="range" min="0" max="0.05" step="0.001" value="0"></div>
  <div class="field"><label for="noiseRate"><span>Movement speed</span><output id="noiseRateValue">0.30 Hz</output></label><input id="noiseRate" type="range" min="0.05" max="1" step="0.05" value="0.30"></div>
 </div>
 <p class="note">Perlin noise smoothly nudges pitch and vocal resonance around your base settings. It does not replace phase-vocoder or the formant shifter. Start with subtle movement to avoid a wobbly or synthetic sound.</p>
@@ -84,14 +84,14 @@ $('start').addEventListener('click',async()=>{
   formantNode=new AudioWorkletNode(context,'formant-morph',{numberOfInputs:1,numberOfOutputs:1,outputChannelCount:[1],channelCount:1,channelCountMode:'explicit'});formantNode.port.postMessage({formantRatio:+$('formant').value,mix:1,...perlinSettings()});
   const highpass=context.createBiquadFilter();highpass.type='highpass';highpass.frequency.value=78;highpass.Q.value=.707;
   const warmth=context.createBiquadFilter();warmth.type='lowshelf';warmth.frequency.value=180;warmth.gain.value=-1.2;
-  const presence=context.createBiquadFilter();presence.type='peaking';presence.frequency.value=2850;presence.Q.value=.85;presence.gain.value=1.4;
-  const air=context.createBiquadFilter();air.type='highshelf';air.frequency.value=7600;air.gain.value=.8;
+  const presence=context.createBiquadFilter();presence.type='peaking';presence.frequency.value=2850;presence.Q.value=.85;presence.gain.value=.5;
+  const air=context.createBiquadFilter();air.type='highshelf';air.frequency.value=7600;air.gain.value=.2;
   const compressor=context.createDynamicsCompressor();compressor.threshold.value=-22;compressor.knee.value=18;compressor.ratio.value=1.6;compressor.attack.value=.012;compressor.release.value=.18;
   const direct=context.createGain();direct.gain.value=.94;
   const convolver=context.createConvolver();const impulseLength=Math.floor(context.sampleRate*.22),impulse=context.createBuffer(1,impulseLength,context.sampleRate),ir=impulse.getChannelData(0);
   for(let i=0;i<impulseLength;i++){const t=i/impulseLength;ir[i]=(Math.random()*2-1)*Math.pow(1-t,5)*.12}
   convolver.buffer=impulse;convolver.normalize=true;
-  const wet=context.createGain();wet.gain.value=.065;
+  const wet=context.createGain();wet.gain.value=.015;
   const dest=context.createMediaStreamDestination();
   source.connect(pitchNode);pitchNode.connect(formantNode);formantNode.connect(highpass);highpass.connect(warmth);warmth.connect(presence);presence.connect(air);air.connect(compressor);
   compressor.connect(direct);direct.connect(dest);compressor.connect(convolver);convolver.connect(wet);wet.connect(dest);
