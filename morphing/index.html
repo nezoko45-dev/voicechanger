@@ -56,8 +56,9 @@ let context=null,stream=null,source=null,stretchNode=null,psolaNode=null,monitor
 const setStatus=(s,live=false)=>{$('status').textContent=s;$('dot').classList.toggle('live',live)};
 const read=()=>({pitch:+$('pitch').value,formant:+$('formant').value});
 function labels(){const v=read();$('pitchValue').textContent=(v.pitch>=0?'+':'')+v.pitch.toFixed(2)+' semitones';$('formantValue').textContent=(v.formant>=0?'+':'')+v.formant.toFixed(2)+' semitones';$('psolaPitchValue').textContent=(+$('psolaPitch').value>=0?'+':'')+(+$('psolaPitch').value).toFixed(2)+' semitones';$('psolaBlendValue').textContent=$('psolaBlend').value+'%';}
+function getStretchLatency(){const raw=stretchNode&&typeof stretchNode.latency==='function'?stretchNode.latency():NaN;const value=Number(raw);return Number.isFinite(value)&&value>=0?Math.min(value,1):.12;}
 function updatePSOLA(){labels();if(psolaNode)psolaNode.port.postMessage({pitchSemitones:+$('psolaPitch').value});if(psolaGain&&stretchGain&&context){const blend=(+$('psolaBlend').value)/100;psolaGain.gain.setTargetAtTime(blend,context.currentTime,.025);stretchGain.gain.setTargetAtTime(1-blend,context.currentTime,.025);}}
-async function updateMorph(){labels();if(!stretchNode||!context)return;const v=read();try{const when=context.currentTime+stretchNode.latency();await stretchNode.schedule({outputTime:when,output:when,active:true,rate:1,semitones:v.pitch,formantSemitones:v.formant,formantCompensation:true,formantBaseHz:0});$('status').textContent='Pitch '+(v.pitch>=0?'+':'')+v.pitch.toFixed(2)+' st · formants '+(v.formant>=0?'+':'')+v.formant.toFixed(2)+' st · Signalsmith updated';}catch(e){console.error('Signalsmith parameter update failed:',e);setStatus('Voice morph update failed: '+(e.message||e));}}
+async function updateMorph(){labels();if(!stretchNode||!context)return;const v=read();try{const when=context.currentTime+getStretchLatency();await stretchNode.schedule({outputTime:when,output:when,active:true,rate:1,semitones:v.pitch,formantSemitones:v.formant,formantCompensation:true,formantBaseHz:0});$('status').textContent='Pitch '+(v.pitch>=0?'+':'')+v.pitch.toFixed(2)+' st · formants '+(v.formant>=0?'+':'')+v.formant.toFixed(2)+' st · Signalsmith updated';}catch(e){console.error('Signalsmith parameter update failed:',e);setStatus('Voice morph update failed: '+(e.message||e));}}
 ['pitch','formant'].forEach(id=>$(id).addEventListener('input',updateMorph));
 $('psolaPitch').addEventListener('input',updatePSOLA);
 $('psolaBlend').addEventListener('input',updatePSOLA);
@@ -77,14 +78,14 @@ $('start').addEventListener('click',async()=>{
   await stretchNode.configure({blockMs:120,intervalMs:30,splitComputation:true});
   psolaNode.port.postMessage({pitchSemitones:+$('psolaPitch').value});
   stretchGain=context.createGain();psolaGain=context.createGain();
-  const psolaLatency=2048/context.sampleRate,stretchLatency=stretchNode.latency(),commonLatency=Math.max(psolaLatency,stretchLatency);
+  const psolaLatency=2048/context.sampleRate,stretchLatency=getStretchLatency(),commonLatency=Math.max(psolaLatency,stretchLatency);
   const stretchAlign=context.createDelay(2),psolaAlign=context.createDelay(2);
   stretchAlign.delayTime.value=Math.max(0,commonLatency-stretchLatency);
   psolaAlign.delayTime.value=Math.max(0,commonLatency-psolaLatency);
   const sum=context.createGain();
   effectNodes=[stretchGain,psolaGain,stretchAlign,psolaAlign,sum];
   const initial=read();
-  const morphStartTime=context.currentTime+stretchNode.latency();
+  const morphStartTime=context.currentTime+stretchLatency;
   await stretchNode.start({outputTime:morphStartTime,output:morphStartTime,active:true,rate:1,semitones:initial.pitch,formantSemitones:initial.formant,formantCompensation:true,formantBaseHz:0});
   // Gentle tone shaping: one clean pitch/formant stage, followed by subtle
   // EQ and compression. Reverb is mixed only with the processed signal.
