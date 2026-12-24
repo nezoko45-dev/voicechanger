@@ -20,7 +20,7 @@ input[type=range]{width:100%;accent-color:var(--pink);cursor:pointer}.range-meta
 </head>
 <body>
 <main>
-<header class="top"><div class="logo">↝</div><div><h1>Voicechanger Morphing</h1><p class="sub">Real-time Signalsmith Stretch + PSOLA feminize morphing</p></div></header>
+<header class="top"><div class="logo">↝</div><div><h1>Voicechanger Morphing</h1><p class="sub">Natural live pitch + formant morphing with gentle studio effects</p></div></header>
 
 <section class="panel">
 <h2>Live audio</h2>
@@ -38,116 +38,24 @@ input[type=range]{width:100%;accent-color:var(--pink);cursor:pointer}.range-meta
 <h2>Voice morph controls</h2>
 <div class="control"><label for="pitch"><span>Pitch shift</span><output id="pitchValue">+3.00 semitones</output></label><input id="pitch" type="range" min="-4" max="8" step=".25" value="3"><div class="range-meta"><span>Lower</span><span>Higher</span></div></div>
 <div class="control"><label for="formant"><span>Formant shift</span><output id="formantValue">+1.00 semitones</output></label><input id="formant" type="range" min="-4" max="5" step=".25" value="1"><div class="range-meta"><span>Deeper</span><span>Lighter</span></div></div>
-<p class="note">Signalsmith Stretch handles 65% of each shift; PSOLA feminize morph handles the remaining 35%. No dry voice is mixed into the output.</p>
+<p class="note">Signalsmith performs one continuous pitch and formant shift. Gentle EQ, light compression, and a 6.5% room reverb polish the processed voice. No unprocessed microphone signal is mixed in.</p>
 </section>
 
-<footer>Voicechanger Morphing · Signalsmith Stretch + PSOLA feminize</footer>
+<footer>Voicechanger Morphing · Natural formant morph + studio effects</footer>
 </main>
 <script type="module">
 import SignalsmithStretch from './SignalsmithStretch.mjs';
 const $=id=>document.getElementById(id);
-let context=null,stream=null,source=null,stretchNode=null,processor=null,monitor=null,analyser=null,raf=0;
+let context=null,stream=null,source=null,stretchNode=null,monitor=null,analyser=null,raf=0,effectNodes=[];
 const setStatus=(s,live=false)=>{$('status').textContent=s;$('dot').classList.toggle('live',live)};
 const read=()=>({pitch:+$('pitch').value,formant:+$('formant').value});
 function labels(){const v=read();$('pitchValue').textContent=(v.pitch>=0?'+':'')+v.pitch.toFixed(2)+' semitones';$('formantValue').textContent=(v.formant>=0?'+':'')+v.formant.toFixed(2)+' semitones'}
-async function updateMorph(){labels();if(!stretchNode||!context)return;const v=read();try{await stretchNode.schedule({output:context.currentTime+stretchNode.latency(),active:true,semitones:v.pitch*.65,formantSemitones:v.formant*.65,formantCompensation:true,formantBaseHz:0});}catch(e){console.warn('Signalsmith parameter update:',e)}}
+async function updateMorph(){labels();if(!stretchNode||!context)return;const v=read();try{await stretchNode.schedule({output:context.currentTime+stretchNode.latency(),active:true,semitones:v.pitch,formantSemitones:v.formant,formantCompensation:true,formantBaseHz:0});}catch(e){console.warn('Signalsmith parameter update:',e)}}
 ['pitch','formant'].forEach(id=>$(id).addEventListener('input',updateMorph));
 async function refreshDevices(){if(!navigator.mediaDevices?.enumerateDevices)return;const ds=await navigator.mediaDevices.enumerateDevices();for(const [id,kind,title] of [['mic','audioinput','Default microphone'],['output','audiooutput','Default speakers']]){const el=$(id),old=el.value;el.innerHTML='';const op=document.createElement('option');op.value='';op.textContent=title;el.append(op);ds.filter(d=>d.kind===kind).forEach((d,i)=>{const o=document.createElement('option');o.value=d.deviceId;o.textContent=d.label||kind+' '+(i+1);el.append(o)});if([...el.options].some(o=>o.value===old))el.value=old}}
-function detectPeriods(x,sr){
- const dec=4,frame=Math.max(64,Math.floor(sr*.040/dec)),hop=Math.max(32,Math.floor(sr*.010/dec));
- const z=new Float32Array(Math.ceil(x.length/dec));
- for(let i=0;i<z.length;i++)z[i]=x[Math.min(x.length-1,i*dec)]||0;
- const minLag=Math.max(2,Math.floor(sr/dec/400)),maxLag=Math.min(Math.floor(sr/dec/70),Math.floor(frame*.48));
- const periods=[],centers=[];
- for(let at=0;at+frame<z.length;at+=hop){
-  let mean=0;for(let i=0;i<frame;i++)mean+=z[at+i];mean/=frame;
-  let energy=0;for(let i=0;i<frame;i++){const v=z[at+i]-mean;energy+=v*v}
-  let best=0,bestScore=0;
-  if(energy>1e-5)for(let lag=minLag;lag<=maxLag;lag++){
-   let corr=0,a=0,b=0;
-   for(let i=lag;i<frame;i++){const u=z[at+i]-mean,v=z[at+i-lag]-mean;corr+=u*v;a+=u*u;b+=v*v}
-   const score=corr/Math.sqrt((a*b)||1);
-   if(score>bestScore){bestScore=score;best=lag}
-  }
-  centers.push((at+frame*.5)*dec);periods.push(bestScore>.32?best*dec:0);
- }
- const smooth=periods.map((p,i)=>{const a=periods.slice(Math.max(0,i-2),Math.min(periods.length,i+3)).filter(v=>v>0).sort((u,v)=>u-v);return a.length?a[Math.floor(a.length/2)]:0});
- return {centers,periods:smooth,hop:hop*dec};
-}
-function feminize(input,sr,pitchSemitones,formantSemitones){
- const n=input.length,track=detectPeriods(input,sr);
- if(!track.periods.some(p=>p>0))return input.slice();
- const ratio=Math.pow(2,pitchSemitones/12),formantScale=Math.pow(2,formantSemitones/12);
- if(Math.abs(ratio-1)<.008&&Math.abs(formantScale-1)<.008)return input.slice();
- // Interpolate using the actual analysis-frame centers. The first estimate is
- // centered 20ms into the block; treating it as time zero shifts every mark.
- const periodAt=pos=>{
-  const centers=track.centers,periods=track.periods;
-  if(!centers.length||pos<centers[0]||pos>centers[centers.length-1])return 0;
-  let lo=0,hi=centers.length-1;
-  while(lo<hi){const mid=(lo+hi)>>1;if(centers[mid]<pos)lo=mid+1;else hi=mid}
-  if(lo===0)return periods[0]||0;
-  const p0=periods[lo-1],p1=periods[lo];
-  if(!p0||!p1)return p0||p1||0;
-  const t=(pos-centers[lo-1])/(centers[lo]-centers[lo-1]);
-  return p0+(p1-p0)*t;
- };
- // Find source pitch marks at positive waveform peaks, stepping by the
- // locally measured period instead of repeatedly reusing a block-edge estimate.
- const marks=[];
- for(let p=track.centers[0];p<n-track.centers[0];){
-  const period=periodAt(p);
-  if(!period){p+=Math.max(1,Math.floor(sr*.005));continue}
-  let best=Math.round(p),peak=-Infinity;
-  const radius=Math.max(2,Math.floor(period*.22));
-  for(let i=Math.max(1,Math.round(p)-radius);i<Math.min(n-1,Math.round(p)+radius);i++){
-   const v=input[i];if(v>peak){peak=v;best=i}
-  }
-  if(!marks.length||best-marks[marks.length-1]>period*.5)marks.push(best);
-  p+=period;
- }
- if(marks.length<2)return input.slice();
- const sum=new Float32Array(n),weight=new Float32Array(n);
- let sourcePos=marks[0],center=marks[0],markIndex=0,guard=0;
- while(center<n&&sourcePos<n&&guard++<n){
-  const period=periodAt(sourcePos);
-  if(!period){sourcePos+=sr*.005;center+=sr*.005;continue}
-  while(markIndex+1<marks.length&&marks[markIndex+1]<sourcePos)markIndex++;
-  if(markIndex+1<marks.length&&Math.abs(marks[markIndex+1]-sourcePos)<Math.abs(marks[markIndex]-sourcePos))markIndex++;
-  const src=marks[markIndex],half=Math.max(12,Math.round(period*.95));
-  const left=Math.max(-half,-Math.round(center)),right=Math.min(half,n-1-Math.round(center));
-  for(let j=left;j<=right;j++){
-   const dst=Math.round(center+j),srcPos=src+j*formantScale,idx=Math.floor(srcPos),frac=srcPos-idx;
-   if(idx<0||idx+1>=n)continue;
-   const sample=input[idx]*(1-frac)+input[idx+1]*frac;
-   const w=.5+.5*Math.cos(Math.PI*j/(half+1));
-   sum[dst]+=sample*w;weight[dst]+=w;
-  }
-  // Advance source by one natural pitch period, but place the next grain at
-  // the pitch-shifted synthesis interval. This avoids the old nearest-time
-  // lookup repeatedly selecting/skipping grains and sounding chopped.
-  sourcePos+=period;
-  center+=period/ratio;
- }
- const out=new Float32Array(n);
- for(let i=0;i<n;i++){
-  // Unvoiced consonants remain untouched; voiced regions are PSOLA-only.
-  out[i]=weight[i]>.0001?sum[i]/weight[i]:input[i];
- }
- // Fade only the block edges to avoid abrupt discontinuities between
- // independently processed audio callbacks; this is not a parallel dry mix.
- const edge=Math.min(Math.floor(sr*.004),Math.floor(n/4));
- for(let i=0;i<edge;i++){
-  const t=(i+1)/(edge+1),k=n-1-i;
-  out[i]=input[i]*(1-t)+out[i]*t;
-  out[k]=input[k]*(1-t)+out[k]*t;
- }
- return out;
-}
-function psola(input,sr,pitchSemitones,formantSemitones){return feminize(input,sr,pitchSemitones,formantSemitones)}
-async function stopAudio(){cancelAnimationFrame(raf);try{source?.disconnect();stretchNode?.stop();stretchNode?.disconnect();processor?.disconnect()}catch{}if(monitor){monitor.pause();monitor.srcObject=null;monitor.remove();monitor=null}stream?.getTracks().forEach(t=>t.stop());stream=null;if(context){try{await context.close()}catch{}context=null}source=stretchNode=processor=analyser=null;$('start').disabled=false;$('stop').disabled=true;$('meter').style.width='0%';setStatus('Stopped.')}
+async function stopAudio(){cancelAnimationFrame(raf);try{source?.disconnect();stretchNode?.stop();stretchNode?.disconnect();effectNodes.forEach(n=>{try{n.disconnect()}catch{}})}catch{}if(monitor){monitor.pause();monitor.srcObject=null;monitor.remove();monitor=null}stream?.getTracks().forEach(t=>t.stop());stream=null;if(context){try{await context.close()}catch{}context=null}source=stretchNode=analyser=null;effectNodes=[];$('start').disabled=false;$('stop').disabled=true;$('meter').style.width='0%';setStatus('Stopped.')}
 $('start').addEventListener('click',async()=>{
- $('start').disabled=true;setStatus('Opening microphone and initializing Signalsmith Stretch + PSOLA…');
+ $('start').disabled=true;setStatus('Opening microphone and preparing natural voice morph…');
  try{
   if(!isSecureContext)throw Error('Microphone access requires HTTPS. Open this page through GitHub Pages.');
   const micId=$('mic').value,outId=$('output').value;
@@ -155,19 +63,28 @@ $('start').addEventListener('click',async()=>{
   await refreshDevices();context=new AudioContext({latencyHint:'interactive'});await context.resume();
   source=context.createMediaStreamSource(stream);
   stretchNode=await SignalsmithStretch(context,{numberOfInputs:1,numberOfOutputs:1,outputChannelCount:[1],channelCount:1,channelCountMode:'explicit'});
-  await stretchNode.configure({blockMs:80,intervalMs:20,splitComputation:true});
+  await stretchNode.configure({blockMs:120,intervalMs:30,splitComputation:true});
   const initial=read();
-  await stretchNode.start({active:true,semitones:initial.pitch*.65,formantSemitones:initial.formant*.65,formantCompensation:true,formantBaseHz:0});
-  processor=context.createScriptProcessor(8192,1,1);
-  processor.onaudioprocess=e=>{
-   const input=e.inputBuffer.getChannelData(0),v=read();
-   const data=psola(input,context.sampleRate,v.pitch*.35,v.formant*.35),out=e.outputBuffer.getChannelData(0);
-   for(let i=0;i<out.length;i++)out[i]=data[i]||0;
-  };
-  const dest=context.createMediaStreamDestination();source.connect(stretchNode);stretchNode.connect(processor);processor.connect(dest);
-  monitor=document.createElement('audio');monitor.autoplay=true;monitor.controls=true;monitor.volume=1;monitor.playsInline=true;monitor.srcObject=dest.stream;monitor.setAttribute('aria-label','PSOLA processed voice output');monitor.style.cssText='display:block;width:100%;margin-top:14px;border-radius:12px';$('start').closest('.panel').append(monitor);
+  await stretchNode.start({active:true,semitones:initial.pitch,formantSemitones:initial.formant,formantCompensation:true,formantBaseHz:0});
+  // Gentle tone shaping: one clean pitch/formant stage, followed by subtle
+  // EQ and compression. Reverb is mixed only with the processed signal.
+  const highpass=context.createBiquadFilter();highpass.type='highpass';highpass.frequency.value=78;highpass.Q.value=.707;
+  const warmth=context.createBiquadFilter();warmth.type='lowshelf';warmth.frequency.value=180;warmth.gain.value=-1.2;
+  const presence=context.createBiquadFilter();presence.type='peaking';presence.frequency.value=2850;presence.Q.value=.85;presence.gain.value=1.4;
+  const air=context.createBiquadFilter();air.type='highshelf';air.frequency.value=7600;air.gain.value=.8;
+  const compressor=context.createDynamicsCompressor();compressor.threshold.value=-22;compressor.knee.value=18;compressor.ratio.value=1.6;compressor.attack.value=.012;compressor.release.value=.18;
+  const direct=context.createGain();direct.gain.value=.94;
+  const convolver=context.createConvolver();const impulseLength=Math.floor(context.sampleRate*.22),impulse=context.createBuffer(1,impulseLength,context.sampleRate),ir=impulse.getChannelData(0);
+  for(let i=0;i<impulseLength;i++){const t=i/impulseLength;ir[i]=(Math.random()*2-1)*Math.pow(1-t,5)*.12}
+  convolver.buffer=impulse;convolver.normalize=true;
+  const wet=context.createGain();wet.gain.value=.065;
+  const dest=context.createMediaStreamDestination();
+  source.connect(stretchNode);stretchNode.connect(highpass);highpass.connect(warmth);warmth.connect(presence);presence.connect(air);air.connect(compressor);
+  compressor.connect(direct);direct.connect(dest);compressor.connect(convolver);convolver.connect(wet);wet.connect(dest);
+  effectNodes=[highpass,warmth,presence,air,compressor,direct,convolver,wet];
+  monitor=document.createElement('audio');monitor.autoplay=true;monitor.controls=true;monitor.volume=1;monitor.playsInline=true;monitor.srcObject=dest.stream;monitor.setAttribute('aria-label','Processed natural voice output');monitor.style.cssText='display:block;width:100%;margin-top:14px;border-radius:12px';$('start').closest('.panel').append(monitor);
   if(outId){if(typeof monitor.setSinkId!=='function')throw Error('This browser cannot select an output device.');await monitor.setSinkId(outId)}
-  await monitor.play();$('stop').disabled=false;setStatus('Signalsmith Stretch + PSOLA feminize live — no dry/wet blend.',true);
+  await monitor.play();$('stop').disabled=false;setStatus('Natural pitch + formant morph live — subtle processed-voice reverb and studio tone shaping.',true);
   analyser=context.createAnalyser();analyser.fftSize=256;source.connect(analyser);const data=new Uint8Array(analyser.frequencyBinCount);
   const draw=()=>{if(!context||context.state==='closed')return;analyser.getByteTimeDomainData(data);let sum=0;for(const n of data){const x=(n-128)/128;sum+=x*x}$('meter').style.width=Math.min(100,Math.sqrt(sum/data.length)*240)+'%';raf=requestAnimationFrame(draw)};draw();
  }catch(e){console.error(e);await stopAudio();setStatus(e.message||'Could not start audio. Check microphone permissions.');$('start').disabled=false}
