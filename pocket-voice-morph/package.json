@@ -8,7 +8,7 @@
     "dist": "electron-builder --win nsis"
   },
   "dependencies": {
-    "sherpa-onnx-node": "^1.12.20"
+    "sherpa-onnx-node": "^2.0.4"
   },
   "devDependencies": {
     "electron": "^41.0.0",
