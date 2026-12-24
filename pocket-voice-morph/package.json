@@ -21,12 +21,9 @@
       "output": "release"
     },
     "files": [
-      "main.js",
-      "preload.js",
-      "tts-worker.js",
-      "renderer/**/*",
-      "package.json",
-      "node_modules/**/*"
+      "**/*",
+      "!release/**/*",
+      "!dist/**/*"
     ],
     "asarUnpack": [
       "tts-worker.js",
@@ -43,6 +40,9 @@
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
       "perMachine": false
+    },
+    "extraMetadata": {
+      "main": "main.js"
     }
   }
 }
