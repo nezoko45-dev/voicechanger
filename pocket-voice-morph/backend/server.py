@@ -16,7 +16,9 @@ USER = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "PocketVoiceMorp
 USER.mkdir(parents=True, exist_ok=True)
 MODEL_DIR = USER / "vosk-model-small-en-us-0.15"
 VOICE_FILE = USER / "clone.wav"
-OUT_FILE = USER / "speech.wav"
+SPEECH_DIR = USER / "speech"
+SPEECH_DIR.mkdir(exist_ok=True)
+voice_state_cache = None
 RATE = 16000
 app = FastAPI()
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
@@ -63,17 +65,20 @@ async def recognize_loop():
             if partial: await broadcast({"type":"transcript","text":partial,"final":False})
 
 async def generate_for_text(text):
-    global tts
+    global tts, voice_state_cache
     try:
         if tts is None: raise RuntimeError("TTS model is not loaded.")
         if not VOICE_FILE.exists(): raise RuntimeError("Choose a WAV voice sample first.")
-        voice_state = await asyncio.to_thread(tts.get_state_for_audio_prompt, str(VOICE_FILE))
-        audio = await asyncio.to_thread(tts.generate_audio, voice_state, text)
+        if voice_state_cache is None:
+            voice_state_cache = await asyncio.to_thread(tts.get_state_for_audio_prompt, str(VOICE_FILE))
+        audio = await asyncio.to_thread(tts.generate_audio, voice_state_cache, text)
         samples = audio.detach().cpu().numpy().astype(np.float32)
         peak = float(np.max(np.abs(samples))) if samples.size else 0
         if peak > 1: samples = samples / peak * 0.95
-        await asyncio.to_thread(write_wav, str(OUT_FILE), tts.sample_rate, samples)
-        await broadcast({"type":"speech_ready","url":f"/speech.wav?{uuid.uuid4().hex}","text":text})
+        speech_id = uuid.uuid4().hex
+        speech_path = SPEECH_DIR / f"{speech_id}.wav"
+        await asyncio.to_thread(write_wav, str(speech_path), tts.sample_rate, samples)
+        await broadcast({"type":"speech_ready","url":f"/speech/{speech_id}.wav","text":text})
     except Exception as e:
         await broadcast({"type":"error","message":str(e)})
 
@@ -102,6 +107,8 @@ async def upload_voice(file: UploadFile = File(...)):
     data = await file.read()
     if len(data) > 30 * 1024 * 1024: raise HTTPException(413, "WAV file is too large (30 MB limit).")
     VOICE_FILE.write_bytes(data)
+    global voice_state_cache
+    voice_state_cache = None
     return {"ok":True,"name":file.filename}
 
 @app.post("/start")
@@ -131,10 +138,12 @@ async def stop():
         mic_stream.stop(); mic_stream.close(); mic_stream = None
     return {"ok":True}
 
-@app.get("/speech.wav")
-def speech(): 
-    if not OUT_FILE.exists(): raise HTTPException(404, "No generated speech yet.")
-    return FileResponse(OUT_FILE, media_type="audio/wav", filename="pocket-voice.wav")
+@app.get("/speech/{speech_id}.wav")
+def speech(speech_id: str):
+    if not speech_id.isalnum(): raise HTTPException(400, "Invalid speech id.")
+    path = SPEECH_DIR / f"{speech_id}.wav"
+    if not path.exists(): raise HTTPException(404, "Generated speech not found.")
+    return FileResponse(path, media_type="audio/wav", filename="pocket-voice.wav")
 
 @app.websocket("/events")
 async def events(ws):
