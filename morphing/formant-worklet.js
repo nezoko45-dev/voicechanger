@@ -34,7 +34,7 @@ class FormantMorphProcessor extends AudioWorkletProcessor {
     const mag=new Float32Array(half+1);
     for(let k=0;k<=half;k++)mag[k]=Math.hypot(this.re[k],this.im[k]);
     // Smooth the short-term spectrum to isolate its vocal-tract/formant envelope.
-    for(let k=0;k<=half;k++){let sum=0,w=0;for(let d=-18;d<=18;d++){const q=k+d;if(q>=0&&q<=half){const ww=19-Math.abs(d);sum+=mag[q]*ww;w+=ww;}}this.envelope[k]=sum/(w||1);}
+    for(let k=0;k<=half;k++){let sum=0,w=0;for(let d=-6;d<=6;d++){const q=k+d;if(q>=0&&q<=half){const ww=7-Math.abs(d);sum+=mag[q]*ww;w+=ww;}}this.envelope[k]=sum/(w||1);}
     const ratio=this.formantRatio;
     for(let k=0;k<=half;k++){
       const source=k/ratio,lo=Math.floor(source),frac=source-lo;
