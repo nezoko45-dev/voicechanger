@@ -16,7 +16,7 @@ class PhaseVocoderProcessor extends AudioWorkletProcessor {
     this.re=new Float32Array(this.N); this.im=new Float32Array(this.N);
     this.prevPhase=new Float32Array(this.half+1);
     this.synthPhase=new Float64Array(this.half+1);
-    this.mag=new Float32Array(this.half+1);
+    this.mag=new Float32Array(this.half+1);\n    this.inputSpectrumRe=new Float32Array(this.N); this.inputSpectrumIm=new Float32Array(this.N);\n    this.phaseInitialized=false;
     this.instFreq=new Float32Array(this.half+1);
     this.write=0; this.sinceFrame=0;
     this.pitchSemitones=8.009; this.pitchVariation=0.25;
@@ -103,11 +103,6 @@ class PhaseVocoderProcessor extends AudioWorkletProcessor {
       this.inputRing[p]=v;this.write++;this.sinceFrame++;
       if(this.sinceFrame>=this.H&&this.write>=this.N){
         this.sinceFrame=0;
-        // Preserve the analyzed spectrum before clearing the FFT work arrays.
-        for(let j=0;j<this.N;j++){this.re[j]=this.inputRing[(this.write-this.N+j)&(this.inputRing.length-1)]*this.window[j];this.im[j]=0;}
-        this.fft(false);
-        this.inputSpectrumRe=this.re.slice();this.inputSpectrumIm=this.im.slice();
-        // processFrame performs its own analysis and phase propagation.
         this.processFrame();
       }
       const outIndex=(this.write-this.N)&(this.outputRing.length-1);
