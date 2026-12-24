@@ -10,6 +10,7 @@ const pending = new Map();
 let voiceLoaded = false;
 
 function getModelDir() {
+  if (app.isPackaged) return path.join(process.resourcesPath, "pocket-tts");
   const base = process.env.LOCALAPPDATA || path.join(os.homedir(), "AppData", "Local");
   return path.join(base, "PocketVoiceMorph", "sherpa-onnx-pocket-tts-int8-2026-01-26");
 }
@@ -27,9 +28,7 @@ function startTtsWorker() {
   const workerPath = app.isPackaged
     ? path.join(process.resourcesPath, "app.asar.unpacked", "tts-worker.js")
     : path.join(__dirname, "tts-worker.js");
-  ttsWorker = new Worker(workerPath, {
-    workerData: { modelDir: getModelDir() }
-  });
+  ttsWorker = new Worker(workerPath, { workerData: { modelDir: getModelDir() } });
   ttsWorker.on("message", message => {
     const task = pending.get(message.id);
     if (!task) return;
