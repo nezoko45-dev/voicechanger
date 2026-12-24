@@ -14,6 +14,7 @@ input[type=range]{width:100%;accent-color:var(--pink);cursor:pointer}.range-meta
 .actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:17px}.btn{border:1px solid var(--line);border-radius:13px;padding:13px 18px;background:var(--panel2);color:var(--text);font:700 14px/1.2 inherit;cursor:pointer}.btn.primary{background:linear-gradient(100deg,#e98bc7,#a995ff);color:#21172b;border:0;flex:1}.btn:disabled{opacity:.45;cursor:not-allowed}
 .status{display:flex;align-items:center;gap:10px;color:var(--muted);font-size:13px;margin-top:16px}.dot{width:9px;height:9px;border-radius:50%;background:#777}.dot.live{background:var(--good);box-shadow:0 0 12px var(--good)}.meter{height:5px;background:#332e45;border-radius:9px;overflow:hidden;margin-top:12px}.meter span{display:block;width:0;height:100%;background:linear-gradient(90deg,var(--pink),var(--violet))}
 .note{color:var(--muted);font-size:12px;margin:13px 0 0}footer{text-align:center;color:#827b98;font-size:12px;padding:16px}
+.noise-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:15px}.toggleline{display:flex;align-items:center;gap:10px;color:#eee8f7;font-weight:650;font-size:13px}.toggleline input{accent-color:var(--pink);width:17px;height:17px}.noise-card{background:#171522;border:1px solid var(--line);border-radius:14px;padding:14px;margin-top:14px}
 @media(max-width:650px){.row{grid-template-columns:1fr}.presets{grid-template-columns:1fr 1fr}.panel{padding:17px}}
 @media(max-width:380px){.presets{grid-template-columns:1fr}}
 </style>
@@ -42,6 +43,17 @@ input[type=range]{width:100%;accent-color:var(--pink);cursor:pointer}.range-meta
 <p class="note">Pitch and formants are separate controls. PSOLA shifts vocal pitch; the spectral-envelope processor moves the vocal resonance pattern upward to create the feminine tone. The original microphone signal is not mixed in as a parallel dry track.</p>
 </section>
 
+<section class="panel">
+<h2>Organic voice variation · Perlin noise</h2>
+<label class="toggleline"><input id="perlinEnabled" type="checkbox" checked> Enable smooth Perlin voice movement</label>
+<div class="noise-grid">
+ <div class="field"><label for="pitchWander"><span>Pitch variation</span><output id="pitchWanderValue">±0.25 semitones</output></label><input id="pitchWander" type="range" min="0" max="0.8" step="0.01" value="0.25"></div>
+ <div class="field"><label for="formantWander"><span>Formant variation</span><output id="formantWanderValue">±0.015×</output></label><input id="formantWander" type="range" min="0" max="0.05" step="0.001" value="0.015"></div>
+ <div class="field"><label for="noiseRate"><span>Movement speed</span><output id="noiseRateValue">0.30 Hz</output></label><input id="noiseRate" type="range" min="0.05" max="1" step="0.05" value="0.30"></div>
+</div>
+<p class="note">Perlin noise smoothly nudges pitch and vocal resonance around your base settings. It does not replace PSOLA or the formant shifter. Start with subtle movement to avoid a wobbly or synthetic sound.</p>
+</section>
+
 <footer>Voicechanger Morphing · Real-time pitch + formant feminization</footer>
 </main>
 <script src="./dsp.js"></script>
@@ -49,9 +61,13 @@ input[type=range]{width:100%;accent-color:var(--pink);cursor:pointer}.range-meta
 const $=id=>document.getElementById(id);
 let context=null,stream=null,source=null,psolaNode=null,formantNode=null,monitor=null,analyser=null,raf=0,effectNodes=[];
 const setStatus=(s,live=false)=>{$('status').textContent=s;$('dot').classList.toggle('live',live)};
+function perlinSettings(){return {perlinEnabled:$('perlinEnabled').checked,pitchVariation:+$('pitchWander').value,formantVariation:+$('formantWander').value,noiseRate:+$('noiseRate').value};}
+function sendPerlin(){const settings=perlinSettings();if(psolaNode)psolaNode.port.postMessage(settings);if(formantNode)formantNode.port.postMessage(settings);}
 function updatePitch(){const v=+$('pitch').value;$('pitchValue').textContent=(v>=0?'+':'')+v.toFixed(3)+' semitones';if(psolaNode)psolaNode.port.postMessage({pitchSemitones:v});}
 function updateFormant(){const v=+$('formant').value;$('formantValue').textContent=v.toFixed(2)+'×';if(formantNode)formantNode.port.postMessage({formantRatio:v,mix:1});}
+function updatePerlinLabels(){$('pitchWanderValue').textContent='±'+(+$('pitchWander').value).toFixed(2)+' semitones';$('formantWanderValue').textContent='±'+(+$('formantWander').value).toFixed(3)+'×';$('noiseRateValue').textContent=(+$('noiseRate').value).toFixed(2)+' Hz';sendPerlin();}
 $('pitch').addEventListener('input',updatePitch);$('formant').addEventListener('input',updateFormant);
+['perlinEnabled','pitchWander','formantWander','noiseRate'].forEach(id=>$(id).addEventListener('input',updatePerlinLabels));
 async function refreshDevices(){if(!navigator.mediaDevices?.enumerateDevices)return;const ds=await navigator.mediaDevices.enumerateDevices();for(const [id,kind,title] of [['mic','audioinput','Default microphone'],['output','audiooutput','Default speakers']]){const el=$(id),old=el.value;el.innerHTML='';const op=document.createElement('option');op.value='';op.textContent=title;el.append(op);ds.filter(d=>d.kind===kind).forEach((d,i)=>{const o=document.createElement('option');o.value=d.deviceId;o.textContent=d.label||kind+' '+(i+1);el.append(o)});if([...el.options].some(o=>o.value===old))el.value=old}}
 async function stopAudio(){cancelAnimationFrame(raf);try{source?.disconnect();psolaNode?.disconnect();formantNode?.disconnect();effectNodes.forEach(n=>{try{n.disconnect()}catch{}})}catch{}if(monitor){monitor.pause();monitor.srcObject=null;monitor.remove();monitor=null}stream?.getTracks().forEach(t=>t.stop());stream=null;if(context){try{await context.close()}catch{}context=null}source=psolaNode=formantNode=analyser=null;effectNodes=[];$('start').disabled=false;$('stop').disabled=true;$('meter').style.width='0%';setStatus('Stopped.')}
 $('start').addEventListener('click',async()=>{
@@ -64,8 +80,8 @@ $('start').addEventListener('click',async()=>{
   source=context.createMediaStreamSource(stream);
   await context.audioWorklet.addModule('./psola-worklet.js');await context.audioWorklet.addModule('./formant-worklet.js');
   psolaNode=new AudioWorkletNode(context,'realtime-psola',{numberOfInputs:1,numberOfOutputs:1,outputChannelCount:[1],channelCount:1,channelCountMode:'explicit'});
-  psolaNode.port.postMessage({pitchSemitones:+$('pitch').value,enabled:true});
-  formantNode=new AudioWorkletNode(context,'formant-morph',{numberOfInputs:1,numberOfOutputs:1,outputChannelCount:[1],channelCount:1,channelCountMode:'explicit'});formantNode.port.postMessage({formantRatio:+$('formant').value,mix:1});
+  psolaNode.port.postMessage({pitchSemitones:+$('pitch').value,enabled:true,...perlinSettings()});
+  formantNode=new AudioWorkletNode(context,'formant-morph',{numberOfInputs:1,numberOfOutputs:1,outputChannelCount:[1],channelCount:1,channelCountMode:'explicit'});formantNode.port.postMessage({formantRatio:+$('formant').value,mix:1,...perlinSettings()});
   const highpass=context.createBiquadFilter();highpass.type='highpass';highpass.frequency.value=78;highpass.Q.value=.707;
   const warmth=context.createBiquadFilter();warmth.type='lowshelf';warmth.frequency.value=180;warmth.gain.value=-1.2;
   const presence=context.createBiquadFilter();presence.type='peaking';presence.frequency.value=2850;presence.Q.value=.85;presence.gain.value=1.4;
@@ -87,7 +103,7 @@ $('start').addEventListener('click',async()=>{
   const draw=()=>{if(!context||context.state==='closed')return;analyser.getFloatTimeDomainData(data);let rms=0;try{rms=typeof window.DSP?.RMS==='function'?window.DSP.RMS(data):Math.sqrt(data.reduce((sum,x)=>sum+x*x,0)/data.length)}catch{rms=0}if(!Number.isFinite(rms))rms=0;$('meter').style.width=Math.min(100,rms*240)+'%';if((dspFrame++%6)===0){analyser.getFloatFrequencyData(frequencyData);let peak=-Infinity,peakBin=0;for(let i=2;i<frequencyData.length;i++){if(Number.isFinite(frequencyData[i])&&frequencyData[i]>peak){peak=frequencyData[i];peakBin=i}}const hz=peakBin*context.sampleRate/analyser.fftSize;$('dspReadout').textContent='DSP.js RMS + Web Audio spectrum analyzer · pitch + formant morph active · dominant peak: '+(Number.isFinite(peak)?Math.round(hz)+' Hz':'—')+' · RMS: '+rms.toFixed(3)+' · PSOLA pitch engine active';}raf=requestAnimationFrame(draw)};draw();
  }catch(e){console.error(e);await stopAudio();setStatus(e.message||'Could not start audio. Check microphone permissions.');$('start').disabled=false}
 });
-$('stop').addEventListener('click',stopAudio);navigator.mediaDevices?.addEventListener?.('devicechange',refreshDevices);refreshDevices().catch(()=>{});updatePitch();updateFormant();window.addEventListener('beforeunload',()=>{try{stream?.getTracks().forEach(t=>t.stop());context?.close()}catch{}});
+$('stop').addEventListener('click',stopAudio);navigator.mediaDevices?.addEventListener?.('devicechange',refreshDevices);refreshDevices().catch(()=>{});updatePitch();updateFormant();updatePerlinLabels();window.addEventListener('beforeunload',()=>{try{stream?.getTracks().forEach(t=>t.stop());context?.close()}catch{}});
 </script>
 </body>
 </html>
