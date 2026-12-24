@@ -54,7 +54,7 @@ $("upload").onclick = async () => {
   if (!file.name.toLowerCase().endsWith(".wav")) { setStatus("Please choose a WAV file."); return; }
   try {
     setStatus("Loading voice reference…");
-    const bytes = await file.arrayBuffer();
+    const bytes = new Uint8Array(await file.arrayBuffer());
     const result = await api.loadVoice(bytes);
     voiceReady = true;
     $("voiceStatus").textContent = "Voice loaded: " + file.name + " · " + result.duration.toFixed(1) + " seconds";
